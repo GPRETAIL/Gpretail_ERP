@@ -24,6 +24,8 @@ class PosOfflineBillingTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Bills are dated 20 minutes back. Within 20 minutes after midnight India time that is yesterday's number series, so pin the clock to midday.
+        $this->travelTo(now(config('app.business_timezone'))->setTime(12, 0));
         $this->fixture = PosPerformanceFixture::create(2);
         Sanctum::actingAs($this->fixture['user']);
         $counter = $this->fixture['user']->counter_id;
