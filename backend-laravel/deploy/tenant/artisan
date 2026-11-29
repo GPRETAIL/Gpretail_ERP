@@ -1,0 +1,12 @@
+#!/usr/bin/env php
+<?php
+
+use Symfony\Component\Console\Input\ArgvInput;
+
+define('LARAVEL_START', microtime(true));
+// Commands that schedule:run starts come back through THIS file, so they use this company's database and storage.
+define('ARTISAN_BINARY', __FILE__);
+
+require __DIR__.'/bootstrap.php';
+
+exit(tenant_boot()->handleCommand(new ArgvInput));

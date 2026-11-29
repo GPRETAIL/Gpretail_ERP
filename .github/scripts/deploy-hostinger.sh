@@ -91,6 +91,35 @@ KEEP_DOWN=0
 "$PHP" artisan route:cache
 "$PHP" artisan view:cache
 "$PHP" artisan queue:restart
+# Other companies run on these same files, each with its own database (docs/deployment.md, "Another company on the
+# same files"). They are in maintenance mode too while this runs (their index.php follows this site's maintenance
+# file), so each one is brought up to date here, before the site is opened. A failure keeps everything in maintenance
+# mode, like a failed migration above, because a database that is half migrated needs a person to look at it.
+KEEP_DOWN=1
+for TENANT_ARTISAN in "$HOME"/domains/*/tenant/artisan; do
+  [ -f "$TENANT_ARTISAN" ] || continue
+  TENANT_DIR=$(dirname "$TENANT_ARTISAN")
+  TENANT_SITE=$(basename "$(dirname "$TENANT_DIR")")
+  echo "Company site $TENANT_SITE: updating"
+  cp "$APP_DIR/deploy/tenant/bootstrap.php" "$TENANT_DIR/bootstrap.php"
+  cp "$APP_DIR/deploy/tenant/artisan" "$TENANT_ARTISAN"
+  chmod 755 "$TENANT_ARTISAN"
+  cp "$APP_DIR/deploy/tenant/index.php" "$TENANT_DIR/../public_html/index.php"
+  bash "$APP_DIR/deploy/tenant/link-public.sh" "$APP_DIR" "$TENANT_DIR/../public_html"
+  TENANT_REACHED=0
+  for attempt in 1 2 3 4; do
+    if "$PHP" "$TENANT_ARTISAN" migrate:status >/dev/null 2>&1; then
+      TENANT_REACHED=1
+      break
+    fi
+    sleep $((attempt * 5))
+  done
+  [ "$TENANT_REACHED" = "1" ] || { echo "::error::The database of $TENANT_SITE could not be reached after 4 tries (nothing was migrated)"; false; }
+  "$PHP" "$TENANT_ARTISAN" migrate --force --no-interaction
+  # A company that has made its own config cache keeps it current. One that has not reads its .env on each request.
+  if [ -f "$TENANT_DIR/storage/config-cache.php" ]; then "$PHP" "$TENANT_ARTISAN" config:cache; fi
+done
+KEEP_DOWN=0
 "$PHP" artisan up
 # /api/health answers 503 in maintenance mode and 200 when the app is live (/up serves the web page either way). One slow
 # answer must not take a healthy site down again (run #459: the host stalled for a few minutes right after the deploy),

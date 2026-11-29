@@ -92,6 +92,58 @@ server as harmless leftovers. The optimised autoloader only points at the new lo
 - **Health check.** `GET /up`. `GET /api/health` also reports `background.scheduler` as `running`, `stale`
   or `never`; `never` or `stale` means the cron above is missing or failing.
 
+## Another company on the same files
+
+A company can have its own site and its own database on this same code, with no second copy of the application. The
+first one is `vbbs.gpsoftware.in` (Venkateshwara Big Bazar, Sirsi). The older POS sites (`mjtex`, `smsh`) work the
+same way.
+
+What is shared: the code in `~/domains/dev.gpsoftware.in/public_html` (the main application folder, called "dev" here),
+including `vendor/` and the built web app. What belongs to the company, in `~/domains/<site>/`:
+
+| Path | What it is |
+|---|---|
+| `tenant/.env` | The company's own settings: database login, app key, `APP_URL`. Mode 600. The main folder's `.env` is never read. |
+| `tenant/storage/` | Its own logs, sessions, cache and uploads. |
+| `tenant/bootstrap.php` | Points Laravel at the company's `.env` and storage, and gives it its own config cache path. Stops with a plain 503 if `tenant/.env` is missing, so the site can never fall back to another company's database. |
+| `tenant/artisan` | Use this instead of the main `artisan` for anything run for the company. Jobs that `schedule:run` starts come back through this file, so they stay on the company's database. |
+| `public_html/index.php` | The company's entry point. It also waits when a release puts the main application into maintenance mode. |
+| `public_html/*` (links) | Links to everything in the main `public/` folder, so the built web app is shared. |
+
+The templates are in `backend-laravel/deploy/tenant/`. Why not just point a second domain at the main folder: the
+deploy builds `bootstrap/cache/config.php` from the main `.env`, and a cached config means `.env` is not read at all.
+A second domain would silently use the first company's database.
+
+**Add a company.** Create the subdomain in hPanel and an empty MySQL database and user. Then, over SSH from `~/domains/dev.gpsoftware.in/public_html`:
+
+```
+echo -n '<database password>' | bash deploy/tenant/new-tenant.sh <site> <database name> <database user>
+```
+
+It writes the company's files, checks the database login and that the database is empty, and runs the migrations. Then:
+
+1. In hPanel, open the site's PHP Configuration and set the PHP version to **8.4** (a new subdomain starts on an older one and
+   shows a "requires PHP >= 8.4.1" error).
+2. hPanel > Advanced > Cron Jobs: add one job, every minute, with the command the script prints:
+   `/opt/alt/php84/usr/bin/php /home/<account>/domains/<site>/tenant/artisan schedule:run`
+3. Create the company and its store in Vynerix Admin, then activate it on the new site with the setup licence key.
+4. Realtime (Pusher) is off for a new company (`BROADCAST_CONNECTION=log`). Create a Pusher app for it and put its keys in
+   `tenant/.env` to turn realtime on.
+
+**Each release** (see `deploy-hostinger.sh`): after the main database is migrated and before the site is opened, every
+`~/domains/*/tenant/artisan` is found, its bootstrap, entry point and links are refreshed from the release, its database
+is migrated, and its config cache is rebuilt if it has one. If a company's database cannot be reached or a migration
+fails, every site stays in maintenance mode until a person has checked it, as for the main database.
+
+**Check a company.** `php tenant/artisan db:show` must name the company's own database. `curl
+https://<site>/api/health` answers 200 once PHP 8.4 is set and the cron has run.
+
+**The company's own config cache.** Off by default (the `.env` is read on each request). To turn it on, run
+`php tenant/artisan config:cache`; each release then rebuilds it. Never run the main `artisan config:cache` for a company.
+
+**Backups and restore.** The company's database is not in the main deploy backup. Use the Backup Center on its own
+site, and keep a copy of `tenant/.env` somewhere safe: it holds the app key that decrypts the company's stored secrets.
+
 ## Alerts
 
 - **Error alerts:** errors reach admins' notification bell by themselves (`ops:error-alerts` runs from
