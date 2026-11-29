@@ -96,4 +96,14 @@ describe("Sales Customisation", () => {
     await waitFor(() => expect(api.put).toHaveBeenCalled());
     expect(api.put.mock.calls[0][1]).toMatchObject({ settingsSection: "sales", posSalespersonScan: true });
   });
+
+  it("saves the redeem box switch, off until it is turned on", async () => {
+    renderComponent();
+    const toggle = await screen.findByLabelText("Show the redeem box on the payment screen");
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByText("Save"));
+    await waitFor(() => expect(api.put).toHaveBeenCalled());
+    expect(api.put.mock.calls[0][1]).toMatchObject({ settingsSection: "sales", giftCreditRedeemVisible: true });
+  });
 });

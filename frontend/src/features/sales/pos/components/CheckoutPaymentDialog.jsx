@@ -15,7 +15,7 @@ const BLANK = { cashAmount: "", cardAmount: "0", cardTypeId: "", upiAmount: "0",
  * them: cash / card / UPI with card type and UPI provider, balance and change, and the customer's loyalty points.
  * onConfirm({ cashAmount, cardAmount, cardTypeId, upiAmount, upiProviderId, loyalty, giftCredits }, shouldPrint).
  */
-export default function CheckoutPaymentDialog({ netAmount, billAmount, discount = 0, customerId, saving, onConfirm, onClose }) {
+export default function CheckoutPaymentDialog({ netAmount, billAmount, discount = 0, customerId, saving, giftCreditsOn = false, onConfirm, onClose }) {
   const [form, setForm] = useState(BLANK);
   const [loyalty, setLoyalty] = useState(null);
   const [giftCredits, setGiftCredits] = useState([]); // gift vouchers, credit notes and coupons applied to this bill
@@ -63,7 +63,7 @@ export default function CheckoutPaymentDialog({ netAmount, billAmount, discount 
       loyaltySlot={(
         <>
           {customerId ? <LoyaltyRedeemPanel customerId={customerId} billAmount={netAmount} value={loyalty} onChange={setLoyalty} /> : null}
-          <GiftCreditPanel billAmount={netAmount} otherPaid={loyalty?.amount || 0} value={giftCredits} onChange={setGiftCredits} />
+          <GiftCreditPanel billAmount={netAmount} otherPaid={loyalty?.amount || 0} value={giftCredits} onChange={setGiftCredits} enabled={giftCreditsOn} />
         </>
       )}
       totals={totals}

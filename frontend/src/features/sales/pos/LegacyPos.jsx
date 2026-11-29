@@ -64,6 +64,7 @@ import {
   loadSalesReceiptCustomization,
   fetchSalesReceiptCustomization,
   paymentDialogOn,
+  giftCreditRedeemOn,
   buildPaymentQrMarkup,
   buildReceiptCodeMarkupAsync,
 } from "@/features/sales/customisation/utils/salesReceiptCustomisation";
@@ -2559,7 +2560,7 @@ const LegacyPos = () => {
                 onChange={(value) => setLoyaltyRedeemState(value ? { ...value, customerId: loyaltyCustomerId } : null)} />
             )}
             {!paymentDialogMode && totalAmount > 0 && (
-              <GiftCreditPanel billAmount={totalAmount} otherPaid={loyaltyRedeem?.amount || 0} value={giftCredits} onChange={setGiftCredits} />
+              <GiftCreditPanel billAmount={totalAmount} otherPaid={loyaltyRedeem?.amount || 0} value={giftCredits} onChange={setGiftCredits} enabled={giftCreditRedeemOn(loadSalesReceiptCustomization(authUser?.company_id || "default"))} />
             )}
             {/* Row 1: Discount, SubTotal, Total, Balance */}
             <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 1.5, alignItems: "flex-end" }}>
@@ -3230,7 +3231,7 @@ const LegacyPos = () => {
       />
       <CashNotOpenedDialog block={billingGate.block} onClose={billingGate.close} />
       {checkoutOpen && (
-        <CheckoutPaymentDialog netAmount={totalAmount} billAmount={subtotal} customerId={loyaltyCustomerId || null} saving={saving}
+        <CheckoutPaymentDialog netAmount={totalAmount} billAmount={subtotal} customerId={loyaltyCustomerId || null} saving={saving} giftCreditsOn={giftCreditRedeemOn(loadSalesReceiptCustomization(authUser?.company_id || "default"))}
           onClose={() => setCheckoutOpen(false)}
           onConfirm={(payment) => { lastPaymentRef.current = payment; setCheckoutOpen(false); void handleSave({ payment }); }} />
       )}

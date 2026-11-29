@@ -98,3 +98,16 @@ it("shows nothing when the bill is empty, and starts again if the bill drops bel
   rerender(<GiftCreditPanel billAmount={50} otherPaid={0} value={[{ number: "A", display_number: "CN1", kind_label: "credit note", amount: 60, balance: 60 }]} onChange={onChange} />);
   expect(onChange).toHaveBeenCalledWith([]);
 });
+
+it("stays hidden when Sales Customisation has the redeem box off, unless something is already applied", () => {
+  const { container, rerender } = render(<GiftCreditPanel billAmount={150} otherPaid={0} value={[]} onChange={vi.fn()} enabled={false} />);
+  expect(container).toBeEmptyDOMElement();
+  expect(screen.queryByText("Gift voucher, credit note or coupon")).not.toBeInTheDocument();
+
+  const applied = [{ number: "CRN-X", display_number: "CN261120-0003", kind_label: "credit note", amount: 60, balance: 210 }];
+  rerender(<GiftCreditPanel billAmount={150} otherPaid={0} value={applied} onChange={vi.fn()} enabled={false} />);
+  expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+
+  rerender(<GiftCreditPanel billAmount={150} otherPaid={0} value={[]} onChange={vi.fn()} enabled />);
+  expect(screen.getByText("Gift voucher, credit note or coupon")).toBeInTheDocument();
+});

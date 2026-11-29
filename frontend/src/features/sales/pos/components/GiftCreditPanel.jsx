@@ -12,8 +12,10 @@ const money = (value) => Number(value || 0).toLocaleString("en-IN", { minimumFra
  * the server says what it is worth on this bill. A voucher or credit note can pay in parts, a coupon is used whole.
  * value: list of { number, display_number, kind_label, amount, balance } (applied so far). otherPaid is the part of the bill
  * already paid by loyalty points. Offline tills cannot use them (the balance lives on the server).
+ * enabled is the Sales Customisation switch. When it is off the box stays hidden, unless something is already applied to
+ * this bill, so the cashier can still see and remove it.
  */
-export default function GiftCreditPanel({ billAmount, otherPaid = 0, value, onChange }) {
+export default function GiftCreditPanel({ billAmount, otherPaid = 0, value, onChange, enabled = true }) {
   const applied = value || [];
   const appliedTotal = giftCreditTotal(applied);
   const due = Math.max(0, round2(billAmount - otherPaid - appliedTotal));
@@ -29,6 +31,7 @@ export default function GiftCreditPanel({ billAmount, otherPaid = 0, value, onCh
   }, [applied.length, appliedTotal, billAmount, otherPaid, onChange]);
 
   if (!(billAmount > 0)) return null;
+  if (!enabled && !applied.length) return null;
 
   const check = async () => {
     const typed = number.trim();

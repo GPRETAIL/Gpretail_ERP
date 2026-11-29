@@ -77,6 +77,7 @@ import {
   getSalesReceiptPaperSize,
   getSalesReceiptWidthCss as _getSalesReceiptWidthCss,
   loadSalesReceiptCustomization,
+  giftCreditRedeemOn,
   fetchSalesReceiptCustomization,
   RECEIPT_QR_CODE_DISPLAY_PX,
   shouldShowSalesReceiptDiscountColumn as _shouldShowSalesReceiptDiscountColumn,
@@ -3435,7 +3436,7 @@ const PosSales = () => {
                   onChange={(value) => setLoyaltyRedeemState(value ? { ...value, customerId: existingCustomerId } : null)} />
               ) : null}
               {!isOffline ? (
-                <GiftCreditPanel billAmount={summary.amount} otherPaid={loyaltyRedeem?.amount || 0} value={giftCredits} onChange={setGiftCredits} />
+                <GiftCreditPanel billAmount={summary.amount} otherPaid={loyaltyRedeem?.amount || 0} value={giftCredits} onChange={setGiftCredits} enabled={giftCreditRedeemOn(loadSalesReceiptCustomization(authUser?.company_id || "default"))} />
               ) : null}
             </>
           )}

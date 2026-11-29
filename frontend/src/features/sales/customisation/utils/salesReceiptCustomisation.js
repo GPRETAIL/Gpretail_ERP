@@ -312,6 +312,8 @@ export const DEFAULT_SALES_RECEIPT_CUSTOMIZATION = {
   /** Days a credit note (a return refunded as a numbered note) can be used on bills. 0 means it never expires. */
   creditNoteExpiryDays: 90,
   voucherExpiryDays: 365,
+  /** POS payment: show the box where a gift voucher, credit note or coupon number is checked and used. Off until a store turns it on. */
+  giftCreditRedeemVisible: false,
   couponRule: { ...COUPON_RULE_DEFAULT },
   paymentDialogPages: [],
   reprintCopyLabels: false,
@@ -542,6 +544,9 @@ export const paymentDialogOn = (customization, page) => (page === "pos_sales"
   ? customization?.posPaymentDialogVisible !== false
   : Array.isArray(customization?.paymentDialogPages) && customization.paymentDialogPages.includes(page));
 
+/** Whether the payment screens show the gift voucher, credit note and coupon box (Sales Customisation). */
+export const giftCreditRedeemOn = (customization) => customization?.giftCreditRedeemVisible === true;
+
 const normalizePosPaymentDialogVisible = (value) => {
   if (value === undefined || value === null) return DEFAULT_SALES_RECEIPT_CUSTOMIZATION.posPaymentDialogVisible;
   if (value === false || value === "false" || value === 0 || value === "0") return false;
@@ -614,6 +619,7 @@ export const normalizeSalesReceiptCustomization = (value = {}) => {
     cashOpeningCheck: normalizeCashOpeningCheck(value),
     creditNoteExpiryDays: Number.isFinite(Number(value.creditNoteExpiryDays)) && Number(value.creditNoteExpiryDays) >= 0 ? Math.min(3650, Math.trunc(Number(value.creditNoteExpiryDays))) : 90,
     voucherExpiryDays: Number.isFinite(Number(value.voucherExpiryDays)) && Number(value.voucherExpiryDays) >= 0 ? Math.min(3650, Math.trunc(Number(value.voucherExpiryDays))) : 365,
+    giftCreditRedeemVisible: value.giftCreditRedeemVisible === true || value.giftCreditRedeemVisible === "true" || value.giftCreditRedeemVisible === 1,
     couponRule: normalizeCouponRule(value.couponRule),
     paymentDialogPages: (Array.isArray(value.paymentDialogPages) ? value.paymentDialogPages : []).filter((page) => PAYMENT_DIALOG_PAGES.includes(page)),
     posReceiptPrintCopies: normalizePosReceiptPrintCopies(value.posReceiptPrintCopies),

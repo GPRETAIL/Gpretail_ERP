@@ -1229,6 +1229,16 @@ export default function SalesSettingsEditor({ section = "sales", onDirtyChange }
 
           <Box sx={{ ...baseCardSx, p: 2.5 }}>
             <Box sx={{ display: "flex", alignItems: "center", mb: 1.5 }}>
+              <Typography component="label" htmlFor="gift-credit-redeem" sx={fieldLabelSx}>Redeem gift voucher, credit note or coupon</Typography>
+              <InfoHint label="About Redeem gift voucher, credit note or coupon">Shows a Number box with a Check button on the payment screen of POS Sales, POS Old and Touch Sales. The cashier types or scans the number, and the amount is taken off the bill. When this is off the box is hidden, so no voucher, credit note or coupon can be used on a bill. Vouchers, credit notes and coupons already issued are not affected.</InfoHint>
+            </Box>
+            <FormControlLabel
+              control={<Switch id="gift-credit-redeem" checked={settings.giftCreditRedeemVisible === true} onChange={(e) => updateSetting({ giftCreditRedeemVisible: e.target.checked })} />}
+              label="Show the redeem box on the payment screen" />
+          </Box>
+
+          <Box sx={{ ...baseCardSx, p: 2.5 }}>
+            <Box sx={{ display: "flex", alignItems: "center", mb: 1.5 }}>
               <Typography component="label" htmlFor="credit-note-expiry-days" sx={fieldLabelSx}>Credit note validity</Typography>
               <InfoHint label="About Credit note validity">A return can be refunded as a credit note: a numbered note with a balance that bills use as a payment, in parts. This is how long a new credit note can be used.</InfoHint>
             </Box>

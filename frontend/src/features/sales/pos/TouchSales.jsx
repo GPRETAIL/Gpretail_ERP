@@ -45,6 +45,7 @@ import {
   buildPaymentQrMarkup,
   buildReceiptCodeMarkupAsync,
   paymentDialogOn,
+  giftCreditRedeemOn,
 } from "@/features/sales/customisation/utils/salesReceiptCustomisation";
 import { Box, Stack, Typography, IconButton, Button, Checkbox, Table, TableHead, TableBody, TableRow, TableCell, alpha } from "@mui/material";
 
@@ -1045,7 +1046,7 @@ const TouchSales = () => {
                   onChange={(value) => setLoyaltyRedeemState(value ? { ...value, customerId: loyaltyCustomerId } : null)} />
               )}
               {!paymentDialogMode && billSummary.netAmount > 0 && (
-                <GiftCreditPanel billAmount={billSummary.netAmount} otherPaid={loyaltyRedeem?.amount || 0} value={giftCredits} onChange={setGiftCredits} />
+                <GiftCreditPanel billAmount={billSummary.netAmount} otherPaid={loyaltyRedeem?.amount || 0} value={giftCredits} onChange={setGiftCredits} enabled={giftCreditRedeemOn(loadSalesReceiptCustomization(authUser?.company_id || "default"))} />
               )}
               {(loyaltyRedeem || giftCredits.length > 0) && (
                 <Stack direction="row" sx={{ justifyContent: "space-between", fontSize: 12.25, fontWeight: 600 }}>
@@ -1106,7 +1107,7 @@ const TouchSales = () => {
       />
       <CashNotOpenedDialog block={billingGate.block} onClose={billingGate.close} />
       {checkout && (
-        <CheckoutPaymentDialog netAmount={billSummary.netAmount} billAmount={billSummary.finalAmount} customerId={loyaltyCustomerId || null} saving={saving}
+        <CheckoutPaymentDialog netAmount={billSummary.netAmount} billAmount={billSummary.finalAmount} customerId={loyaltyCustomerId || null} saving={saving} giftCreditsOn={giftCreditRedeemOn(loadSalesReceiptCustomization(authUser?.company_id || "default"))}
           onClose={() => setCheckout(null)}
           onConfirm={(payment, print) => {
             lastPaymentRef.current = payment;
