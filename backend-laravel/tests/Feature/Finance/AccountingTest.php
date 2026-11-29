@@ -206,6 +206,19 @@ class AccountingTest extends TestCase
         $this->assertSame(4, DB::table('voucher_lines')->count());
     }
 
+    public function test_a_bill_worth_nothing_posts_no_voucher_and_does_not_fail_the_nightly_run(): void
+    {
+        $free = $this->postJson('/api/pos-sales', ['checkoutKey' => (string) Str::uuid(), 'saleSaveAs' => 'paid_settled', 'cashAmount' => 0,
+            'items' => [[...$this->fixture['items'][0], 'price' => 0, 'mrp' => 100, 'isGift' => true]]])->assertCreated()->json('data');
+        $paid = $this->sale();
+        DB::table('vouchers')->delete();
+
+        $this->assertSame(0, Artisan::call('accounting:post'), 'a free bill is not an error');
+        $this->assertSame(0, Artisan::call('accounting:post'), 'and it is not retried into a failure every night');
+        $this->assertSame(0, DB::table('vouchers')->where('source_type', 'pos_sale')->where('source_id', $free['id'])->count());
+        $this->assertSame(1, DB::table('vouchers')->where('source_type', 'pos_sale')->where('source_id', $paid['id'])->count(), 'other bills still post');
+    }
+
     public function test_only_managers_and_accountants_open_the_books(): void
     {
         foreach (['cashier' => 403, 'supervisor' => 403, 'accountant' => 200, 'manager' => 200] as $role => $status) {

@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Services\Accounting\LedgerPoster;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Brings the books up to date: posts documents that have no voucher yet or changed since theirs
@@ -44,6 +45,8 @@ class PostAccountingVouchers extends Command
                     } catch (\Throwable $e) {
                         $failed++;
                         $this->warn("$type #{$row->id}: ".$e->getMessage());
+                        // The scheduler throws the command's output away, so name the document in the log too.
+                        Log::error("accounting:post could not post $type #{$row->id}: ".$e->getMessage());
                     }
                 }
             }, 'd.id', 'id');

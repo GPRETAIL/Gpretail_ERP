@@ -155,6 +155,14 @@ class LedgerPoster
             }
             $entry['date'] = Carbon::parse($entry['date'])->toDateString();
             $lines = self::balance($entry['lines'], $entry['store_id'], "$type #$id");
+            if (! $lines) {
+                // A document worth nothing (a bill of only gift items, a free dealer invoice) has nothing to book.
+                if ($existing) {
+                    DB::table('vouchers')->where('id', $existing->id)->delete();
+                }
+
+                return;
+            }
             $header = [
                 'store_id' => $entry['store_id'], 'voucher_type' => self::SOURCES[$type][2], 'voucher_no' => mb_substr((string) $entry['no'], 0, 80),
                 'voucher_date' => $entry['date'], 'reference_no' => isset($entry['reference']) ? mb_substr((string) $entry['reference'], 0, 100) : null,
@@ -176,7 +184,8 @@ class LedgerPoster
 
     /**
      * Nets signed amounts (+ debit, - credit) per ledger and absorbs paise-level rounding into Round
-     * Off. A larger gap means the document's own totals disagree, which must not be hidden.
+     * Off. A larger gap means the document's own totals disagree, which must not be hidden. A document
+     * that nets to nothing returns no lines.
      *
      * @param  array<int, array{0: int, 1: float, 2?: string}>  $lines
      */
@@ -201,9 +210,6 @@ class LedgerPoster
             if (abs($amount) >= 0.005) {
                 $out[] = ['ledger_account_id' => $account, 'debit' => max(0, $amount), 'credit' => max(0, -$amount)];
             }
-        }
-        if (! $out) {
-            throw new RuntimeException("Voucher for $label has no amounts.");
         }
 
         return $out;
