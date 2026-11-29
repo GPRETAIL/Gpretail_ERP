@@ -27,6 +27,18 @@ beforeEach(() => {
   mocks.dispatch.mockResolvedValue({ type: "rejected" });
 });
 describe("ERP login", () => {
+  it("shows the shop server syncing to the cloud, and the switch to the cloud when it fails, with what the product covers, beside the form", () => {
+    renderLogin();
+    expect(screen.getByRole("img", { name: /Vynerix Cloud in the middle.*shop server.*fails to start/i })).toBeInTheDocument();
+    expect(screen.getByText("Every store. One platform.")).toBeInTheDocument();
+    expect(screen.getByText(/kept in step across all your stores, with or without the internet/)).toBeInTheDocument();
+    const covered = screen.getByRole("list", { name: "What is included" });
+    expect(covered).toHaveTextContent("POS and billing");
+    expect(covered).toHaveTextContent("HRMS");
+    expect(screen.getByRole("link", { name: /forgot your password/i })).toBeInTheDocument();
+    expect(screen.getByText("Cloud online")).toBeInTheDocument();
+  });
+
   it("switches the saved appearance without losing entered credentials", async () => {
     const user = userEvent.setup();
     renderLogin();
@@ -60,7 +72,7 @@ describe("ERP login", () => {
     mocks.state.auth.loading = true;
     renderLogin();
     expect(screen.getByRole("alert")).toHaveTextContent("Invalid username or password.");
-    expect(screen.getByRole("button", { name: /signing in/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^sign in$/i })).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/username or email/i), { target: { value: "cashier" } });
     await waitFor(() => expect(screen.getByRole("link", { name: /forgot your password/i })).toHaveAttribute("href", "/set-password"));
   });

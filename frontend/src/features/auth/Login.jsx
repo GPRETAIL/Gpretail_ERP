@@ -2,23 +2,22 @@ import React, { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { Navigate, useNavigate } from "react-router-dom";
 import { loginUser } from "./authSlice";
-import { Alert, Box, Button, CircularProgress, Divider, IconButton, InputAdornment, TextField, Tooltip, Typography } from "@mui/material";
-import { ArrowRight, Boxes, CircleAlert, Eye, EyeOff, IdCard, Landmark, LockKeyhole, Moon, ShoppingCart, Sun, UserRound, UsersRound, Wifi, WifiOff } from "lucide-react";
+import { Alert, Box, Button, Divider, IconButton, InputAdornment, TextField, Tooltip, Typography } from "@mui/material";
+import ArrowForwardRounded from "@mui/icons-material/ArrowForwardRounded";
+import DarkModeOutlined from "@mui/icons-material/DarkModeOutlined";
+import ErrorOutlineRounded from "@mui/icons-material/ErrorOutlineRounded";
+import LightModeOutlined from "@mui/icons-material/LightModeOutlined";
+import VisibilityOffOutlined from "@mui/icons-material/VisibilityOffOutlined";
+import VisibilityOutlined from "@mui/icons-material/VisibilityOutlined";
+import WifiOffRounded from "@mui/icons-material/WifiOffRounded";
+import WifiRounded from "@mui/icons-material/WifiRounded";
 import { getHomePathForUser } from "./utils/accessControl";
 import GoogleSignInButton from "./components/GoogleSignInButton";
+import LoginFlow from "./components/LoginFlow";
 import ActivationWizard from "@/features/activation/ActivationWizard";
 import VynerixLogo from "@/shared/brand/VynerixLogo";
 import { useTheme } from "@/shared/theme/themeContext";
 import "./Login.css";
-
-// What Vynerix ERP covers, for the panel beside the form (facts, not slogans).
-const MODULES = [
-  { icon: ShoppingCart, title: "POS & billing", text: "Counter sales, returns, approvals and cash closing" },
-  { icon: Boxes, title: "Inventory & warehouse", text: "Purchases, stock, barcodes and transfers" },
-  { icon: UsersRound, title: "CRM & loyalty", text: "Customers, orders, credit and points" },
-  { icon: Landmark, title: "Finance & accounts", text: "Supplier payments, vouchers and reports" },
-  { icon: IdCard, title: "HRMS & payroll", text: "Attendance, leave, payroll and the employee app" },
-];
 
 const buildLabel = (() => {
   try {
@@ -44,7 +43,7 @@ const useOnline = () => {
   return online;
 };
 
-/** ERP sign-in: company account (username/email and password, or Google), with the product panel beside it. */
+/** ERP sign-in: company account (username/email and password, or Google), in a brand panel with a picture of stores linked to the cloud, and the form beside it. */
 const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [username, setUsername] = useState("");
@@ -91,87 +90,77 @@ const Login = () => {
   }
 
   return (
-    <Box className="vy-login" data-color-mode={dark ? "dark" : "light"}>
-      <Box component="main" className="vy-login-main">
-        <Box component="section" className="vy-login-form-panel" aria-labelledby="login-title">
-          <Box className="vy-login-topbar">
-            <Box className="vy-login-brand">
-              <VynerixLogo sx={{ width: 38, height: 31 }} />
-              <Box>
-                <span className="vy-login-brand-name">Vynerix</span>
-                <span className="vy-login-brand-product">ERP</span>
-              </Box>
+    <Box component="main" className="vy-login" data-color-mode={dark ? "dark" : "light"}>
+      <Box component="aside" className="vy-login-brand-panel" aria-label="About Vynerix ERP">
+        <Box className="vy-login-brand">
+          <VynerixLogo sx={{ width: 42, height: 34 }} />
+          <Box>
+            <span className="vy-login-brand-name">Vynerix</span>
+            <span className="vy-login-brand-product">ERP</span>
+          </Box>
+        </Box>
+        <Box className="vy-login-network"><LoginFlow /></Box>
+        <Box className="vy-login-pitch">
+          <Typography component="p" className="vy-login-pitch-title">Every store. One platform.</Typography>
+          <Typography className="vy-login-pitch-text">Billing, stock, customers, finance and people, kept in step across all your stores, with or without the internet.</Typography>
+          <Box component="ul" className="vy-login-chips" aria-label="What is included">
+            {["POS and billing", "Inventory", "CRM", "Finance", "HRMS"].map((name) => <li key={name}>{name}</li>)}
+          </Box>
+        </Box>
+      </Box>
+
+      <Box component="section" className="vy-login-form-panel" aria-labelledby="login-title">
+        <Tooltip title={dark ? "Switch to light mode" : "Switch to dark mode"}>
+          <IconButton className="vy-login-appearance" type="button" onClick={() => setTheme(dark ? "light" : "dark")} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}>
+            {dark ? <LightModeOutlined fontSize="small" /> : <DarkModeOutlined fontSize="small" />}
+          </IconButton>
+        </Tooltip>
+
+        <Box className="vy-login-form-content">
+          <Typography component="h1" id="login-title" className="vy-login-title">Sign in</Typography>
+          <Typography className="vy-login-subtitle">Use your company account.</Typography>
+
+          <Box component="form" className="vy-login-form" onSubmit={handleLocalLogin} aria-busy={loading} noValidate={false}>
+            <TextField id="login-username" variant="outlined" type="text" label="Username or email" autoComplete="username" autoCapitalize="none" autoCorrect="off" autoFocus required fullWidth
+              value={username} onChange={(e) => setUsername(e.target.value)} />
+            <TextField id="login-password" variant="outlined" type={showPassword ? "text" : "password"} label="Password" autoComplete="current-password" required fullWidth
+              value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={checkCapsLock} onKeyUp={checkCapsLock} onBlur={() => setCapsLock(false)}
+              slotProps={{ input: {
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <IconButton type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((prev) => !prev)} onMouseDown={(e) => e.preventDefault()} edge="end" size="small">
+                      {showPassword ? <VisibilityOffOutlined fontSize="small" /> : <VisibilityOutlined fontSize="small" />}
+                    </IconButton>
+                  </InputAdornment>
+                ),
+              } }} />
+            <Box className="vy-login-row">
+              {capsLock ? <span className="vy-login-caps" role="status"><ErrorOutlineRounded sx={{ fontSize: 16 }} /> Caps Lock is on</span> : <span />}
+              <Box component="a" href="/set-password" className="vy-login-link">Forgot your password?</Box>
             </Box>
-            <Tooltip title={dark ? "Switch to light mode" : "Switch to dark mode"}>
-              <IconButton className="vy-login-appearance" type="button" onClick={() => setTheme(dark ? "light" : "dark")} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}>
-                {dark ? <Sun size={18} /> : <Moon size={18} />}
-              </IconButton>
-            </Tooltip>
+
+            {error && <Alert severity="error" className="vy-login-error">{error}</Alert>}
+            {!online && <Alert severity="warning" className="vy-login-error">You are offline. Connect to the internet to sign in.</Alert>}
+
+            <Button className="vy-login-submit" type="submit" size="large" variant="contained" disableElevation fullWidth
+              loading={loading} loadingPosition="end" disabled={!online} endIcon={<ArrowForwardRounded />}>
+              Sign in
+            </Button>
+
+            <Divider className="vy-login-divider"><span>or</span></Divider>
+            <Box className="vy-login-google"><GoogleSignInButton onCredential={handleGoogleLogin} disabled={loading || !online} theme={dark ? "filled_black" : "outline"} /></Box>
           </Box>
 
-          <Box className="vy-login-form-content">
-            <Typography component="h1" id="login-title" className="vy-login-title">Sign in</Typography>
-            <Typography className="vy-login-subtitle">Use your company account.</Typography>
-
-            <Box component="form" className="vy-login-form" onSubmit={handleLocalLogin} aria-busy={loading} noValidate={false}>
-              <TextField id="login-username" type="text" label="Username or email" autoComplete="username" autoCapitalize="none" autoCorrect="off" autoFocus required fullWidth
-                value={username} onChange={(e) => setUsername(e.target.value)}
-                slotProps={{ input: { startAdornment: <InputAdornment position="start"><UserRound size={18} /></InputAdornment> } }} />
-              <TextField id="login-password" type={showPassword ? "text" : "password"} label="Password" autoComplete="current-password" required fullWidth
-                value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={checkCapsLock} onKeyUp={checkCapsLock} onBlur={() => setCapsLock(false)}
-                slotProps={{ input: {
-                  startAdornment: <InputAdornment position="start"><LockKeyhole size={18} /></InputAdornment>,
-                  endAdornment: (
-                    <InputAdornment position="end">
-                      <IconButton type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((prev) => !prev)} onMouseDown={(e) => e.preventDefault()} edge="end" size="small">
-                        {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                      </IconButton>
-                    </InputAdornment>
-                  ),
-                } }} />
-              <Box className="vy-login-row">
-                {capsLock ? <span className="vy-login-caps" role="status"><CircleAlert size={14} /> Caps Lock is on</span> : <span />}
-                <Box component="a" href="/set-password" className="vy-login-link">Forgot your password?</Box>
-              </Box>
-
-              {error && <Alert severity="error" className="vy-login-error">{error}</Alert>}
-              {!online && <Alert severity="warning" className="vy-login-error">You are offline. Connect to the internet to sign in.</Alert>}
-
-              <Button className="vy-login-submit" type="submit" disabled={loading || !online} variant="contained" disableElevation fullWidth
-                endIcon={loading ? <CircularProgress size={17} color="inherit" /> : <ArrowRight size={18} />}>
-                {loading ? "Signing in..." : "Sign in"}
-              </Button>
-
-              <Divider className="vy-login-divider"><span>or</span></Divider>
-              <Box className="vy-login-google"><GoogleSignInButton onCredential={handleGoogleLogin} disabled={loading || !online} theme={dark ? "filled_black" : "outline"} /></Box>
-            </Box>
-
-            <Box className="vy-login-help">
-              <Box component="a" href="/hr" className="vy-login-link">Employee? Sign in to Vynerix HRMS <ArrowRight size={14} /></Box>
-              <Typography className="vy-login-muted">Trouble signing in? Ask your company administrator.</Typography>
-            </Box>
-          </Box>
-
-          <Box className="vy-login-status">
-            <span className={online ? "vy-login-online" : "vy-login-offline"}>{online ? <Wifi size={13} /> : <WifiOff size={13} />} {online ? "Cloud online" : "Offline"}</span>
-            {buildLabel && <span>{buildLabel}</span>}
-            <span>© {new Date().getFullYear()} Vynerix</span>
+          <Box className="vy-login-help">
+            <Box component="a" href="/hr" className="vy-login-link">Employee? Sign in to Vynerix HRMS <ArrowForwardRounded sx={{ fontSize: 16 }} /></Box>
+            <Typography className="vy-login-muted">Trouble signing in? Ask your company administrator.</Typography>
           </Box>
         </Box>
 
-        <Box component="aside" className="vy-login-product" aria-label="About Vynerix ERP">
-          <Box className="vy-login-product-inner">
-            <Typography component="p" className="vy-login-product-title">Vynerix ERP</Typography>
-            <Typography className="vy-login-product-summary">Retail operations in one place, for every store you run.</Typography>
-            <Box component="ul" className="vy-login-modules">
-              {MODULES.map(({ icon: Icon, title, text }) => (
-                <li key={title}>
-                  <span className="vy-login-module-icon"><Icon size={18} /></span>
-                  <span><b>{title}</b><span>{text}</span></span>
-                </li>
-              ))}
-            </Box>
-          </Box>
+        <Box className="vy-login-status">
+          <span className={online ? "vy-login-online" : "vy-login-offline"}>{online ? <WifiRounded sx={{ fontSize: 15 }} /> : <WifiOffRounded sx={{ fontSize: 15 }} />} {online ? "Cloud online" : "Offline"}</span>
+          {buildLabel && <span>{buildLabel}</span>}
+          <span>© {new Date().getFullYear()} Vynerix</span>
         </Box>
       </Box>
     </Box>

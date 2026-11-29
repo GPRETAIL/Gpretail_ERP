@@ -1,135 +1,138 @@
-/* ERP sign-in: form panel on the left, product panel on the right (hidden on phones). */
+/* ERP sign-in: a deep-blue brand panel on the left (stores linked to the cloud) and the form on the right.
+   Full height, no card. On tablets and phones the panel becomes a short banner above the form. */
 .vy-login {
-  --vl-bg: #f3f5f9;
   --vl-paper: #ffffff;
-  --vl-text: #111827;
-  --vl-muted: #4b5563;
-  --vl-faint: #6b7280;
-  --vl-border: #e5e7eb;
+  --vl-field: #eef2f8;
+  --vl-field-hover: #e6ecf5;
+  --vl-text: #0b1220;
+  --vl-muted: #475569;
+  --vl-faint: #64748b;
+  --vl-border: #d7deea;
   --vl-accent: #2a62d8;
   --vl-accent-dark: #1e4fb8;
-  --vl-panel-from: #1e3a8a;
-  --vl-panel-to: #2a62d8;
-  --vl-panel-text: #ffffff;
-  --vl-panel-muted: #dbe5fb;
+  --vl-action: #0d1d4a;
+  --vl-action-hover: #1a3270;
   --vl-ok: #047857;
   --vl-warn: #b45309;
-  min-height: 100svh;
-  background: var(--vl-bg);
+  height: 100svh;
+  overflow: hidden;
+  background: var(--vl-paper);
   color: var(--vl-text);
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 .vy-login[data-color-mode="dark"] {
-  --vl-bg: #0b1120;
-  --vl-paper: #111827;
-  --vl-text: #f3f4f6;
+  --vl-paper: #0b1020;
+  --vl-field: #151d33;
+  --vl-field-hover: #1b2540;
+  --vl-text: #f1f5f9;
   --vl-muted: #cbd5e1;
-  --vl-faint: #94a3b8;
-  --vl-border: #273449;
+  --vl-faint: #a3b1c6;
+  --vl-border: #2a3a55;
   --vl-accent: #7aa2ff;
   --vl-accent-dark: #9bb8ff;
-  --vl-panel-from: #0f1d3d;
-  --vl-panel-to: #172d5c;
-  --vl-panel-text: #f3f4f6;
-  --vl-panel-muted: #b8c7e6;
+  --vl-action: #2a62d8;
+  --vl-action-hover: #3a73ea;
   --vl-ok: #6ee7b7;
   --vl-warn: #fbbf24;
 }
 
-.vy-login-main {
-  flex: 1;
-  display: grid;
-  grid-template-columns: minmax(380px, 520px) 1fr;
-  min-height: 100svh;
+/* ---- brand panel ---- */
+.vy-login-brand-panel {
+  position: relative; overflow: hidden; isolation: isolate;
+  display: flex; flex-direction: column; justify-content: space-between; gap: clamp(6px, 1.4vh, 12px); min-height: 0;
+  padding: clamp(16px, 3.2vh, 34px) clamp(24px, 3.4vw, 48px) clamp(16px, 3.4vh, 40px);
+  color: #ffffff;
+  background: linear-gradient(155deg, #0a1b4d 0%, #123188 52%, #1f5be0 135%);
 }
-
-/* ---- form panel ---- */
-.vy-login-form-panel {
-  background: var(--vl-paper);
-  border-right: 1px solid var(--vl-border);
-  display: flex;
-  flex-direction: column;
-  padding: 28px 48px 20px;
-  min-width: 0;
+.vy-login[data-color-mode="dark"] .vy-login-brand-panel { background: linear-gradient(155deg, #060d26 0%, #0c2160 55%, #1647b8 140%); }
+.vy-login-brand-panel::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.1) 1px, transparent 1.4px);
+  background-size: 24px 24px;
+  -webkit-mask-image: radial-gradient(ellipse at 55% 45%, #000 20%, transparent 75%);
+  mask-image: radial-gradient(ellipse at 55% 45%, #000 20%, transparent 75%);
 }
-.vy-login-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.vy-login-brand { display: flex; align-items: center; gap: 10px; }
-.vy-login-brand-name { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; color: var(--vl-text); }
+.vy-login-brand { display: flex; align-items: center; gap: 12px; }
+.vy-login-brand-name { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; color: #ffffff; }
 .vy-login-brand-product {
-  margin-left: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: var(--vl-accent);
-  border: 1px solid var(--vl-border); border-radius: 6px; padding: 2px 6px; vertical-align: 3px;
+  margin-left: 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; color: #cfe0ff;
+  border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 6px; padding: 2px 6px; vertical-align: 3px;
 }
-.vy-login .vy-login-appearance { color: var(--vl-muted); border: 1px solid var(--vl-border); border-radius: 10px; width: 38px; height: 38px; }
+.vy-login-network { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; }
+.vy-login-pitch { max-width: 560px; }
+.vy-login .vy-login-pitch-title { font-size: clamp(22px, 4vh, 32px); font-weight: 800; letter-spacing: -0.025em; line-height: 1.15; color: #ffffff; }
+.vy-login .vy-login-pitch-text { margin-top: 6px; font-size: clamp(13px, 1.9vh, 15px); line-height: 1.55; color: #cfdcf7; }
+.vy-login-chips { list-style: none; margin: clamp(8px, 1.8vh, 16px) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.vy-login-chips li { font-size: 12.5px; font-weight: 600; color: #e8efff; background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 999px; padding: 5px 12px; }
+
+/* ---- form ---- */
+.vy-login-form-panel { position: relative; display: flex; flex-direction: column; padding: clamp(14px, 3vh, 36px) clamp(24px, 5vw, 72px) clamp(10px, 2vh, 24px); min-width: 0; min-height: 0; overflow-y: auto; background: var(--vl-paper); }
+.vy-login .vy-login-appearance {
+  position: absolute; top: 24px; right: 28px; z-index: 2;
+  color: var(--vl-muted); border: 1px solid var(--vl-border); border-radius: 12px; width: 40px; height: 40px;
+}
 .vy-login .vy-login-appearance:hover { color: var(--vl-accent); border-color: var(--vl-accent); background: transparent; }
 
-.vy-login-form-content { margin: auto 0; width: 100%; max-width: 380px; align-self: center; padding: 32px 0; }
-.vy-login .vy-login-title { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; color: var(--vl-text); line-height: 1.2; }
-.vy-login .vy-login-subtitle { margin-top: 4px; font-size: 14px; color: var(--vl-muted); }
+.vy-login-form-content { margin: auto 0; width: 100%; max-width: 400px; padding: clamp(8px, 3vh, 40px) 0; }
+.vy-login .vy-login-title { font-size: clamp(26px, 4.4vh, 34px); font-weight: 800; letter-spacing: -0.03em; color: var(--vl-text); line-height: 1.1; }
+.vy-login .vy-login-subtitle { margin-top: 6px; font-size: 15px; color: var(--vl-muted); }
 
-.vy-login-form { margin-top: 24px; display: flex; flex-direction: column; gap: 16px; }
-.vy-login .vy-login-form .MuiInputBase-root { background: var(--vl-paper); color: var(--vl-text); border-radius: 10px; font-size: 15px; }
-.vy-login .vy-login-form .MuiInputBase-input { padding-top: 13px; padding-bottom: 13px; }
+.vy-login-form { margin-top: clamp(14px, 2.6vh, 28px); display: flex; flex-direction: column; gap: clamp(8px, 1.6vh, 14px); }
+.vy-login .vy-login-form .MuiOutlinedInput-root { background: var(--vl-paper); color: var(--vl-text); border-radius: 12px; font-size: 15px; }
 .vy-login .vy-login-form .MuiOutlinedInput-notchedOutline { border-color: var(--vl-border); }
-.vy-login .vy-login-form .MuiInputBase-root:hover .MuiOutlinedInput-notchedOutline { border-color: var(--vl-faint); }
-.vy-login .vy-login-form .Mui-focused .MuiOutlinedInput-notchedOutline { border-color: var(--vl-accent); }
+.vy-login .vy-login-form .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline { border-color: var(--vl-faint); }
+.vy-login .vy-login-form .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline { border-color: var(--vl-accent); border-width: 2px; }
 .vy-login .vy-login-form .MuiInputLabel-root { color: var(--vl-muted); font-size: 14px; }
 .vy-login .vy-login-form .MuiInputLabel-root.Mui-focused { color: var(--vl-accent); }
 .vy-login .vy-login-form .MuiInputAdornment-root, .vy-login .vy-login-form .MuiIconButton-root { color: var(--vl-faint); }
 
-.vy-login-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: -6px; }
+.vy-login-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
 .vy-login-caps { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--vl-warn); }
-.vy-login-link { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--vl-accent); text-decoration: none; }
+.vy-login-link { display: inline-flex; align-items: center; gap: 4px; font-size: 13.5px; font-weight: 600; color: var(--vl-accent); text-decoration: none; }
 .vy-login-link:hover { color: var(--vl-accent-dark); text-decoration: underline; }
-.vy-login .vy-login-error { border-radius: 10px; font-size: 13px; }
+.vy-login .vy-login-error { border-radius: 12px; font-size: 13px; }
 
 .vy-login .vy-login-submit.MuiButton-root {
-  min-height: 46px; border-radius: 10px; font-size: 15px; font-weight: 700; text-transform: none; letter-spacing: 0;
-  background: var(--vl-accent); color: #fff;
+  min-height: clamp(44px, 6.4vh, 52px); border-radius: 12px; font-size: 16px; font-weight: 700; text-transform: none; letter-spacing: 0;
+  background: var(--vl-action); color: #ffffff; justify-content: space-between; padding: 0 20px;
 }
-.vy-login[data-color-mode="dark"] .vy-login-submit.MuiButton-root { background: #2a62d8; }
-.vy-login .vy-login-submit.MuiButton-root:hover { background: var(--vl-accent-dark); }
-.vy-login[data-color-mode="dark"] .vy-login-submit.MuiButton-root:hover { background: #1e4fb8; }
-.vy-login .vy-login-submit.Mui-disabled { opacity: 0.6; color: #fff; }
+.vy-login .vy-login-submit.MuiButton-root:hover { background: var(--vl-action-hover); }
+.vy-login .vy-login-submit.MuiButton-root .MuiButton-endIcon { margin-left: auto; }
+.vy-login .vy-login-submit.Mui-disabled { background: var(--vl-action); color: #ffffff; opacity: 0.6; }
+.vy-login .vy-login-submit.MuiButton-loading { opacity: 1; }
+.vy-login .vy-login-submit.MuiButton-loading .MuiButton-endIcon { visibility: hidden; }
+.vy-login .vy-login-submit .MuiButton-loadingIndicator { position: absolute; left: auto; right: 20px; top: 50%; margin-top: -12px; color: #ffffff; }
+.vy-login .vy-login-submit .MuiButton-loadingIndicator .MuiCircularProgress-root { width: 24px !important; height: 24px !important; }
+.vy-login .vy-login-submit .MuiButton-endIcon svg { font-size: 20px; }
 
 .vy-login .vy-login-divider { color: var(--vl-faint); font-size: 12px; }
 .vy-login .vy-login-divider::before, .vy-login .vy-login-divider::after { border-color: var(--vl-border); }
-.vy-login-google { display: flex; justify-content: center; min-height: 44px; }
+.vy-login-google { display: flex; justify-content: flex-start; min-height: 44px; }
 
-.vy-login-help { margin-top: 28px; display: flex; flex-direction: column; gap: 6px; }
+.vy-login-help { margin-top: clamp(12px, 2.4vh, 26px); display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .vy-login .vy-login-muted { font-size: 13px; color: var(--vl-faint); }
 
-.vy-login-status { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--vl-faint); }
+.vy-login-status { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--vl-faint); }
 .vy-login-status > span { display: inline-flex; align-items: center; gap: 5px; }
 .vy-login-online { color: var(--vl-ok); font-weight: 600; }
 .vy-login-offline { color: var(--vl-warn); font-weight: 600; }
 
-/* ---- product panel ---- */
-.vy-login-product {
-  background: linear-gradient(150deg, var(--vl-panel-from), var(--vl-panel-to));
-  color: var(--vl-panel-text);
-  display: flex; align-items: center; justify-content: center;
-  padding: 48px; position: relative; overflow: hidden;
-}
-.vy-login-product::after {
-  content: ""; position: absolute; inset: auto -120px -160px auto; width: 420px; height: 420px; border-radius: 50%;
-  background: radial-gradient(circle, #ffffff1f, transparent 65%); pointer-events: none;
-}
-.vy-login-product-inner { max-width: 460px; width: 100%; position: relative; z-index: 1; }
-.vy-login .vy-login-product-title { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; color: var(--vl-panel-text); }
-.vy-login .vy-login-product-summary { margin-top: 6px; font-size: 15px; color: var(--vl-panel-muted); }
-.vy-login-modules { list-style: none; margin: 28px 0 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
-.vy-login-modules li { display: flex; gap: 14px; align-items: flex-start; }
-.vy-login-module-icon {
-  flex-shrink: 0; width: 38px; height: 38px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center;
-  background: #ffffff1f; border: 1px solid #ffffff33;
-}
-.vy-login-modules b { display: block; font-size: 15px; font-weight: 700; }
-.vy-login-modules li > span:last-child > span { display: block; font-size: 13px; color: var(--vl-panel-muted); margin-top: 2px; }
+/* ---- short screens (a laptop with the browser bars showing): drop the optional text so nothing scrolls ---- */
+@media (max-height: 720px) { .vy-login-chips { display: none; } }
+@media (max-height: 600px) { .vy-login .vy-login-pitch-text { display: none; } .vy-login-help .vy-login-muted { display: none; } }
 
-/* ---- smaller screens ---- */
-@media (max-width: 960px) {
-  .vy-login-main { grid-template-columns: 1fr; }
-  .vy-login-product { display: none; }
-  .vy-login-form-panel { border-right: 0; padding: 20px 20px 16px; }
-  .vy-login-form-content { max-width: 420px; }
+/* ---- tablets and phones: a short banner above the form; this page scrolls normally ---- */
+@media (max-width: 1000px) {
+  .vy-login { height: auto; min-height: 100svh; overflow: visible; grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .vy-login-brand-panel { padding: 22px 24px 24px; gap: 14px; }
+  .vy-login .vy-login-pitch-text, .vy-login-chips { display: none; }
+  .vy-login-network { flex: none; height: clamp(230px, 56vw, 400px); }
+  .vy-login .vy-login-pitch-title { font-size: 22px; }
+  .vy-login-form-panel { padding: 28px 24px 20px; overflow-y: visible; }
+  .vy-login-form-content { max-width: 440px; padding: 8px 0 24px; margin: 0 auto; }
+  .vy-login-status { max-width: 440px; width: 100%; margin: 0 auto; }
+  .vy-login .vy-login-appearance { top: 14px; right: 16px; }
+  .vy-login-brand-panel .vy-login-brand { padding-right: 52px; }
 }
