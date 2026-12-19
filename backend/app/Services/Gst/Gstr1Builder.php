@@ -34,22 +34,7 @@ final class Gstr1Builder
 
     public function build(int $storeId, string $month): array
     {
-        $start = Carbon::createFromFormat('Y-m-d', $month.'-01')->startOfDay();
-        $from = $start->toDateString();
-        $to = $start->copy()->endOfMonth()->toDateString();
-
-        $store = DB::table('stores')->where('id', $storeId)->first(['id', 'name', 'gstin', 'state', 'state_code']);
-        $this->storeState = GstStates::fromGstin($store?->gstin) ?? GstStates::code($store?->state_code) ?? GstStates::code($store?->state);
-        $this->configStates = DB::table('system_configurations')
-            ->where(fn ($q) => $q->whereIn('key', ['state', 'STATE'])->orWhereIn('config_key', ['state', 'STATE'])->orWhereIn('group', ['state', 'STATE']))
-            ->get(['id', 'value', 'config_value', 'code'])
-            ->mapWithKeys(fn ($row) => [(int) $row->id => GstStates::code($row->code) ?? GstStates::code($row->value ?? $row->config_value)])
-            ->all();
-
-        $lines = $this->posSales($storeId, $from, $to)
-            ->concat($this->dealerInvoices($storeId, $from, $to))
-            ->concat($this->posReturns($storeId, $from, $to))
-            ->concat($this->dealerReturns($storeId, $from, $to));
+        ['store' => $store, 'from' => $from, 'to' => $to, 'lines' => $lines] = $this->outward($storeId, $month);
 
         $invoices = $lines->where('kind', 'invoice');
         $notes = $lines->where('kind', 'note');
@@ -89,6 +74,34 @@ final class Gstr1Builder
             'docs' => $this->documents($storeId, $from, $to),
             'warnings' => $warnings,
         ];
+    }
+
+    /**
+     * The month's outward lines (sales and credit notes) in one shape, with the store and its state. GSTR-3B builds
+     * its outward tables from these, so both returns always agree.
+     *
+     * @return array{store: ?object, store_state: ?string, from: string, to: string, lines: Collection}
+     */
+    public function outward(int $storeId, string $month): array
+    {
+        $start = Carbon::createFromFormat('Y-m-d', $month.'-01')->startOfDay();
+        $from = $start->toDateString();
+        $to = $start->copy()->endOfMonth()->toDateString();
+
+        $store = DB::table('stores')->where('id', $storeId)->first(['id', 'name', 'gstin', 'state', 'state_code']);
+        $this->storeState = GstStates::fromGstin($store?->gstin) ?? GstStates::code($store?->state_code) ?? GstStates::code($store?->state);
+        $this->configStates = DB::table('system_configurations')
+            ->where(fn ($q) => $q->whereIn('key', ['state', 'STATE'])->orWhereIn('config_key', ['state', 'STATE'])->orWhereIn('group', ['state', 'STATE']))
+            ->get(['id', 'value', 'config_value', 'code'])
+            ->mapWithKeys(fn ($row) => [(int) $row->id => GstStates::code($row->code) ?? GstStates::code($row->value ?? $row->config_value)])
+            ->all();
+
+        $lines = $this->posSales($storeId, $from, $to)
+            ->concat($this->dealerInvoices($storeId, $from, $to))
+            ->concat($this->posReturns($storeId, $from, $to))
+            ->concat($this->dealerReturns($storeId, $from, $to));
+
+        return ['store' => $store, 'store_state' => $this->storeState, 'from' => $from, 'to' => $to, 'lines' => $lines];
     }
 
     private function posSales(int $storeId, string $from, string $to): Collection

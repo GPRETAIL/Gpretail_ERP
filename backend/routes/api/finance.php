@@ -49,3 +49,4 @@ Route::post('supplier-payments', [SupplierPaymentController::class, 'store']);
 
 // GST returns for the selected store's GSTIN.
 Route::get('gst/gstr1', [GstReturnController::class, 'gstr1']);
+Route::get('gst/gstr3b', [GstReturnController::class, 'gstr3b']);
