@@ -136,3 +136,15 @@
   .vy-login .vy-login-appearance { top: 14px; right: 16px; }
   .vy-login-brand-panel .vy-login-brand { padding-right: 52px; }
 }
+
+/* ---- phones: the form comes first. The brand panel shrinks to a slim logo bar; the network animation and the
+   slogan would otherwise fill the whole first screen and push the username field below the fold. ---- */
+@media (max-width: 700px) {
+  .vy-login { grid-template-rows: auto 1fr; }
+  .vy-login-brand-panel { padding: 14px 20px; gap: 0; }
+  .vy-login-network, .vy-login-pitch { display: none; }
+  .vy-login-brand-panel .vy-login-brand { padding-right: 0; }
+  .vy-login-form-panel { padding: 20px 20px 16px; }
+  .vy-login-form-content { padding-top: 0; }
+  .vy-login .vy-login-appearance { top: 12px; right: 12px; }
+}
