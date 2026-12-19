@@ -14,7 +14,8 @@ const PageHeader = ({ title, onBack, actions, backLabel = "Back" }) => (
     sx={{
       ...erpActionSx,
       alignItems: "center",
-      justifyContent: "space-between",
+      // No back button or title (billing screens in the full-window view): actions keep to the right.
+      justifyContent: onBack || title ? "space-between" : "flex-end",
       flexWrap: "wrap",
       gap: 1,
       minWidth: 0,
@@ -27,7 +28,7 @@ const PageHeader = ({ title, onBack, actions, backLabel = "Back" }) => (
       flexShrink: 0,
     }}
   >
-    <Stack direction="row" spacing={1} sx={{ alignItems: "center", minWidth: 0 }}>
+    {(onBack || title) && <Stack direction="row" spacing={1} sx={{ alignItems: "center", minWidth: 0 }}>
       {onBack && (
         <IconButton size="small" onClick={onBack} aria-label={backLabel} sx={{ color: "text.secondary" }}>
           <ArrowLeft size={16} />
@@ -36,7 +37,7 @@ const PageHeader = ({ title, onBack, actions, backLabel = "Back" }) => (
       <Typography component="h1" className="erp-page-title" sx={{ fontSize: TYPE.heading, fontWeight: 600, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.5 }}>
         {title}
       </Typography>
-    </Stack>
+    </Stack>}
     {actions && (
       <Stack direction="row" useFlexGap spacing={1.5} sx={{
         alignItems: "center", flexWrap: "wrap", minWidth: 0, maxWidth: "100%",

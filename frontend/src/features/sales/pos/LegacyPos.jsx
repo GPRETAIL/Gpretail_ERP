@@ -54,6 +54,7 @@ import CounterAssignmentDialog from "./components/CounterAssignmentDialog";
 import { DiscountDialog } from "./components/PosSalesDialogs";
 import CashClosingDialog from "@/features/sales/settlement/CashClosingDialog";
 import { usePrintContext } from "@/features/printing/context/PrintContext";
+import { useReportUnsavedBill } from "@/shared/layout/posFocus";
 import { Box, Stack, Typography, TextField, MenuItem, IconButton, Button, Table, TableHead, TableBody, TableRow, TableCell, alpha } from "@mui/material";
 
 
@@ -218,6 +219,7 @@ const LegacyPos = () => {
   }, [activeTabId]);
 
   const cart = activeTab.cart;
+  useReportUnsavedBill(cart);
   const setCart = useCallback((updater) => {
     setTabs((prev) =>
       prev.map((t) => {

@@ -49,6 +49,7 @@ import CounterAssignmentDialog from "./components/CounterAssignmentDialog";
 import { DiscountDialog, PaymentDialog, QuickCustomerDialog, SalesManDialog } from "./components/PosSalesDialogs";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import { usePrintContext } from "@/features/printing/context/PrintContext";
+import { usePosFocusMode, useReportUnsavedBill } from "@/shared/layout/posFocus";
 import { Box, Stack, Typography, TextField, MenuItem, IconButton, Button, Checkbox, alpha } from "@mui/material";
 import { downloadHtmlAsPdf } from "@/features/printing/utils/htmlToPdf";
 import { buildPosSaleReceiptHtml } from "@/features/printing/utils/posReceiptHtml";
@@ -185,6 +186,8 @@ const PosSales = () => {
   const [addProductKey, setAddProductKey] = useState("");
   const [addQty, setAddQty] = useState("1");
   const [cart, setCart] = useState([]);
+  const posFocus = usePosFocusMode();
+  useReportUnsavedBill(cart);
   const [appliedReturn, setAppliedReturn] = useState(null);
   const [applyingReturn, setApplyingReturn] = useState(false);
 
@@ -3293,9 +3296,9 @@ const PosSales = () => {
   return (
     <Box className="pos-sale-page" sx={{ minHeight: "100%", bgcolor: "background.default", color: "text.primary", display: "flex", flexDirection: "column", ...(showSearchPage ? { height: "100%", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" } : {}) }}>
       <PageHeader
-        onBack={() => navigate("/sales")}
+        onBack={posFocus ? undefined : () => navigate("/sales")}
         backLabel="Back to sales"
-        title={<>
+        title={posFocus ? null : <>
           <Typography component="span" className="pos-sale-page-title" sx={{
   display: "flex",
   alignItems: "center",

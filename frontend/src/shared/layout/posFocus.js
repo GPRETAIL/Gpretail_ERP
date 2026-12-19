@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 
 /** The billing screens that take the whole window: no side menu, no top bar, only this slim bar and the status strip below. */
 export const POS_FOCUS_PATHS = ["/sales/pos-sales", "/sales/touch-sales", "/sales/pos-old"];
@@ -24,3 +24,26 @@ export const usePosFocusPreference = () => {
   }, []);
   return [on, update];
 };
+
+/** True while a billing screen is shown in the full-window view, so the page can drop its own back arrow and title:
+ * the slim bar above already says where you are and holds Exit. */
+export const PosFocusContext = createContext(false);
+export const usePosFocusMode = () => useContext(PosFocusContext);
+
+// The billing screen tells the bar how many lines its open bill has, so Exit can ask before throwing them away.
+let unsavedLines = () => 0;
+
+/** Called by a billing screen with its current bill. */
+export const useReportUnsavedBill = (lines) => {
+  const count = Array.isArray(lines) ? lines.length : 0;
+  useEffect(() => {
+    const read = () => count;
+    unsavedLines = read;
+    return () => {
+      if (unsavedLines === read) unsavedLines = () => 0;
+    };
+  }, [count]);
+};
+
+/** Lines in the open bill that leaving the screen would lose. */
+export const unsavedBillLines = () => unsavedLines();

@@ -35,6 +35,7 @@ import { fetchReceiptCompanyInfo, requireReceiptStoreName, getReceiptCompanyId }
 import CounterAssignmentDialog from "./components/CounterAssignmentDialog";
 import UploadImportButton from "@/shared/components/UploadImportButton";
 import { usePrintContext } from "@/features/printing/context/PrintContext";
+import { usePosFocusMode, useReportUnsavedBill } from "@/shared/layout/posFocus";
 import { buildPosSaleReceiptHtml } from "@/features/printing/utils/posReceiptHtml";
 import {
   DEFAULT_SALES_RECEIPT_MESSAGE,
@@ -128,6 +129,8 @@ const TouchSales = () => {
   const [stockRows, setStockRows] = useState([]);
   const [qtyDraft, setQtyDraft] = useState({});
   const [cart, setCart] = useState([]);
+  const posFocus = usePosFocusMode();
+  useReportUnsavedBill(cart);
   const [customers, setCustomers] = useState([]);
 
   const [loading, setLoading] = useState(true);
@@ -744,9 +747,9 @@ const TouchSales = () => {
   return (
     <Stack sx={{ height: "100%", minHeight: 0, bgcolor: "background.default", color: "text.primary" }}>
       <PageHeader
-        onBack={() => navigate("/sales")}
+        onBack={posFocus ? undefined : () => navigate("/sales")}
         backLabel="Back"
-        title={<>
+        title={posFocus ? null : <>
           <Typography component="span">Sales / Touch Sale</Typography>
         </>}
         actions={<>

@@ -4,7 +4,7 @@ import Sidebar from "./Sidebar";
 import Navbar from "./Navbar";
 import TabBar from "./TabBar";
 import PosFocusBar from "./PosFocusBar";
-import { POS_FOCUS_PATHS, usePosFocusPreference } from "./posFocus";
+import { POS_FOCUS_PATHS, PosFocusContext, usePosFocusPreference } from "./posFocus";
 import { useSelector } from "react-redux";
 import { TabProvider, useTabs } from "./TabContext";
 import { TransferActivityProvider, useTransferActivity } from "@/features/store/context/TransferActivityContext";
@@ -354,6 +354,7 @@ const MainLayout = () => {
   const closeMobileSidebar = useCallback(() => setMobileOpen(false), []);
 
   return (
+    <PosFocusContext.Provider value={focusMode}>
     <SubscriptionStatusProvider>
     <TransferActivityProvider>
       <TabProvider>
@@ -418,6 +419,7 @@ const MainLayout = () => {
       </TabProvider>
     </TransferActivityProvider>
     </SubscriptionStatusProvider>
+    </PosFocusContext.Provider>
   );
 };
 

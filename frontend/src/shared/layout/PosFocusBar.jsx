@@ -1,38 +1,69 @@
+import { useState } from "react";
 import { useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
-import { Box, Button, Stack, Typography } from "@mui/material";
-import { ArrowLeft, Maximize2, Minimize2, PanelLeft } from "lucide-react";
+import { Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Divider, Stack, Typography } from "@mui/material";
+import { LogOut, Maximize2, Minimize2, PanelLeft } from "lucide-react";
 import useErpFullscreen from "@/shared/hooks/useErpFullscreen";
 import useStoreNameMap, { resolveStoreName } from "@/shared/hooks/useStoreNameMap";
-import { POS_FOCUS_TITLES } from "./posFocus";
+import { POS_FOCUS_TITLES, unsavedBillLines } from "./posFocus";
 
 /**
- * Slim top bar for the full-window billing view: leave, where you are (store, counter, cashier), the browser's own full
- * screen, and a way back to the normal menus.
+ * Slim top bar for the full-window billing view. Left: where you are (screen, store, counter, cashier). Right: the
+ * screen controls, with Exit last and apart from the billing fields, so a cashier working the barcode field on the
+ * left can't hit it by mistake. Exit asks first when the open bill has lines that leaving would lose.
  */
 export default function PosFocusBar({ pathname, onShowMenu }) {
   const navigate = useNavigate();
   const authUser = useSelector((state) => state.auth.user);
   const storeNames = useStoreNameMap();
   const { isFullscreen, changing, toggleFullscreen } = useErpFullscreen(() => toast.error("Fullscreen isn't available in this browser/tab."));
+  const [confirmLines, setConfirmLines] = useState(0);
   const storeId = sessionStorage.getItem("activeStoreId") || String(authUser?.store_id || authUser?.company_id || "");
   const store = authUser?.company_name || (storeId ? resolveStoreName(storeNames, storeId) : "");
-  const details = [store, authUser?.counter_name ? `Counter ${authUser.counter_name}` : "", authUser?.name].filter(Boolean).join("  ·  ");
+  // A cashier account named after the store would repeat it; show the name once.
+  const cashier = authUser?.name && authUser.name.trim().toLowerCase() !== String(store).trim().toLowerCase() ? authUser.name : "";
+  const details = [store, authUser?.counter_name ? `Counter ${authUser.counter_name}` : "", cashier].filter(Boolean).join("  ·  ");
+
+  const leave = () => navigate("/dashboard");
+  const exit = () => {
+    const lines = unsavedBillLines();
+    if (lines > 0) setConfirmLines(lines);
+    else leave();
+  };
 
   return (
     <Stack direction="row" role="banner" aria-label="Billing screen bar" spacing={1.5}
-      sx={{ alignItems: "center", flexShrink: 0, px: { xs: 1, md: 2 }, py: 0.5, borderBottom: 1, borderColor: "divider", bgcolor: "background.paper" }}>
-      <Button size="small" startIcon={<ArrowLeft size={15} />} onClick={() => navigate("/dashboard")} title="Leave billing and go to the dashboard">Exit</Button>
-      <Typography component="h1" sx={{ fontSize: 15, fontWeight: 700 }}>{POS_FOCUS_TITLES[pathname] || "Billing"}</Typography>
-      <Typography sx={{ flex: 1, minWidth: 0, fontSize: 13, color: "text.secondary" }} noWrap>{details}</Typography>
-      <Box sx={{ display: "flex", gap: 0.5 }}>
+      sx={{ alignItems: "center", flexShrink: 0, minHeight: 44, px: { xs: 1, md: 2 }, py: 0.5, borderBottom: 1, borderColor: "divider", bgcolor: "background.paper" }}>
+      <Stack direction="row" spacing={1.25} sx={{ flex: 1, minWidth: 0, alignItems: "baseline" }}>
+        <Typography component="h1" sx={{ fontSize: 15, fontWeight: 700, whiteSpace: "nowrap" }}>{POS_FOCUS_TITLES[pathname] || "Billing"}</Typography>
+        {details && <Typography sx={{ minWidth: 0, fontSize: 13, color: "text.secondary" }} noWrap title={details}>{details}</Typography>}
+      </Stack>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexShrink: 0 }}>
         <Button size="small" startIcon={isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />} disabled={changing} onClick={toggleFullscreen}
           title={isFullscreen ? "Leave the browser's full screen" : "Use the browser's full screen"}>
           {isFullscreen ? "Exit full screen" : "Full screen"}
         </Button>
         <Button size="small" startIcon={<PanelLeft size={15} />} onClick={onShowMenu} title="Show the side menu and top bar again">Show menu</Button>
+        <Divider orientation="vertical" flexItem sx={{ mx: 0.5, my: 0.5 }} />
+        <Button size="small" variant="outlined" color="inherit" startIcon={<LogOut size={15} />} onClick={exit}
+          title="Leave billing and go to the dashboard" sx={{ borderColor: "divider" }}>
+          Exit
+        </Button>
       </Box>
+
+      <Dialog open={confirmLines > 0} onClose={() => setConfirmLines(0)} maxWidth="xs" fullWidth>
+        <DialogTitle>Leave billing?</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            This bill has {confirmLines} {confirmLines === 1 ? "item" : "items"} that {confirmLines === 1 ? "is" : "are"} not saved. Leaving removes {confirmLines === 1 ? "it" : "them"}. Stay to finish, save or hold the bill first.
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmLines(0)} variant="contained" autoFocus>Stay</Button>
+          <Button onClick={() => { setConfirmLines(0); leave(); }} color="error">Leave and discard</Button>
+        </DialogActions>
+      </Dialog>
     </Stack>
   );
 }
