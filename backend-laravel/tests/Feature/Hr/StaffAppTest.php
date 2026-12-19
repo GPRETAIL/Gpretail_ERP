@@ -491,7 +491,10 @@ class StaffAppTest extends TestCase
         $this->staff->forceFill(['salary' => 45000, 'master_details' => ['date_of_birth' => $today->copy()->subYears(30)->addDays(3)->toDateString(), 'bank_account_no' => '123456789012']])->save();
         $this->lead->forceFill(['joining_date' => $today->copy()->subYears(4)->addDays(1)->toDateString()])->save();
         $far = $this->employee('Far Farid', '98400 55555', $this->store);
-        $far->forceFill(['master_details' => ['date_of_birth' => $today->copy()->subYears(25)->addDays(40)->toDateString()]])->save();
+        // Joining date relative to today too: the helper's fixed 2025-01-01 put Far's work anniversary inside the
+        // two-week window every year from 18 to 31 December, failing the test on those days.
+        $far->forceFill(['joining_date' => $today->copy()->subYears(2)->addDays(60)->toDateString(),
+            'master_details' => ['date_of_birth' => $today->copy()->subYears(25)->addDays(40)->toDateString()]])->save();
 
         $this->as($this->staffToken($this->lead->fresh() ? $this->staff : $this->staff, '+91 98765 43210'));
         $directory = $this->getJson('/api/staff-company/directory')->assertOk();
