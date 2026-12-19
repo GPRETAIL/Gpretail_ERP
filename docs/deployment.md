@@ -129,6 +129,9 @@ It writes the company's files, checks the database login and that the database i
 3. Create the company and its store in Vynerix Admin, then activate it on the new site with the setup licence key.
 4. Realtime (Pusher) is off for a new company (`BROADCAST_CONNECTION=log`). Create a Pusher app for it and put its keys in
    `tenant/.env` to turn realtime on.
+5. Google sign-in: in Google Cloud Console > APIs & Services > Credentials, open the shared OAuth client
+   (`738273407491-…`) and add `https://<site>` to **Authorized JavaScript origins**. Nothing goes in `tenant/.env`.
+   See [Google sign-in](#google-sign-in).
 
 **Each release** (see `deploy-hostinger.sh`): after the main database is migrated and before the site is opened, every
 `~/domains/*/tenant/artisan` is found, its bootstrap, entry point and links are refreshed from the release, its database
@@ -143,6 +146,26 @@ https://<site>/api/health` answers 200 once PHP 8.4 is set and the cron has run.
 
 **Backups and restore.** The company's database is not in the main deploy backup. Use the Backup Center on its own
 site, and keep a copy of `tenant/.env` somewhere safe: it holds the app key that decrypts the company's stored secrets.
+
+## Google sign-in
+
+Every company uses one shared Google OAuth client, so the Google screen says Vynerix and no company needs its own
+Google Cloud setup. The shared client ID is built into `config/services.php`, so `APP_GOOGLE_CLIENT_ID` can stay empty.
+
+| `APP_GOOGLE_CLIENT_ID` | Result |
+|---|---|
+| empty or not set | The shared Vynerix client ID. This is the normal setting. |
+| a client ID | That client ID, for a company that wants its own Google client (its name on the Google screen, or sign-in limited to its Google Workspace). |
+| `off` | No Google button. |
+
+Only the client ID is used: Google signs a token in the browser and the server checks it was issued for this ID. Never
+put a client secret in `.env`.
+
+For each new site, add its `https://` address (no path) to the client's Authorized JavaScript origins, or the button
+fails with an origin error. The OAuth consent screen must stay **In production**: in Testing mode only listed test
+users can sign in.
+
+Google sign-in only signs in a user whose email already exists on that site. It does not create accounts.
 
 ## Alerts
 

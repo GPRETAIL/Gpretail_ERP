@@ -1,8 +1,25 @@
 <?php
 
 return [
+    // Every Vynerix ERP signs in with Google through one shared OAuth client (option A in
+    // docs/deployment.md). A client ID is public, so it ships as the default: a new deployment has
+    // Google sign-in without setup once its address is added to the client's Authorized JavaScript
+    // origins. Set APP_GOOGLE_CLIENT_ID to a company's own client ID to override, or to "off" to hide
+    // the button. Only the ID is used (ID-token sign-in): never put a client secret here.
     'google' => [
-        'client_id' => env('APP_GOOGLE_CLIENT_ID', ''),
+        'client_id' => (function (): string {
+            $raw = env('APP_GOOGLE_CLIENT_ID', '');
+            if ($raw === false) {
+                return ''; // env() turns the text "false" into a boolean
+            }
+            $value = trim((string) $raw);
+
+            return match (strtolower($value)) {
+                '' => '738273407491-8lep5sg3cm09hvs3jmcv0f3e8boki2bf.apps.googleusercontent.com',
+                'off', 'false', 'none', 'disabled' => '',
+                default => $value,
+            };
+        })(),
     ],
 
     /*
