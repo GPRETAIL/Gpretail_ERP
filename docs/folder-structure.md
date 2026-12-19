@@ -6,13 +6,13 @@ layout grouped by business module; the frontend uses feature folders.
 ## Repository
 
 ```
-backend-laravel/     Laravel 13 API (Sanctum, MariaDB/MySQL)
+backend/     Laravel 13 API (Sanctum, MariaDB/MySQL)
 frontend/            React 19 + Vite + MUI single-page app, Playwright e2e suite in frontend/e2e
 docs/                architecture, API reference, deployment, testing; reports/ (dated audits), features/, history/
 .github/             CI/CD workflow and the Hostinger deploy script
 ```
 
-## Backend (`backend-laravel/`)
+## Backend (`backend/`)
 
 ```
 app/

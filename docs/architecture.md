@@ -4,7 +4,7 @@ GPRETAIL is a multi-store retail ERP: one Laravel API serves the desktop ERP scr
 and the `/app` mobile workspace. Each store's data is kept apart from every other store's.
 
 ```
-React SPA (frontend/)  ──HTTPS──▶  Laravel API (backend-laravel/)  ──▶  MariaDB / MySQL
+React SPA (frontend/)  ──HTTPS──▶  Laravel API (backend/)  ──▶  MariaDB / MySQL
    │  desktop ERP, POS, /app mobile         │
    │                                        ├─▶ Pusher (realtime dashboards and notifications)
    └─ local print connector (ws://:5001)    └─▶ platform server (activation, licences, sync, push)

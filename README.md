@@ -1,6 +1,6 @@
 # GPRETAIL
 
-A multi-store retail ERP: a Laravel 13 API (`backend-laravel/`) and a React 19 + Vite + MUI app
+A multi-store retail ERP: a Laravel 13 API (`backend/`) and a React 19 + Vite + MUI app
 (`frontend/`) covering POS billing (including offline), warehouse and purchasing, CRM, double-entry
 accounting, store transfers, purchase orders, HR and reporting. The app also has a mobile workspace
 at `/app`.
@@ -20,7 +20,7 @@ at `/app`.
 Backend (served by XAMPP Apache, or `php artisan serve` for a quick start):
 
 ```bash
-cd backend-laravel
+cd backend
 composer install
 cp .env.example .env
 php artisan key:generate
@@ -35,7 +35,7 @@ npm install
 npm run dev
 ```
 
-Tests: `vendor/bin/phpunit` in `backend-laravel/` and `npm test` in `frontend/`. See
+Tests: `vendor/bin/phpunit` in `backend/` and `npm test` in `frontend/`. See
 [docs/testing.md](docs/testing.md).
 
 ## Deployment

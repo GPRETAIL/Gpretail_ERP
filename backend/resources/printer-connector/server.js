@@ -21,7 +21,7 @@ const CONFIG_FILE = path.join(__dirname, 'printer_config.json');
 // Maximum WebSocket frame/message size (16 MB) to prevent unbounded memory exhaustion
 const MAX_WS_PAYLOAD_BYTES = 16 * 1024 * 1024;
 
-// Allowed browser origins matching backend-laravel/config/cors.php
+// Allowed browser origins matching backend/config/cors.php
 const STATIC_ALLOWED_ORIGINS = new Set([
   'https://dev.gpsoftware.in',
   'https://company.gpsoftware.in',

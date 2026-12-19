@@ -2,8 +2,8 @@
 
 | Suite | Where | Run | Notes |
 |---|---|---|---|
-| Backend feature and unit tests (PHPUnit) | `backend-laravel/tests/` | `php -d xdebug.mode=off vendor/bin/phpunit` | sqlite in memory; runs in CI |
-| Static analysis (PHPStan level 5) | `backend-laravel/phpstan.neon` | `php -d memory_limit=2G vendor/bin/phpstan analyse` | 29 known findings at the time of the restructure |
+| Backend feature and unit tests (PHPUnit) | `backend/tests/` | `php -d xdebug.mode=off vendor/bin/phpunit` | sqlite in memory; runs in CI |
+| Static analysis (PHPStan level 5) | `backend/phpstan.neon` | `php -d memory_limit=2G vendor/bin/phpstan analyse` | 29 known findings at the time of the restructure |
 | Frontend unit and component tests (Vitest) | `frontend/src/**/__tests__/` | `npm test` | jsdom; runs in CI |
 | Frontend lint | `frontend/eslint.config.js` | `npm run lint` | runs in CI |
 | End-to-end (Playwright) | `frontend/e2e/` | `E2E_PASSWORD=... npm run test:e2e` | drives the real app in Chrome against the local TEST_01 store; see `frontend/e2e/README.md`; not in CI |

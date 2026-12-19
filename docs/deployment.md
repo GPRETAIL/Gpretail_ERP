@@ -10,7 +10,7 @@ Runs on every push and pull request to `main`. Only a push to `main` deploys.
 2. **Backend:** `composer validate --strict`, install, `composer audit`, `php artisan test`, route-list check.
 3. **Deploy** (push to `main` only):
    - `composer install --no-dev --optimize-autoloader`.
-   - The frontend build is copied into `backend-laravel/public/` and everything is packed into
+   - The frontend build is copied into `backend/public/` and everything is packed into
      `deploy.tar.gz`. `.env`, `storage/` and `tests/` are left out.
    - `.github/scripts/deploy-hostinger.sh` connects over SSH. The host key is pinned by its ED25519
      fingerprint.
@@ -61,7 +61,7 @@ server as harmless leftovers. The optimised autoloader only points at the new lo
   (`Gpretail_Admin/deploy/hostinger/run.sh`).
 - **On-premises (Windows) server.** The same scheduler has to run there: one Task Scheduler task, every
   minute, "Run whether user is logged on or not", running
-  `D:\xampp\php\php.exe D:\xampp\htdocs\Next\backend-laravel\artisan schedule:run`. Nothing else is needed for
+  `D:\xampp\php\php.exe D:\xampp\htdocs\Next\backend\artisan schedule:run`. Nothing else is needed for
   backups. The old `POST /api/backups/scheduled-run` URL (header `X-Backup-Cron-Token: <BACKUP_CRON_SECRET>`)
   still works for installs that trigger backups from an outside timer.
 - **On-prem server with cloud failover.** On the store PC:
@@ -110,7 +110,7 @@ including `vendor/` and the built web app. What belongs to the company, in `~/do
 | `public_html/index.php` | The company's entry point. It also waits when a release puts the main application into maintenance mode. |
 | `public_html/*` (links) | Links to everything in the main `public/` folder, so the built web app is shared. |
 
-The templates are in `backend-laravel/deploy/tenant/`. Why not just point a second domain at the main folder: the
+The templates are in `backend/deploy/tenant/`. Why not just point a second domain at the main folder: the
 deploy builds `bootstrap/cache/config.php` from the main `.env`, and a cached config means `.env` is not read at all.
 A second domain would silently use the first company's database.
 

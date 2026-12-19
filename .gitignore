@@ -27,10 +27,10 @@ Thumbs.db
 .agents/
 scratch/
 
-# Local sync-node test harness (backend-laravel junctioned in, own .env/storage) -- see
-# backend-laravel/tests/Feature/AuthenticateSyncReplayTest.php and SyncCycleServiceTest.php
+# Local sync-node test harness (backend junctioned in, own .env/storage) -- see
+# backend/tests/Feature/AuthenticateSyncReplayTest.php and SyncCycleServiceTest.php
 # for the automated coverage; this is only for manual live two-node testing.
-backend-laravel-local-node/
+backend-local-node/
 
 # Audit, lint and scratch artifacts
 *-audit*.json
@@ -43,7 +43,7 @@ backend-laravel-local-node/
 
 # Private backup artifacts
 .env.backup*
-backend-laravel/.env.backup*
-backend-laravel/storage/app/private/backups/*
-backend-laravel/storage/app/private/config-backups/*
-backend-laravel/storage/app/private/deployment-upgrades/*
+backend/.env.backup*
+backend/storage/app/private/backups/*
+backend/storage/app/private/config-backups/*
+backend/storage/app/private/deployment-upgrades/*
