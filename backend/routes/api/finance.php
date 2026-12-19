@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\Finance\AccountingController;
+use App\Http\Controllers\Api\V1\Finance\GstReturnController;
 use App\Http\Controllers\Api\V1\Finance\OpeningBalanceController;
 use App\Http\Controllers\Api\V1\Finance\SupplierPaymentController;
 use Illuminate\Support\Facades\Route;
@@ -45,3 +46,6 @@ Route::get('supplier-payments/pending/{type}/{id}/details', [SupplierPaymentCont
 Route::get('supplier-payments/history', [SupplierPaymentController::class, 'history']);
 Route::get('supplier-payments', [SupplierPaymentController::class, 'index']);
 Route::post('supplier-payments', [SupplierPaymentController::class, 'store']);
+
+// GST returns for the selected store's GSTIN.
+Route::get('gst/gstr1', [GstReturnController::class, 'gstr1']);

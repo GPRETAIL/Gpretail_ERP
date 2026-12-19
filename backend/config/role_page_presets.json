@@ -426,6 +426,12 @@
       "edit": false,
       "delete": false
     },
+    "/finance/gstr-1": {
+      "view": true,
+      "add": false,
+      "edit": false,
+      "delete": false
+    },
     "/finance/trading-account": {
       "view": true,
       "add": false,
@@ -1045,6 +1051,12 @@
       "delete": true
     },
     "/finance/trial-balance": {
+      "view": true,
+      "add": true,
+      "edit": true,
+      "delete": true
+    },
+    "/finance/gstr-1": {
       "view": true,
       "add": true,
       "edit": true,

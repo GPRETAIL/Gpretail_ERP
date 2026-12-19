@@ -1,6 +1,6 @@
 # API reference
 
-Every endpoint under `/api`, grouped by module (780 endpoints). Generated from
+Every endpoint under `/api`, grouped by module (781 endpoints). Generated from
 `php artisan route:list --sort=definition --json`; regenerate it after changing routes.
 
 - Each signed-in endpoint is also served under `/api/v1/...` with the same behaviour.
@@ -16,7 +16,7 @@ Every endpoint under `/api`, grouped by module (780 endpoints). Generated from
 - [Auth](#auth) (25)
 - [Crm](#crm) (39)
 - [Dashboards](#dashboards) (26)
-- [Finance](#finance) (31)
+- [Finance](#finance) (32)
 - [Hr](#hr) (185)
 - [Masters](#masters) (120)
 - [Notifications](#notifications) (11)
@@ -174,6 +174,7 @@ Every endpoint under `/api`, grouped by module (780 endpoints). Generated from
 | GET | `/api/supplier-payments/history` | SupplierPaymentController@history | yes |
 | GET | `/api/supplier-payments` | SupplierPaymentController@index | yes |
 | POST | `/api/supplier-payments` | SupplierPaymentController@store | yes |
+| GET | `/api/gst/gstr1` | GstReturnController@gstr1 | yes |
 
 ## Hr
 

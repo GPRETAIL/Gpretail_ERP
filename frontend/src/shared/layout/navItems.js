@@ -339,6 +339,11 @@ export const navItems = [
         icon: DocumentTextIcon,
       },
       {
+        name: "GSTR-1",
+        path: "/finance/gstr-1",
+        icon: DocumentTextIcon,
+      },
+      {
         name: "Trading Account",
         path: "/finance/trading-account",
         icon: DocumentTextIcon,
