@@ -260,33 +260,25 @@ const ProductForm = () => {
   const [companyTypeOptions, setCompanyTypeOptions] = useState([]);
 
   useEffect(() => {
+    // Each list loads on its own: a list this user may not open (sizes, attributes) must not empty the others, taxes included.
     const loadDropdowns = async () => {
-      try {
-        const [taxRes, sizeGrpRes, productGrpRes, barcodeRes, companyTypeRes] = await Promise.all([
-          api.get("/taxes"),
-          api.get("/size-groups"),
-          api.get("/attributes/productgroups"),
-          api.get("/attributes/barcodeid"),
-          api.get("/attributes/companytype"),
-        ]);
-        // Was api.get("/taxes") with no params (default ~50 rows), no way to search beyond it --
-        // taxes now has real async search (handleAsyncTaxSearch below) covering the real table.
-        setTaxOptions((taxRes.data?.data || []).map(mapTaxOption));
-        setSizeGroupOptions(
-          (sizeGrpRes.data?.data || []).map((g) => ({ label: g.group_name, value: g.id }))
-        );
-        setProductGroupOptions(
-          (productGrpRes.data?.data || []).map((a) => ({ label: a.name, value: a.id }))
-        );
-        setBarcodeIdOptions(
-          (barcodeRes.data?.data || []).map((a) => ({ label: a.name, value: a.id }))
-        );
-        setCompanyTypeOptions(
-          (companyTypeRes.data?.data || []).map((a) => ({ label: a.name, value: a.name }))
-        );
-      } catch (err) {
-        console.error("Failed to load dropdowns", err);
-      }
+      const rows = (res) => (Array.isArray(res?.data?.data) ? res.data.data : res?.data?.data?.data || []);
+      const [taxRes, sizeGrpRes, productGrpRes, barcodeRes, companyTypeRes] = await Promise.allSettled([
+        api.get("/taxes"),
+        api.get("/size-groups"),
+        api.get("/attributes/productgroups"),
+        api.get("/attributes/barcodeid"),
+        api.get("/attributes/companytype"),
+      ]);
+      const loaded = (result) => (result.status === "fulfilled" ? rows(result.value) : []);
+      [taxRes, sizeGrpRes, productGrpRes, barcodeRes, companyTypeRes].forEach((result) => {
+        if (result.status === "rejected") console.error("Failed to load a product form list", result.reason);
+      });
+      setTaxOptions(loaded(taxRes).map(mapTaxOption));
+      setSizeGroupOptions(loaded(sizeGrpRes).map((g) => ({ label: g.group_name, value: g.id })));
+      setProductGroupOptions(loaded(productGrpRes).map((a) => ({ label: a.name, value: a.id })));
+      setBarcodeIdOptions(loaded(barcodeRes).map((a) => ({ label: a.name, value: a.id })));
+      setCompanyTypeOptions(loaded(companyTypeRes).map((a) => ({ label: a.name, value: a.name })));
     };
     loadDropdowns();
   }, []);
