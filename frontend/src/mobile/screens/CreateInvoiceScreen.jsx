@@ -30,6 +30,8 @@ import { usePrintContext } from "@/features/printing/context/PrintContext";
 import useHaptics from "../hooks/useHaptics";
 import useNativeShare from "../hooks/useNativeShare";
 import { setHasUnsavedWork } from "../utils/unsavedWork";
+import { specialPrice, useCustomerPrices } from "@/features/sales/pos/utils/customerPrices";
+import productTaxRate from "@/features/sales/pos/utils/productTaxRate";
 
 const money = (n) =>
   "₹ " +
@@ -54,6 +56,9 @@ export default function CreateInvoiceScreen({ onBack }) {
   // Data States
   const [customers, setCustomers] = useState([]);
   const [selectedCustomer, setSelectedCustomer] = useState("");
+  // The picked customer's special prices (set on their profile on the web) are what they pay here too.
+  const customerPrices = useCustomerPrices(selectedCustomer);
+  const rateOf = (product) => specialPrice(customerPrices, product.id, null) ?? Number(product.selling_price || 0);
   const [customerSearchTerm, setCustomerSearchTerm] = useState("");
   const [catalog, setCatalog] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -372,12 +377,17 @@ export default function CreateInvoiceScreen({ onBack }) {
 
   // Calculations
   const subtotal = cartItems.reduce(
-    (sum, item) => sum + item.quantity * Number(item.product.selling_price || 0),
+    (sum, item) => sum + item.quantity * rateOf(item.product),
     0
   );
-  const cgst = subtotal * 0.09;
-  const sgst = subtotal * 0.09;
-  const total = subtotal + cgst + sgst;
+  // Each product's own GST rate, added on top of the price like the web POS (it used to be a flat 18% for all).
+  const taxTotal = cartItems.reduce(
+    (sum, item) => sum + Math.round(item.quantity * rateOf(item.product) * productTaxRate(item.product)) / 100,
+    0
+  );
+  const cgst = taxTotal / 2;
+  const sgst = taxTotal / 2;
+  const total = subtotal + taxTotal;
   const totalItemsCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
 
   // Payload Construction — must match PosSaleController::store()'s real
@@ -389,8 +399,8 @@ export default function CreateInvoiceScreen({ onBack }) {
     items: cartItems.map((item) => ({
       productId: item.product.id,
       qty: item.quantity,
-      price: Number(item.product.selling_price || 0),
-      tax: 18, // matches the flat CGST 9% + SGST 9% shown in the checkout summary
+      price: rateOf(item.product),
+      tax: productTaxRate(item.product),
     })),
   });
 
@@ -646,7 +656,7 @@ export default function CreateInvoiceScreen({ onBack }) {
                         <Box component="span">{prod.productName || prod.name}</Box>
                         <Box component="span" sx={{ fontSize: 10, color: "#94a3b8", display: "block", fontFamily: "monospace" }}>{prod.productCode || prod.sku}</Box>
                       </Box>
-                      <Box component="span" sx={{ color: "#4f46e5" }}>{money(prod.selling_price)}</Box>
+                      <Box component="span" sx={{ color: "#4f46e5" }}>{money(rateOf(prod))}</Box>
                     </Box>
                   ))
                 ) : (
@@ -674,7 +684,7 @@ export default function CreateInvoiceScreen({ onBack }) {
               <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
                 {cartItems.map((item) => {
                   const name = item.product.productName || item.product.name;
-                  const rate = Number(item.product.selling_price || 0);
+                  const rate = rateOf(item.product);
                   return (
                     <Box key={item.product.id} sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", p: 1.5, bgcolor: "#f8fafc", border: "1px solid rgba(226,232,240,0.8)", borderRadius: "16px", boxShadow: "0 1px 2px 0 rgba(0,0,0,0.03)" }}>
                       <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
@@ -825,7 +835,7 @@ export default function CreateInvoiceScreen({ onBack }) {
           <Box component="tbody" sx={{ "& > *:not(:first-of-type)": { borderTop: "1px solid #f1f5f9" } }}>
             {cartItems.map((item) => {
               const name = item.product.productName || item.product.name;
-              const rate = Number(item.product.selling_price || 0);
+              const rate = rateOf(item.product);
               return (
                 <Box component="tr" key={item.product.id}>
                   <Box component="td" sx={{ p: 1.5, fontWeight: 700, color: "#1e293b" }}>
@@ -846,11 +856,11 @@ export default function CreateInvoiceScreen({ onBack }) {
             <Box component="span">{money(subtotal)}</Box>
           </Box>
           <Box sx={{ display: "flex", justifyContent: "space-between", color: "#64748b", fontWeight: 700 }}>
-            <Box component="span">CGST (9%)</Box>
+            <Box component="span">CGST</Box>
             <Box component="span">{money(cgst)}</Box>
           </Box>
           <Box sx={{ display: "flex", justifyContent: "space-between", color: "#64748b", fontWeight: 700 }}>
-            <Box component="span">SGST (9%)</Box>
+            <Box component="span">SGST</Box>
             <Box component="span">{money(sgst)}</Box>
           </Box>
           <Box sx={{ display: "flex", justifyContent: "space-between", fontSize: 14, fontWeight: 900, color: "#0f172a", pt: 1, borderTop: "1px solid #e2e8f0" }}>
