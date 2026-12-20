@@ -6,6 +6,7 @@ use App\Exceptions\ApprovalRequiredException;
 use App\Models\ApprovalLimit;
 use App\Models\ApprovalRequest;
 use App\Models\Barcode;
+use App\Models\CustomerPrice;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Tenancy\StoreContext;
@@ -68,10 +69,11 @@ class ApprovalService
     /**
      * Discount of each line against the catalogue price (barcode final price, else product
      * selling price/MRP). Covers both an explicit line discount and a lowered unit price.
+     * A customer's special price (CustomerPrice::priceMap) replaces the catalogue price: selling at it is no discount.
      *
      * @return array{max_percent: float, lines: array<int, array<string, mixed>>}
      */
-    public function basketDiscount(array $items, Collection $products, Collection $barcodes): array
+    public function basketDiscount(array $items, Collection $products, Collection $barcodes, ?Collection $customerPrices = null): array
     {
         $lines = [];
         $max = 0.0;
@@ -81,6 +83,9 @@ class ApprovalService
             // First positive price: decimal columns arrive as strings, and "0.00" is truthy in PHP.
             $reference = (float) (collect([$barcode?->final_price, $barcode?->selling_price, $product?->selling_price, $product?->mrp])
                 ->first(fn ($price) => (float) $price > 0) ?? 0);
+            if ($customerPrices && $customerPrices->isNotEmpty() && ($special = CustomerPrice::lookup($customerPrices, (int) ($item['productId'] ?? 0), (int) ($item['variantId'] ?? 0) ?: null)) !== null) {
+                $reference = $special;
+            }
             $qty = max(0.0001, (float) ($item['qty'] ?? 0));
             $effective = ((float) ($item['price'] ?? 0) * $qty - (float) ($item['discount'] ?? 0)) / $qty;
             $percent = $reference > 0 ? max(0, round((1 - $effective / $reference) * 100, 2)) : 0.0;

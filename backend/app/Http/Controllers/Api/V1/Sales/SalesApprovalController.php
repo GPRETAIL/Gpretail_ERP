@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Sales\StoreSalesApprovalRequest;
 use App\Models\Barcode;
 use App\Models\Customer;
+use App\Models\CustomerPrice;
 use App\Models\Notification;
 use App\Models\Product;
 use App\Models\SalesApproval;
@@ -199,7 +200,8 @@ class SalesApprovalController extends Controller
             $items = $this->checkoutItems($approval);
             $discount = $approvals->basketDiscount($items,
                 Product::whereKey(array_column($items, 'productId'))->get()->keyBy('id'),
-                Barcode::whereKey(array_filter(array_column($items, 'barcodeId')))->get()->keyBy('id'))['max_percent'];
+                Barcode::whereKey(array_filter(array_column($items, 'barcodeId')))->get()->keyBy('id'),
+                CustomerPrice::priceMap($approval->customer_id ? (int) $approval->customer_id : null))['max_percent'];
             if ($discount > $limit + 0.001) {
                 return response()->json(['success' => false, 'message' => "This request gives {$discount}% off, above your {$limit}% approval limit. Someone with a higher limit (or an admin) must approve it."], 422);
             }

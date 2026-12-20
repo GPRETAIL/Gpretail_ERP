@@ -9,6 +9,7 @@ import { Box, Button, Stack, Table, TableBody, TableCell, TableHead, TableRow, T
 import api from "@/shared/api/apiClient";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import LoadingSkeleton from "@/shared/components/LoadingSkeleton";
+import CustomerSpecialPrices from "./CustomerSpecialPrices";
 
 const toNum = (value, fallback = 0) => {
   const parsed = Number(value);
@@ -28,6 +29,7 @@ const TABS = [
   { key: "overview", label: "Overview" },
   { key: "orders", label: "Order History" },
   { key: "loyalty", label: "Loyalty & Redemptions" },
+  { key: "prices", label: "Special Prices" },
 ];
 
 const StatCard = ({ label, value }) => (
@@ -145,6 +147,8 @@ const CustomerProfile = () => {
                 </Box>
               </Stack>
             )}
+
+            {activeTab === "prices" && <CustomerSpecialPrices customerId={id} />}
 
             {activeTab === "orders" && (
               <Box sx={{ bgcolor: "background.paper", boxShadow: 3, borderRadius: "7px", border: "1px solid", borderColor: "divider", overflow: "auto" }}>

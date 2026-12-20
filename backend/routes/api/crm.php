@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\Crm\CustomerController;
 use App\Http\Controllers\Api\V1\Crm\CustomerOrderController;
+use App\Http\Controllers\Api\V1\Crm\CustomerPriceController;
 use App\Http\Controllers\Api\V1\Crm\LoyaltyController;
 use Illuminate\Support\Facades\Route;
 
@@ -11,6 +12,9 @@ use Illuminate\Support\Facades\Route;
 Route::get('customers/dashboard-summary', [CustomerController::class, 'dashboardSummary']);
 Route::post('customers/bulk', [CustomerController::class, 'bulk']);
 Route::get('customers/{id}/profile', [CustomerController::class, 'profile']);
+// A customer's special prices: the counter reads them, master-data roles change them.
+Route::get('customers/{id}/prices', [CustomerPriceController::class, 'index'])->whereNumber('id');
+Route::put('customers/{id}/prices', [CustomerPriceController::class, 'update'])->whereNumber('id');
 Route::get('customers/grouped', [CustomerController::class, 'groupedSummary']);
 
 // Loyalty (CRM)

@@ -95,6 +95,7 @@ class BackupService
             'customer_order_communications' => ['scope' => 'via_parent', 'parent' => 'customer_orders', 'local_fk' => 'customer_order_id'],
             'loyalty_transactions' => ['scope' => 'via_parent', 'parent' => 'customers', 'local_fk' => 'customer_id'],
             'credit_ledgers' => ['scope' => 'via_parent', 'parent' => 'customers', 'local_fk' => 'customer_id'],
+            'customer_prices' => ['scope' => 'store_id'],
         ],
         'finance' => [
             'supplier_payments' => ['scope' => 'store_id'],

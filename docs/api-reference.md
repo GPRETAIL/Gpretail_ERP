@@ -1,6 +1,6 @@
 # API reference
 
-Every endpoint under `/api`, grouped by module (782 endpoints). Generated from
+Every endpoint under `/api`, grouped by module (784 endpoints). Generated from
 `php artisan route:list --sort=definition --json`; regenerate it after changing routes.
 
 - Each signed-in endpoint is also served under `/api/v1/...` with the same behaviour.
@@ -14,7 +14,7 @@ Every endpoint under `/api`, grouped by module (782 endpoints). Generated from
 
 - [Analytical](#analytical) (2)
 - [Auth](#auth) (25)
-- [Crm](#crm) (39)
+- [Crm](#crm) (41)
 - [Dashboards](#dashboards) (26)
 - [Finance](#finance) (33)
 - [Hr](#hr) (185)
@@ -71,6 +71,8 @@ Every endpoint under `/api`, grouped by module (782 endpoints). Generated from
 | GET | `/api/customers/dashboard-summary` | CustomerController@dashboardSummary | yes |
 | POST | `/api/customers/bulk` | CustomerController@bulk | yes |
 | GET | `/api/customers/{id}/profile` | CustomerController@profile | yes |
+| GET | `/api/customers/{id}/prices` | CustomerPriceController@index | yes |
+| PUT | `/api/customers/{id}/prices` | CustomerPriceController@update | yes |
 | GET | `/api/customers/grouped` | CustomerController@groupedSummary | yes |
 | GET | `/api/loyalty/balances` | LoyaltyController@balances | yes |
 | GET | `/api/loyalty/transactions` | LoyaltyController@transactions | yes |

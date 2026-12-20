@@ -26,6 +26,7 @@ import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import { Box, Stack, Typography, TextField, MenuItem, IconButton, Button, Checkbox, Table, TableHead, TableBody, TableRow, TableCell, alpha } from "@mui/material";
 import { muiFieldSx } from "@/shared/theme/formControlSizes";
 import productTaxRate from "@/features/sales/pos/utils/productTaxRate";
+import { repriceLines, specialPrice, useCustomerPrices } from "@/features/sales/pos/utils/customerPrices";
 
 // Matches config('pagination.resources.dealer_invoices.groupable_columns') on the backend.
 const { onFetchGroupSummaries: fetchDealerInvoiceGroupSummaries, onFetchGroupRows: fetchDealerInvoiceGroupRows } =
@@ -195,6 +196,8 @@ const DealerInvoice = () => {
   const [customers, setCustomers] = useState([]);
   const [taxes, setTaxes] = useState([]);
   const [customerId, setCustomerId] = useState("");
+  // The dealer's special prices go on the invoice, and come off again when another dealer is picked.
+  const customerPrices = useCustomerPrices(customerId);
   const [soNo, setSoNo] = useState("");
   const [remarks, setRemarks] = useState("");
 
@@ -226,6 +229,12 @@ const DealerInvoice = () => {
   const [addProductKey, setAddProductKey] = useState("");
   const [addQty, setAddQty] = useState("1");
   const [cart, setCart] = useState([]);
+  // Re-priced while rendering when the prices change (React's way to adjust state to a new input).
+  const [pricedWith, setPricedWith] = useState(customerPrices);
+  if (pricedWith !== customerPrices) {
+    setPricedWith(customerPrices);
+    setCart((prev) => repriceLines(prev, customerPrices));
+  }
   const [itemFilterDraft, setItemFilterDraft] = useState(createDefaultItemFilters);
   const [itemFilters, setItemFilters] = useState(createDefaultItemFilters);
 
@@ -298,6 +307,8 @@ const DealerInvoice = () => {
             id: String(row.id),
             // Every label of a variant reports that variant's whole stock; totals count it once.
             stockKey: `${row.product_id}:${row.variant_id ?? ""}`,
+            productId: row.product_id,
+            variantId: row.variant_id ?? null,
             barcode: row.barcode || "",
             productName,
             qty: Math.max(0, toNum(row.qty, 0)),
@@ -567,6 +578,7 @@ const DealerInvoice = () => {
       }
     }
 
+    const special = specialPrice(customerPrices, source.productId, source.variantId);
     setCart((prev) => {
       const index = prev.findIndex((line) => line.stockId === source.id);
       if (index === -1) {
@@ -579,7 +591,12 @@ const DealerInvoice = () => {
             productName: source.productName,
             qty: quantity,
             mrp: source.mrp,
-            price: source.price,
+            productId: source.productId,
+            variantId: source.variantId,
+            price: special ?? source.price,
+            listPrice: special ?? source.price,
+            catalogPrice: source.price,
+            specialPrice: special !== null,
             tax: source.tax,
             cost: source.cost,
             discount: 0,

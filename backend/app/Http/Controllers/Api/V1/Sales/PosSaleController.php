@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Barcode;
 use App\Models\CreditLedger;
 use App\Models\Customer;
+use App\Models\CustomerPrice;
 use App\Models\GiftCredit;
 use App\Models\LoyaltyTransaction;
 use App\Models\Notification;
@@ -612,7 +613,7 @@ class PosSaleController extends Controller
 
                 // Discounts or lowered prices beyond the cashier's limit need an approval token.
                 $approvals = app(ApprovalService::class);
-                $basket = $approvals->basketDiscount($itemsData, $products, $barcodes);
+                $basket = $approvals->basketDiscount($itemsData, $products, $barcodes, CustomerPrice::priceMap($customerId ? (int) $customerId : null));
                 $approval = null;
                 if (! $offline) {
                     $approval = $approvals->authorizeDiscount($user, (int) $storeId, $basket, $request->input('approvalToken'));

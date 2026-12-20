@@ -61,6 +61,7 @@ import {
   getLatestPosDocumentDeletePath,
   loadLatestPosDocument,
 } from "./utils/posLatestDocument";
+import { repriceLines, specialPrice, useCustomerPrices } from "./utils/customerPrices";
 import { assignSalesperson, cachedSalespeople, cacheSalespeople, findSalesperson, linesWithoutSalesperson } from "./utils/posSalesperson";
 import {
   buildSalesReceiptGeneralLayout as _buildSalesReceiptGeneralLayout,
@@ -499,6 +500,14 @@ const PosSales = () => {
     () => customers.find((row) => row.value === existingCustomerId) || null,
     [customers, existingCustomerId]
   );
+  // The picked customer's special prices go on the bill, and come off again when the customer is cleared.
+  const customerPrices = useCustomerPrices(existingCustomerId);
+  // Re-priced while rendering when the prices change (React's way to adjust state to a new input).
+  const [pricedWith, setPricedWith] = useState(customerPrices);
+  if (pricedWith !== customerPrices) {
+    setPricedWith(customerPrices);
+    setCart((prev) => repriceLines(prev, customerPrices));
+  }
   const selectedQuickCustomerSearchRow = useMemo(
     () => quickCustomerSearchResults.find((row) => row.value === quickCustomerSelectedId) || null,
     [quickCustomerSearchResults, quickCustomerSelectedId]
@@ -1488,6 +1497,7 @@ const PosSales = () => {
       // item and salesperson are merged then).
       const perItemSalesperson = posCheckoutPrefs.salespersonScan;
       const newLineId = `${source.id}-${Date.now()}`;
+      const special = specialPrice(customerPrices, source.productId, source.variantId);
       setCart((prev) => {
         const index = perItemSalesperson ? -1 : prev.findIndex((line) => line.stockId === source.id && !line.isGift); // a scan never adds to a gift line
         lastLineIdRef.current = index === -1 ? newLineId : prev[index].lineId;
@@ -1501,9 +1511,12 @@ const PosSales = () => {
               barcode: source.barcode,
               productName: source.productName,
               qty: quantity,
-              price: source.price,
-              // Catalog price at scan time: offline, the till checks the cashier's discount limit against it.
-              listPrice: source.price,
+              price: special ?? source.price,
+              // Catalog price at scan time (the customer's special price when they have one): offline, the till
+              // checks the cashier's discount limit against it.
+              listPrice: special ?? source.price,
+              catalogPrice: source.price,
+              specialPrice: special !== null,
               hsnCode: source.hsnCode || "",
               tax: source.tax,
               taxName: source.taxName || "",
