@@ -625,8 +625,9 @@ const buildSalesReturnRows = async () => (await getAllRows("/pos-returns")).map(
   ...row,
   return_no_display: row?.display_return_no || row?.return_no || "-",
   return_day: formatDayKey(row?.return_date),
-  customer_name: row?.customer?.name || "-",
-  mobile_no: row?.customer?.phone || "-",
+  // A return keeps the bill's customer when it has none of its own.
+  customer_name: row?.customer?.name || row?.pos_sale?.customer?.name || row?.pos_sale?.customer_name || "-",
+  mobile_no: row?.customer?.phone || row?.pos_sale?.customer?.phone || "-",
   bill_no: row?.pos_sale?.invoice_no || row?.posSale?.invoice_no || (row?.standalone ? "Without bill" : "-"),
   qty: (Array.isArray(row?.items) ? row.items : []).reduce((sum, item) => sum + toNumber(item?.quantity), 0),
   refund: toNumber(row?.total_refund),
@@ -788,7 +789,7 @@ const buildMyCustomerSalesRows = async () => {
     const entry = grouped.get(groupKey);
     entry.bills.add(getSaleBillNo(sale));
     items.forEach((item) => {
-      const productName = String(item?.product_name || "").trim();
+      const productName = String(item?.product_name || item?.product?.name || "").trim();
       if (productName) entry.products.add(productName);
     });
     entry.total_qty += summary.totalQty;
@@ -830,7 +831,8 @@ const buildEmployeeRows = async () => {
 };
 
 const buildStockRows = async () => {
-  const rows = await getAllRows("/barcodes/physical-stock");
+  // Only what is on the shelf: a sold or returned piece label comes back with no stock.
+  const rows = (await getAllRows("/barcodes/physical-stock")).filter((row) => toNumber(row?.qty) > 0);
   return rows.map((row, index) => ({
     id: row?.id || `stock-${index}`,
     barcode: row?.barcode || "-",
@@ -852,7 +854,7 @@ const buildDirectPurchaseItemRowsForSalesReport = async () => {
       invoice_no: entry.invoice_no || "-",
       invoice_date: entry.invoice_date || "",
       product_name: item.product?.name || item.productName || item.product_name || "-",
-      hsn_code: item.hsnCode || item.hsn_code || "-",
+      hsn_code: item.hsnCode || item.hsn_code || item.product?.hsn_code || "-",
       qty: Math.max(0, parseInt(item.qty, 10) || 0),
       cost: toNumber(item.cost),
       price: toNumber(item.price),
@@ -874,7 +876,7 @@ const buildSalesVsPurchaseVsStockRows = async () => {
     const key = String(row?.name || "").trim().toLowerCase();
     if (!key) return;
     productMetaMap.set(key, {
-      hsn: String(row?.hsn || "").trim() || "-",
+      hsn: String(row?.hsn || row?.hsn_code || "").trim() || "-",
     });
   });
 
@@ -2197,7 +2199,6 @@ const REPORT_DATA_SOURCES = {
     emptyText: "No customer sales rows found.",
   },
   inactive_customer_report: {
-    summary: { dataset: "customers", layouts: ["city", "type", "state"] },
     columns: customerColumns,
     fetchRows: () => buildCustomerRows(true),
     emptyText: "No inactive customers found.",
@@ -2327,44 +2328,49 @@ const REPORT_DATA_SOURCES = {
     emptyText: "No credit outstanding rows found.",
   },
   customer_gift_voucher_credit_note_report: {
+    summary: { dataset: "gift_credits", layouts: ["type", "date", "customer", "status", "month", "location"] },
     columns: giftCreditIssueColumns,
     fetchRows: () => getStoreReportRows("gift_credit_issues"),
     emptyText: "No gift vouchers or credit notes have been issued yet.",
   },
   settlement_coupon_issue_report: {
+    summary: { dataset: "coupons", layouts: ["date", "customer", "status", "month", "location"] },
     columns: couponIssueColumns,
     fetchRows: () => getStoreReportRows("coupon_issues"),
     emptyText: "No coupons have been issued yet.",
   },
   coupon_consumption_report: {
+    summary: { dataset: "coupon_uses", layouts: ["date", "bill", "customer", "month", "location"] },
     columns: couponUseColumns,
     fetchRows: () => getStoreReportRows("coupon_uses"),
     emptyText: "No coupon has been used on a bill yet.",
   },
   gift_voucher_credit_note_consumption_report: {
+    summary: { dataset: "gift_credit_uses", layouts: ["type", "date", "bill", "customer", "month", "location"] },
     columns: giftCreditUseColumns,
     fetchRows: () => getStoreReportRows("gift_credit_uses"),
     emptyText: "No gift voucher or credit note has been used on a bill yet.",
   },
   loyalty_reward_consumption_report: {
-    summary: { dataset: "customers", layouts: ["type", "city", "status"] },
+    summary: { dataset: "loyalty_redemptions", layouts: ["customer", "date", "month", "location"] },
     columns: loyaltyRedemptionColumns,
     fetchRows: () => getStoreReportRows("loyalty_redemptions"),
     emptyText: "No loyalty points have been redeemed yet.",
   },
   gift_issue_report: {
+    summary: { dataset: "gift_items", layouts: ["item", "date", "customer", "salesman", "cashier", "month", "location"] },
     columns: giftIssueColumns,
     fetchRows: () => getStoreReportRows("gift_issues"),
     emptyText: "No item has been given free with a bill yet.",
   },
   birthday_wishes: {
-    summary: { dataset: "customers", layouts: ["birth_month", "city", "type"] },
+    summary: { dataset: "customer_birthdays", layouts: ["birth_month", "city", "type"] },
     columns: occasionColumns("Date of birth", "Turning"),
     fetchRows: () => buildCustomerOccasionRows("date_of_birth"),
     emptyText: "No customer has a date of birth saved.",
   },
   anniversary_wishes: {
-    summary: { dataset: "customers", layouts: ["anniversary_month", "city", "type"] },
+    summary: { dataset: "customer_anniversaries", layouts: ["anniversary_month", "city", "type"] },
     columns: occasionColumns("Marriage date", "Years"),
     fetchRows: () => buildCustomerOccasionRows("marriage_date"),
     emptyText: "No customer has a marriage date saved.",
@@ -2393,34 +2399,36 @@ const REPORT_DATA_SOURCES = {
   price_changer_report: { unavailableReason: "A dedicated data source for this report is not connected." },
   stock_split_report: { unavailableReason: "A dedicated data source for this report is not connected." },
   incentive_report_section: {
-    summary: { dataset: "sale_lines", layouts: ["section", "salesman", "category", "month"] },
     columns: incentiveSectionColumns,
     fetchRows: buildIncentiveSectionRows,
     emptyText: "No sales with a salesman yet.",
   },
   incentive_report_employees: {
-    summary: { dataset: "sale_lines", layouts: ["salesman", "section", "date", "month"] },
     columns: incentiveEmployeeColumns,
     fetchRows: () => getStoreReportRows("incentives"),
     emptyText: "No sales with a salesman yet.",
   },
   employee_advance_pending_report: { unavailableReason: "A dedicated data source for this report is not connected." },
   b2b_sales_report: {
+    summary: { dataset: "dealer_lines", layouts: ["dealer", "invoice", "date", "month", "gst_rate", "hsn", "item", "location"] },
     columns: b2bInvoiceColumns,
     fetchRows: buildB2bInvoiceRows,
     emptyText: "No dealer invoices found.",
   },
   b2b_sales_tax_report_column_wise: {
+    summary: { dataset: "dealer_lines", layouts: ["gst_rate", "hsn", "invoice", "dealer", "item", "date", "month", "location"] },
     columns: b2bItemColumns,
     fetchRows: buildB2bItemRows,
     emptyText: "No dealer invoice lines found.",
   },
   b2b_sales_tax_report_row_wise: {
+    summary: { dataset: "dealer_lines", layouts: ["gst_rate", "hsn", "invoice", "dealer", "date", "month", "location"] },
     columns: taxSummaryColumns,
     fetchRows: buildB2bTaxSummaryRows,
     emptyText: "No dealer invoice tax rows found.",
   },
   b2b_sales_hsn_report: {
+    summary: { dataset: "dealer_lines", layouts: ["hsn", "gst_rate", "item", "invoice", "dealer", "date", "month", "location"] },
     columns: salesHsnColumns,
     fetchRows: buildB2bHsnRows,
     emptyText: "No dealer invoice HSN rows found.",

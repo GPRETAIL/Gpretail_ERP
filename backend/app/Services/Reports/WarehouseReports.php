@@ -2,9 +2,9 @@
 
 namespace App\Services\Reports;
 
-use App\Support\BusinessDay;
 use App\Enums\PurchaseOrderStatus;
 use App\Enums\TransferStatus;
+use App\Support\BusinessDay;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -93,12 +93,24 @@ class WarehouseReports
         $direct = DB::table('direct_purchases as h')->whereIn('h.store_id', $storeIds)
             ->where(fn ($q) => $q->whereNull('h.invoice_workflow_status')->orWhere('h.invoice_workflow_status', '<>', 'temporary'))
             ->leftJoin('suppliers as s', 's.id', '=', 'h.supplier_id')
-            ->select('h.purchase_no', 'h.invoice_no', 'h.purchase_date', 'h.tax_lines', 'h.bill_value', 'h.tax_amount', 's.name as supplier', 'h.supplier_name')
-            ->orderByDesc('h.purchase_date')->limit(10000)->get()
-            ->flatMap(function ($row) {
+            ->select('h.id', 'h.purchase_no', 'h.invoice_no', 'h.purchase_date', 'h.tax_lines', 'h.bill_value', 'h.tax_amount', 's.name as supplier', 'h.supplier_name')
+            ->orderByDesc('h.purchase_date')->limit(10000)->get();
+        // Bills typed in without tax rows are reported by their lines' purchase tax.
+        $lineTaxes = DB::table('direct_purchase_items as i')->whereIn('i.direct_purchase_id', $direct->pluck('id'))
+            ->leftJoin('taxes as t', 't.id', '=', 'i.tax_id')
+            ->groupBy('i.direct_purchase_id', 'i.tax_id')
+            ->selectRaw('i.direct_purchase_id, MAX(t.name) as tax_name, MAX(COALESCE(t.rate, 0)) as rate,
+                SUM(COALESCE(i.cost, i.cost_price, 0) * COALESCE(i.qty, i.quantity, 0) - COALESCE(i.discount, 0)) as taxable, SUM(i.tax_amount) as tax')
+            ->get()->groupBy('direct_purchase_id');
+        $direct = $direct
+            ->flatMap(function ($row) use ($lineTaxes) {
                 $lines = json_decode($row->tax_lines ?? '[]', true) ?: [];
                 $base = ['source' => 'Direct purchase', 'bill_no' => $row->invoice_no ?: $row->purchase_no, 'date' => substr((string) $row->purchase_date, 0, 10),
                     'supplier' => $row->supplier ?? $row->supplier_name ?? '-'];
+                if (! $lines && $lineTaxes->has($row->id)) {
+                    return $lineTaxes->get($row->id)->map(fn ($tax) => [...$base, 'tax_name' => $tax->tax_name ?? '-', 'rate' => (float) $tax->rate,
+                        'taxable' => round((float) $tax->taxable, 2), 'tax' => round((float) $tax->tax, 2)])->all();
+                }
                 if (! $lines) {
                     return [[...$base, 'tax_name' => '-', 'rate' => 0.0, 'taxable' => (float) $row->bill_value, 'tax' => (float) $row->tax_amount]];
                 }

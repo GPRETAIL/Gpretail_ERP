@@ -171,7 +171,7 @@ class ProductPurchaseAnalyticsController extends Controller
                 dp.purchase_date as document_date,
                 COALESCE(s1.name, CONCAT(dp.supplier_name, ' (unmatched)')) as supplier_label,
                 dpi.quantity as qty,
-                dpi.total_price as line_total
+                COALESCE(dpi.cost, dpi.cost_price, 0) * COALESCE(dpi.qty, dpi.quantity, 0) - COALESCE(dpi.discount, 0) + COALESCE(dpi.tax_amount, 0) as line_total
             ");
 
         $invoice = StoreQuery::table('purchase_invoice_items as pii')
@@ -198,6 +198,9 @@ class ProductPurchaseAnalyticsController extends Controller
     }
 
     /**
+     * A direct purchase line counts what the supplier billed (cost x qty less discount, with tax), as a purchase invoice line's
+     * total does; the line's own amount is its selling value.
+     *
      * Direct Purchases UNION ALL Purchase Invoices, item-level, flattened to a
      * common shape: {product_id, product_label, supplier_key, supplier_label,
      * qty, line_total}. `direct_purchases.supplier_id` (a real FK that exists
@@ -223,7 +226,7 @@ class ProductPurchaseAnalyticsController extends Controller
                 COALESCE(CAST(dp.supplier_id AS CHAR), CONCAT('legacy:', dp.supplier_name)) as supplier_key,
                 COALESCE(s1.name, CONCAT(dp.supplier_name, ' (unmatched)')) as supplier_label,
                 dpi.quantity as qty,
-                dpi.total_price as line_total
+                COALESCE(dpi.cost, dpi.cost_price, 0) * COALESCE(dpi.qty, dpi.quantity, 0) - COALESCE(dpi.discount, 0) + COALESCE(dpi.tax_amount, 0) as line_total
             ");
 
         $invoice = StoreQuery::table('purchase_invoice_items as pii')

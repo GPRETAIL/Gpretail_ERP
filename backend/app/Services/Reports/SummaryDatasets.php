@@ -22,7 +22,16 @@ class SummaryDatasets
 
     public static function all(): array
     {
-        return [...self::warehouse(), ...self::sales(), ...self::finance()];
+        $all = [...self::warehouse(), ...self::sales(), ...self::finance()];
+        // Purchase Return Report (Cancelled) lists only cancelled returns.
+        $all['cancelled_purchase_returns'] = [...$all['purchase_returns'], 'where' => ["h.status = 'CANCELLED'"]];
+        // Warehouse Reports has its own Stock Audit tab over the same audits.
+        $all['warehouse_stock_audits'] = [...$all['stock_audits'], 'module' => 'warehouse'];
+        // Birthday and anniversary wishes list the customers who have that date.
+        $all['customer_birthdays'] = [...$all['customers'], 'where' => [...($all['customers']['where'] ?? []), 'h.date_of_birth IS NOT NULL']];
+        $all['customer_anniversaries'] = [...$all['customers'], 'where' => [...($all['customers']['where'] ?? []), 'h.marriage_date IS NOT NULL']];
+
+        return $all;
     }
 
     /** "Location": the store, for users who see more than one. */
@@ -66,7 +75,8 @@ class SummaryDatasets
                 'measures' => [
                     'bills' => ['label' => 'Bills', 'expr' => 'COUNT(DISTINCT h.id)', 'type' => 'count'],
                     'qty' => ['label' => 'Qty', 'expr' => 'SUM(i.qty)', 'type' => 'qty'],
-                    'amount' => ['label' => 'Amount', 'expr' => 'SUM(i.amount)', 'type' => 'money'],
+                    // What the supplier billed: cost x qty less discount, with tax. (A line's amount is its selling value.)
+                    'amount' => ['label' => 'Amount', 'expr' => 'SUM(COALESCE(i.cost, i.cost_price, 0) * COALESCE(i.qty, i.quantity, 0) - COALESCE(i.discount, 0) + COALESCE(i.tax_amount, 0))', 'type' => 'money'],
                     'tax' => ['label' => 'Tax', 'expr' => 'SUM(i.tax_amount)', 'type' => 'money'],
                 ],
                 'layouts' => [
@@ -351,6 +361,45 @@ class SummaryDatasets
             'where' => [$where], 'measures' => $billMeasures, 'layouts' => $billLayouts,
         ];
         $stock = self::warehouse()['stock'];
+        $kindLabels = ['GIFT_VOUCHER' => 'Gift voucher', 'CREDIT_NOTE' => 'Credit note', 'COUPON' => 'Coupon'];
+        $giftCredits = fn (string $kinds, bool $byType) => [
+            'module' => 'sales', 'table' => 'gift_credits as h', 'stores' => ['h.store_id'], 'date' => 'h.issued_on',
+            'where' => [$kinds],
+            'measures' => [
+                'issued' => ['label' => 'Issued', 'expr' => 'COUNT(*)', 'type' => 'count'],
+                'amount' => ['label' => 'Amount', 'expr' => 'SUM(h.original_amount)', 'type' => 'money'],
+                // A cancelled one has nothing used and nothing left, as on the list.
+                'used' => ['label' => 'Used', 'expr' => "SUM(CASE WHEN h.status = 'CANCELLED' THEN 0 ELSE h.original_amount - h.balance END)", 'type' => 'money'],
+                'balance' => ['label' => 'Balance', 'expr' => "SUM(CASE WHEN h.status = 'CANCELLED' THEN 0 ELSE h.balance END)", 'type' => 'money'],
+            ],
+            'layouts' => [
+                ...self::dated('h.issued_on'),
+                ...($byType ? ['type' => self::layout('Type', 'h.kind', labels: $kindLabels)] : []),
+                'customer' => self::layout('Customer', "COALESCE(h.customer_id, h.buyer_phone, '')", 'MAX(COALESCE(cu.name, h.buyer_name))',
+                    ['mobile' => ['label' => 'Mobile', 'expr' => 'MAX(COALESCE(cu.phone, h.buyer_phone))']], [$customer]),
+                // Expiry is worked out from the date (as on the list), never stored.
+                'status' => self::layout('Status', "CASE WHEN h.status = 'ACTIVE' AND h.expires_on < {date:CURRENT_TIMESTAMP} THEN 'EXPIRED' ELSE h.status END",
+                    labels: ['ACTIVE' => 'Active', 'USED' => 'Used', 'EXPIRED' => 'Expired', 'CANCELLED' => 'Cancelled']),
+                'location' => self::location('h.store_id'),
+            ],
+        ];
+        $giftCreditUses = fn (string $kinds, bool $byType) => [
+            'module' => 'sales', 'table' => 'gift_credit_redemptions as h', 'stores' => ['h.store_id'], 'date' => 'h.redeemed_on',
+            'joins' => [['gift_credits as g', 'g.id', 'h.gift_credit_id', 'inner'], ['pos_sales as s', 's.id', 'h.pos_sale_id']],
+            'where' => ['h.reversed_at IS NULL', $kinds],
+            'measures' => [
+                'uses' => ['label' => 'Uses', 'expr' => 'COUNT(*)', 'type' => 'count'],
+                'amount' => ['label' => 'Amount used', 'expr' => 'SUM(h.amount)', 'type' => 'money'],
+            ],
+            'layouts' => [
+                ...self::dated('h.redeemed_on'),
+                ...($byType ? ['type' => self::layout('Type', 'g.kind', labels: $kindLabels)] : []),
+                'customer' => self::layout('Customer', 'COALESCE(s.customer_id, g.customer_id)', 'MAX(cu.name)', ['mobile' => ['label' => 'Mobile', 'expr' => 'MAX(cu.phone)']],
+                    [['customers as cu', 'cu.id', 'COALESCE(s.customer_id, g.customer_id)']]),
+                'bill' => self::layout('Bill', 'h.pos_sale_id', 'MAX(s.invoice_no)', ['bill_date' => ['label' => 'Date', 'expr' => 'MAX(h.redeemed_on)']], header: 'Bill no', order: 'key'),
+                'location' => self::location('h.store_id'),
+            ],
+        ];
 
         return [
             'sale_lines' => [...$saleBase, 'measures' => [
@@ -481,7 +530,7 @@ class SummaryDatasets
             'dealer_lines' => [
                 'module' => 'sales', 'table' => 'dealer_invoices as h', 'stores' => ['h.store_id'], 'date' => 'h.invoice_date',
                 'joins' => [['dealer_invoice_items as i', 'i.dealer_invoice_id', 'h.id', 'inner']],
-                'where' => ['h.cancelled_at IS NULL'],
+                'where' => ['h.cancelled_at IS NULL', "(h.status IS NULL OR h.status <> 'CANCELLED')"],
                 'measures' => [
                     'invoices' => ['label' => 'Invoices', 'expr' => 'COUNT(DISTINCT h.id)', 'type' => 'count'],
                     'qty' => ['label' => 'Qty', 'expr' => 'SUM(i.quantity)', 'type' => 'qty'],
@@ -492,6 +541,9 @@ class SummaryDatasets
                     'dealer' => self::layout('Dealer', 'h.customer_id', 'MAX(cu.name)', joins: [$customer]),
                     ...self::dated('h.invoice_date'),
                     'invoice' => self::layout('Invoice', 'h.id', 'MAX(h.invoice_no)', ['invoice_date' => ['label' => 'Date', 'expr' => 'MAX(h.invoice_date)'], 'dealer' => ['label' => 'Dealer', 'expr' => 'MAX(cu.name)']], [$customer], 'Invoice no', 'key'),
+                    // A dealer line keeps its tax and its total with tax, so its rate is tax / (total - tax).
+                    'gst_rate' => self::layout('GST rate', 'ROUND(100.0 * COALESCE(i.tax_amount, 0) / NULLIF(i.total - COALESCE(i.tax_amount, 0), 0), 1)', header: 'GST %'),
+                    'hsn' => self::layout('HSN', 'p.hsn_code', joins: [$product]),
                     'item' => $item,
                     'location' => self::location('h.store_id'),
                 ],
@@ -505,6 +557,32 @@ class SummaryDatasets
                 'layouts' => [
                     'dealer' => self::layout('Dealer', 'h.customer_id', 'MAX(cu.name)', joins: [$customer]),
                     ...self::dated('h.return_date'),
+                    'location' => self::location('h.store_id'),
+                ],
+            ],
+            // Gift vouchers and credit notes issued, and coupons (the same table, kept apart by kind).
+            'gift_credits' => $giftCredits("h.kind IN ('GIFT_VOUCHER', 'CREDIT_NOTE')", true),
+            'coupons' => $giftCredits("h.kind = 'COUPON'", false),
+            // Their uses on bills; a use on a bill that was cancelled was given back and is not counted.
+            'gift_credit_uses' => $giftCreditUses("g.kind IN ('GIFT_VOUCHER', 'CREDIT_NOTE')", true),
+            'coupon_uses' => $giftCreditUses("g.kind = 'COUPON'", false),
+            // Items given free on a bill: their normal price and what they cost the store.
+            'gift_items' => [
+                'module' => 'sales', 'table' => 'pos_sales as h', 'stores' => ['h.store_id'], 'date' => 'h.sale_date',
+                'joins' => [['pos_sale_items as i', 'i.pos_sale_id', 'h.id', 'inner'], $product],
+                'where' => [$notCancelled, 'i.is_gift = 1'],
+                'measures' => [
+                    'bills' => ['label' => 'Bills', 'expr' => 'COUNT(DISTINCT h.id)', 'type' => 'count'],
+                    'qty' => ['label' => 'Qty', 'expr' => 'SUM(i.quantity)', 'type' => 'qty'],
+                    'price_value' => ['label' => 'Price value', 'expr' => 'SUM(i.quantity * COALESCE(i.unit_mrp, 0))', 'type' => 'money'],
+                    'cost_value' => ['label' => 'Cost value', 'expr' => 'SUM(i.quantity * COALESCE(p.cost_price, 0))', 'type' => 'money'],
+                ],
+                'layouts' => [
+                    ...self::dated('h.sale_date'),
+                    'item' => $item,
+                    'salesman' => self::layout('Salesperson', 'i.sales_man_name'),
+                    'cashier' => self::layout('Billed by', 'h.user_id', 'MAX(u.name)', joins: [$cashier]),
+                    'customer' => self::layout('Customer', 'h.customer_id', 'MAX(cu.name)', ['mobile' => ['label' => 'Mobile', 'expr' => 'MAX(cu.phone)']], [$customer]),
                     'location' => self::location('h.store_id'),
                 ],
             ],
@@ -524,6 +602,22 @@ class SummaryDatasets
                     'status' => self::layout('Status', 'h.status'),
                     ...self::dated('h.audit_date'),
                     'item' => $item,
+                ],
+            ],
+            // Loyalty points customers spent on bills (the Loyalty Reward Consumption list).
+            'loyalty_redemptions' => [
+                'module' => 'sales', 'table' => 'loyalty_transactions as h', 'stores' => ['h.store_id'], 'date' => 'h.created_at',
+                'joins' => [['customers as cu', 'cu.id', 'h.customer_id', 'inner']],
+                'where' => ["h.type = 'REDEEM'"],
+                'measures' => [
+                    'redemptions' => ['label' => 'Redemptions', 'expr' => 'COUNT(*)', 'type' => 'count'],
+                    'points' => ['label' => 'Points redeemed', 'expr' => 'SUM(ABS(h.points))', 'type' => 'qty'],
+                    'amount' => ['label' => 'Amount', 'expr' => 'SUM(ABS(h.amount))', 'type' => 'money'],
+                ],
+                'layouts' => [
+                    'customer' => self::layout('Customer', 'h.customer_id', 'MAX(cu.name)', ['mobile' => ['label' => 'Mobile', 'expr' => 'MAX(cu.phone)']]),
+                    ...self::dated('h.created_at'),
+                    'location' => self::location('h.store_id'),
                 ],
             ],
             'employees' => [

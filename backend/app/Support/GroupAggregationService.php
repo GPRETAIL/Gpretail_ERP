@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\DB;
 class GroupAggregationService
 {
     /**
-     * @param EloquentBuilder|QueryBuilder $query Already has the caller's search/column_filters applied.
+     * @param  EloquentBuilder|QueryBuilder  $query  Already has the caller's search/column_filters applied.
      * @return array{success:bool,data?:array,pagination?:array,meta?:array,message?:string}
      */
     public function summarize(
@@ -29,7 +29,7 @@ class GroupAggregationService
         $groupableColumns = config("pagination.resources.{$resource}.groupable_columns", []);
         $groupByKey = (string) $request->input('group_by', '');
 
-        if ($groupByKey === '' || !array_key_exists($groupByKey, $groupableColumns)) {
+        if ($groupByKey === '' || ! array_key_exists($groupByKey, $groupableColumns)) {
             return [
                 'success' => false,
                 'message' => "Unknown or unsupported group_by column for {$resource}.",
@@ -62,7 +62,7 @@ class GroupAggregationService
         // groups, not joined into the list's query: the list's own search/filters use unqualified
         // columns (name, email, ...) that a joined table would make ambiguous.
         $labels = [];
-        if (!empty($config['join']) && !empty($config['label_from'])) {
+        if (! empty($config['join']) && ! empty($config['label_from'])) {
             $join = $config['join'];
             $values = collect($paginator->items())->pluck('group_value')->filter(fn ($v) => $v !== null)->unique()->values();
             if ($values->isNotEmpty()) {
@@ -123,7 +123,7 @@ class GroupAggregationService
      * (this app runs on shared hosting with no queue worker, so aggregation
      * has to happen in the database, not by loading rows into PHP).
      *
-     * @param EloquentBuilder|QueryBuilder $query Already has the caller's filters applied.
+     * @param  EloquentBuilder|QueryBuilder  $query  Already has the caller's filters applied.
      */
     public function crossTab(
         EloquentBuilder|QueryBuilder $query,
@@ -137,9 +137,9 @@ class GroupAggregationService
         $colKey = (string) $request->input('column_by', '');
         $measureKey = (string) ($request->input('measure') ?: (array_key_first($measures) ?? ''));
 
-        if ($rowKey === '' || !array_key_exists($rowKey, $pivotable)
-            || $colKey === '' || !array_key_exists($colKey, $pivotable)
-            || !array_key_exists($measureKey, $measures)) {
+        if ($rowKey === '' || ! array_key_exists($rowKey, $pivotable)
+            || $colKey === '' || ! array_key_exists($colKey, $pivotable)
+            || ! array_key_exists($measureKey, $measures)) {
             return [
                 'success' => false,
                 'message' => "Unknown or unsupported row_by/column_by/measure for {$resource}.",
@@ -240,15 +240,20 @@ class GroupAggregationService
     {
         $key = $row->dim_value === null ? '__null__' : (string) $row->dim_value;
         $label = $row->dim_label ?? ($row->dim_value === null ? '(Blank)' : (string) $row->dim_value);
+
         return ['key' => $key, 'value' => $row->dim_value, 'label' => (string) $label];
     }
 
     private function dimensionExpr(array $config, string $baseTable): string
     {
         $column = $config['column'];
-        if (!empty($config['raw'])) {
-            return $column;
+        if (! empty($config['raw'])) {
+            // Month dimensions are written for MariaDB; SQLite (the test database) spells DATE_FORMAT as strftime.
+            return DB::connection()->getDriverName() === 'sqlite'
+                ? preg_replace("/DATE_FORMAT\(([^,]+),\s*('[^']*')\)/", 'strftime($2, $1)', $column)
+                : $column;
         }
+
         return str_contains($column, '.') ? $column : "{$baseTable}.{$column}";
     }
 
@@ -256,13 +261,14 @@ class GroupAggregationService
     {
         $agg = $config['agg'] ?? 'SUM';
         $column = $config['column'];
-        if (!empty($config['raw'])) {
+        if (! empty($config['raw'])) {
             return "{$agg}({$column})";
         }
         if ($column === '*') {
             return "{$agg}(*)";
         }
         $qualified = str_contains($column, '.') ? $column : "{$baseTable}.{$column}";
+
         return "{$agg}({$qualified})";
     }
 
@@ -314,7 +320,7 @@ class GroupAggregationService
         $this->applyJoinOnce($query, $measureConfig, $baseTable, $appliedJoins);
 
         $selects = ["{$dimExpr} as dim_value", "{$measureExpr} as agg_value"];
-        if (!empty($config['join']) && !empty($config['label_from'])) {
+        if (! empty($config['join']) && ! empty($config['label_from'])) {
             $selects[] = "MAX({$config['label_from']}) as dim_label";
         }
 
@@ -336,7 +342,7 @@ class GroupAggregationService
         $hasNull = count($nonNull) !== count($values);
 
         $query->where(function ($q) use ($expr, $nonNull, $hasNull) {
-            if (!empty($nonNull)) {
+            if (! empty($nonNull)) {
                 $placeholders = implode(',', array_fill(0, count($nonNull), '?'));
                 $q->whereRaw("{$expr} IN ({$placeholders})", $nonNull);
             }

@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Api\V1\Warehouse;
 
-use App\Services\Documents\DocumentNumberService;
 use App\Exceptions\InsufficientStockException;
 use App\Http\Controllers\Controller;
 use App\Models\DirectPurchase;
@@ -11,12 +10,13 @@ use App\Models\Product;
 use App\Models\StockBatch;
 use App\Models\Store;
 use App\Models\Supplier;
-use App\Support\GroupAggregationService;
-use App\Support\PaginationService;
+use App\Services\Documents\DocumentNumberService;
 use App\Services\Inventory\DirectPurchaseStock;
 use App\Services\Inventory\PurchaseOrderReceipts;
 use App\Services\Inventory\StockService;
 use App\Services\Inventory\VariantResolverService;
+use App\Support\GroupAggregationService;
+use App\Support\PaginationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -272,6 +272,7 @@ class DirectPurchaseController extends Controller
                     'qty' => $itemData['qty'],
                     'cost_price' => $itemData['cost'],
                     'cost' => $itemData['cost'],
+                    'tax_id' => $itemData['tax_id'] ?? null,
                     'tax_amount' => $itemData['tax_amount'] ?? 0,
                     'discount' => $itemData['discount'] ?? 0,
                     'margin_perc' => $itemData['margin_perc'] ?? 0,
@@ -439,6 +440,7 @@ class DirectPurchaseController extends Controller
                         'qty' => $itemData['qty'],
                         'cost_price' => $itemData['cost'],
                         'cost' => $itemData['cost'],
+                        'tax_id' => $itemData['tax_id'] ?? null,
                         'tax_amount' => $itemData['tax_amount'] ?? 0,
                         'discount' => $itemData['discount'] ?? 0,
                         'margin_perc' => $itemData['margin_perc'] ?? 0,
@@ -647,6 +649,10 @@ class DirectPurchaseController extends Controller
         $items = [];
         $totalQty = 0;
         $rawItems = $raw['items'] ?? [];
+        // Each line's purchase tax and HSN default to the product's, so purchase reports by tax and HSN have them.
+        $productIds = collect($rawItems)->map(fn ($item) => $item['productId'] ?? $item['product_id'] ?? null)->filter()->unique()->values();
+        $productTax = DB::table('products as p')->leftJoin('taxes as t', 't.id', '=', DB::raw('COALESCE(p.purchase_tax_id, p.tax_id)'))
+            ->whereIn('p.id', $productIds)->get(['p.id', 'p.hsn_code', 't.id as tax_id', 't.rate'])->keyBy('id');
 
         foreach ($rawItems as $item) {
             $productId = $item['productId'] ?? $item['product_id'] ?? null;
@@ -655,6 +661,16 @@ class DirectPurchaseController extends Controller
             $marginPerc = (float) ($item['marginPerc'] ?? $item['margin_perc'] ?? 0);
             $price = (float) ($item['price'] ?? 0);
             $amount = (float) ($item['amount'] ?? ($qty * $cost));
+            $product = $productTax->get($productId);
+            $taxPerc = (float) ($item['purchaseTaxPerc'] ?? $item['purchase_tax_perc'] ?? $product?->rate ?? 0);
+            $lineTax = $item['taxAmount'] ?? $item['tax_amount'] ?? null;
+            if ($lineTax === null || (float) $lineTax == 0.0) {
+                // The supplier charges tax on the cost: each size row at its own rate, else cost x qty less discount.
+                $details = is_array($item['jumpDetails'] ?? null) ? $item['jumpDetails'] : [];
+                $lineTax = $details
+                    ? collect($details)->sum(fn ($d) => (float) ($d['cost'] ?? $cost) * (float) ($d['qty'] ?? 0) * (float) ($d['purchaseTaxPerc'] ?? $taxPerc) / 100)
+                    : max(0, $qty * $cost - (float) ($item['discount'] ?? 0)) * $taxPerc / 100;
+            }
 
             $totalQty += $qty;
 
@@ -668,14 +684,15 @@ class DirectPurchaseController extends Controller
                 'color_id' => $item['colorId'] ?? $item['color_id'] ?? null,
                 'color_name' => $item['colorName'] ?? $item['color_name'] ?? null,
                 'design_no' => $item['designNo'] ?? $item['design_no'] ?? null,
-                'hsn_code' => $item['hsnCode'] ?? $item['hsn_code'] ?? null,
+                'hsn_code' => ($item['hsnCode'] ?? $item['hsn_code'] ?? null) ?: $product?->hsn_code,
+                'tax_id' => $item['taxId'] ?? $item['tax_id'] ?? $product?->tax_id,
                 'qty' => $qty,
                 'cost' => $cost,
                 'discount' => (float) ($item['discount'] ?? 0),
                 'margin_perc' => $marginPerc,
                 'price' => $price,
                 'amount' => $amount,
-                'tax_amount' => (float) ($item['taxAmount'] ?? $item['tax_amount'] ?? 0),
+                'tax_amount' => round((float) $lineTax, 2),
                 'jump_change_price' => (bool) ($item['jumpChangePrice'] ?? $item['jump_change_price'] ?? false),
                 'jump_details' => $item['jumpDetails'] ?? $item['jump_details'] ?? null,
             ];

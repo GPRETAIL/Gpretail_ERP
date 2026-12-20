@@ -472,18 +472,39 @@ class BarcodeController extends Controller
         $rows = $payload['data'] ?? [];
 
         $productIds = collect($rows)->pluck('product_id')->filter()->unique()->values();
-        $products = Product::whereIn('id', $productIds)->get(['id', 'cost_price'])->keyBy('id');
+        $products = Product::whereIn('id', $productIds)->get(['id', 'cost_price', 'selling_mode'])->keyBy('id');
 
         $storeId = $this->resolveStoreId($request, 1);
+        $storeName = Store::whereKey($storeId)->value('name');
         $stockByKey = Stock::where('store_id', $storeId)
             ->whereIn('product_id', $productIds)
             ->get(['product_id', 'variant_id', 'quantity'])
             ->keyBy(fn ($s) => $s->product_id.':'.($s->variant_id ?? 'null'));
+        // Supplier of goods that came in on an inventory entry (a direct purchase carries its own name).
+        $entrySuppliers = DB::table('inventory_entries as e')->leftJoin('suppliers as s', 's.id', '=', 'e.supplier_id')
+            ->whereIn('e.id', collect($rows)->pluck('inventory_entry_id')->filter()->unique()->values())->pluck('s.name', 'e.id');
 
-        $enriched = collect($rows)->map(function ($row) use ($products, $stockByKey) {
-            $stockKey = ($row['product_id'] ?? null).':'.($row['variant_id'] ?? 'null');
-            $row['qty'] = (float) ($stockByKey->get($stockKey)->quantity ?? 0);
-            $row['cost'] = (float) ($products->get($row['product_id'] ?? null)->cost_price ?? 0);
+        $enriched = collect($rows)->map(function ($row) use ($products, $stockByKey, $storeName, $entrySuppliers) {
+            $product = $products->get($row['product_id'] ?? null);
+            $onHand = (float) ($stockByKey->get(($row['product_id'] ?? null).':'.($row['variant_id'] ?? 'null'))->quantity ?? 0);
+            // A piece label made for a purchase, inventory or transfer line is one piece: on the shelf until it is
+            // sold or sent back (both retire the label). Pack and cut labels, and labels from no line, show the stock.
+            $piece = ! in_array(strtoupper((string) ($product->selling_mode ?? 'PIECE')), ['PACK', 'CUT'], true)
+                && (! empty($row['direct_purchase_item_id']) || ! empty($row['inventory_item_id']) || ! empty($row['stock_outward_item_id']));
+            $row['qty'] = $piece ? (! empty($row['is_active']) && $onHand > 0 ? 1.0 : 0.0) : $onHand;
+            $row['cost'] = (float) ($product->cost_price ?? 0);
+            // Flat names for the stock reports.
+            $row['stock'] = $row['qty'];
+            $row['batch'] = $row['batch_no'] ?? null;
+            $row['company'] = $storeName;
+            $row['supplier'] = $row['direct_purchase']['supplier_name'] ?? $entrySuppliers->get($row['inventory_entry_id'] ?? null);
+            $row['brand'] = $row['product']['brand']['name'] ?? null;
+            $row['category'] = $row['product']['category']['name'] ?? null;
+            $row['section'] = $row['product']['section'] ?? null;
+            $row['hsn'] = $row['product']['hsn_code'] ?? null;
+            $row['colour'] = $row['color_name'] ?? null;
+            $row['sale'] = (float) ($row['selling_price'] ?? 0);
+            $row['net'] = (float) ($row['final_price'] ?? $row['selling_price'] ?? 0);
 
             return $row;
         });

@@ -2,17 +2,17 @@
 
 namespace App\Http\Controllers\Api\V1\Sales;
 
-use App\Services\Tenancy\BusinessPermissions;
-use App\Support\BusinessDay;
 use App\Http\Controllers\Controller;
 use App\Models\PosSale;
 use App\Models\Product;
 use App\Models\Stock;
-use App\Support\GroupAggregationService;
-use App\Support\PaginationService;
 use App\Services\Reports\ReportSummaryService;
 use App\Services\Reports\StoreReports;
+use App\Services\Tenancy\BusinessPermissions;
 use App\Services\Tenancy\StoreQuery;
+use App\Support\BusinessDay;
+use App\Support\GroupAggregationService;
+use App\Support\PaginationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 
@@ -263,6 +263,12 @@ class SalesReportController extends Controller
         return $row->group_value === null ? '(Blank)' : (string) $row->group_value;
     }
 
+    /** A sold or returned line's cost: its own, else the product's (lines saved before the cost was kept have none). */
+    private const LINE_COST = 'SUM(i.quantity * COALESCE(NULLIF(i.cost_price, 0), (SELECT cost_price FROM products WHERE products.id = i.product_id), 0))';
+
+    /** A sold or returned line before tax (its subtotal includes the tax). */
+    private const LINE_EX_TAX = 'SUM(i.subtotal - COALESCE(i.tax_amount, 0))';
+
     public function salesComparer(Request $request)
     {
         $field = (string) $request->input('groupBy', 'brand');
@@ -289,8 +295,8 @@ class SalesReportController extends Controller
             },
         ], [
             'qty_sold' => 'SUM(i.quantity)',
-            'net_amount' => 'SUM(i.subtotal)',
-            'net_cost' => 'SUM(i.quantity * i.cost_price)',
+            'net_amount' => self::LINE_EX_TAX,
+            'net_cost' => self::LINE_COST,
             'total_discount' => 'SUM(i.discount)',
         ]);
 
@@ -308,15 +314,18 @@ class SalesReportController extends Controller
             },
         ], [
             'qty_returned' => 'SUM(i.quantity)',
+            'return_amount' => self::LINE_EX_TAX,
+            'return_cost' => self::LINE_COST,
         ]);
 
         $merged = $this->mergeByGroupValue($sales, $returns);
 
+        // Sale and cost are before tax and net of returns, so the margin matches the Sales Margin report's.
         $rows = $merged->map(function ($row) {
             $qtySold = (float) ($row->a->qty_sold ?? 0);
             $qtyReturned = (float) ($row->b->qty_returned ?? 0);
-            $netAmount = (float) ($row->a->net_amount ?? 0);
-            $netCost = (float) ($row->a->net_cost ?? 0);
+            $netAmount = (float) ($row->a->net_amount ?? 0) - (float) ($row->b->return_amount ?? 0);
+            $netCost = (float) ($row->a->net_cost ?? 0) - (float) ($row->b->return_cost ?? 0);
             $totalDiscount = (float) ($row->a->total_discount ?? 0);
             $marginPerc = $netAmount > 0 ? round((($netAmount - $netCost) / $netAmount) * 100, 2) : 0;
             $markupPerc = $netCost > 0 ? round((($netAmount - $netCost) / $netCost) * 100, 2) : 0;
@@ -351,6 +360,16 @@ class SalesReportController extends Controller
         return response()->json(['success' => true, 'data' => $rows, 'totals' => $totals]);
     }
 
+    /** @return array{0: float, 1: float} margin % on the sale price and markup % on the purchase price; 0 where either price is missing */
+    private function unitMargin(float $salePrice, float $purchasePrice): array
+    {
+        if ($salePrice <= 0 || $purchasePrice <= 0) {
+            return [0, 0];
+        }
+
+        return [round(($salePrice - $purchasePrice) / $salePrice * 100, 2), round(($salePrice - $purchasePrice) / $purchasePrice * 100, 2)];
+    }
+
     public function salesVsPurchase(Request $request)
     {
         $field = (string) $request->input('groupBy', 'brand');
@@ -379,7 +398,7 @@ class SalesReportController extends Controller
             },
         ], [
             'qty_sold' => 'SUM(i.quantity)',
-            'sale_amount' => 'SUM(i.subtotal)',
+            'sale_amount' => self::LINE_EX_TAX,
         ]);
 
         $returns = $this->groupItemsByDimension('pos_return_items', 'pos_returns', 'pos_return_id', $field, [
@@ -396,6 +415,7 @@ class SalesReportController extends Controller
             },
         ], [
             'qty_returned' => 'SUM(i.quantity)',
+            'return_amount' => self::LINE_EX_TAX,
         ]);
 
         // Direct Purchases + Purchase Invoices only (GRNs deliberately excluded --
@@ -414,8 +434,9 @@ class SalesReportController extends Controller
                 }
             },
         ], [
-            'purchase_qty' => 'SUM(i.quantity)',
-            'purchase_amount' => 'SUM(i.total_price)',
+            'purchase_qty' => 'SUM(COALESCE(i.qty, i.quantity))',
+            // What the supplier billed before tax. (The line's amount is its selling value, with margin.)
+            'purchase_amount' => 'SUM(COALESCE(i.cost, i.cost_price, 0) * COALESCE(i.qty, i.quantity, 0) - COALESCE(i.discount, 0))',
         ]);
 
         $invoicePurchases = $this->groupItemsByDimension('purchase_invoice_items', 'purchase_invoices', 'purchase_invoice_id', $field, [
@@ -432,7 +453,7 @@ class SalesReportController extends Controller
             },
         ], [
             'purchase_qty' => 'SUM(i.quantity)',
-            'purchase_amount' => 'SUM(i.total)',
+            'purchase_amount' => 'SUM(i.total - COALESCE(i.tax_amount, 0))',
         ]);
 
         $purchases = $this->mergeByGroupValue($directPurchases, $invoicePurchases)->map(function ($row) {
@@ -450,7 +471,7 @@ class SalesReportController extends Controller
                 'group_label' => $row->group_label,
                 'qty_sold' => (float) ($row->a->qty_sold ?? 0),
                 'qty_returned' => (float) ($row->b->qty_returned ?? 0),
-                'sale_amount' => (float) ($row->a->sale_amount ?? 0),
+                'sale_amount' => (float) ($row->a->sale_amount ?? 0) - (float) ($row->b->return_amount ?? 0),
             ];
         });
 
@@ -463,10 +484,10 @@ class SalesReportController extends Controller
             $saleAmount = (float) ($row->a->sale_amount ?? 0);
             $purchaseQty = (float) ($row->b->purchase_qty ?? 0);
             $purchaseAmount = (float) ($row->b->purchase_amount ?? 0);
-            $salePrice = $qtySold > 0 ? round($saleAmount / $qtySold, 2) : 0;
+            // Sold and bought quantities differ, so margin compares the price of a piece: sold (before tax, net of returns) against bought.
+            $salePrice = $netQty > 0 ? round($saleAmount / $netQty, 2) : 0;
             $purchasePrice = $purchaseQty > 0 ? round($purchaseAmount / $purchaseQty, 2) : 0;
-            $marginPerc = $saleAmount > 0 ? round((($saleAmount - $purchaseAmount) / $saleAmount) * 100, 2) : 0;
-            $markupPerc = $purchaseAmount > 0 ? round((($saleAmount - $purchaseAmount) / $purchaseAmount) * 100, 2) : 0;
+            [$marginPerc, $markupPerc] = $this->unitMargin($salePrice, $purchasePrice);
 
             return [
                 'description' => $this->describeRow($row),
@@ -488,7 +509,11 @@ class SalesReportController extends Controller
         $sumSale = $rows->sum('sale_amount');
         $sumPurchase = $rows->sum('purchase_amount');
         $sumQtySold = $rows->sum('qty_sold');
+        $sumNetQty = $rows->sum('net_qty');
         $sumPurchaseQty = $rows->sum('purchase_qty');
+        $totalSalePrice = $sumNetQty > 0 ? round($sumSale / $sumNetQty, 2) : 0;
+        $totalPurchasePrice = $sumPurchaseQty > 0 ? round($sumPurchase / $sumPurchaseQty, 2) : 0;
+        [$totalMargin, $totalMarkup] = $this->unitMargin($totalSalePrice, $totalPurchasePrice);
 
         $totals = [
             'qty_sold' => $sumQtySold,
@@ -496,10 +521,10 @@ class SalesReportController extends Controller
             'net_qty' => $rows->sum('net_qty'),
             'sale_amount' => round($sumSale, 2),
             'purchase_amount' => round($sumPurchase, 2),
-            'sale_price' => $sumQtySold > 0 ? round($sumSale / $sumQtySold, 2) : 0,
-            'purchase_price' => $sumPurchaseQty > 0 ? round($sumPurchase / $sumPurchaseQty, 2) : 0,
-            'margin_perc' => $sumSale > 0 ? round((($sumSale - $sumPurchase) / $sumSale) * 100, 2) : 0,
-            'markup_perc' => $sumPurchase > 0 ? round((($sumSale - $sumPurchase) / $sumPurchase) * 100, 2) : 0,
+            'sale_price' => $totalSalePrice,
+            'purchase_price' => $totalPurchasePrice,
+            'margin_perc' => $totalMargin,
+            'markup_perc' => $totalMarkup,
         ];
 
         return response()->json(['success' => true, 'data' => $rows, 'totals' => $totals]);

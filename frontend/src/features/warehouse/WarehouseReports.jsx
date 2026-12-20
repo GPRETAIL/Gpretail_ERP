@@ -42,6 +42,8 @@ const buildReportMeta = (key, title) => ({ key, title });
 
 /** Rows of a Warehouse Reports tab the backend builds (purchase orders, tax, sections, transfers, retail cover). */
 const getWarehouseReportRows = (report) => getAllRows(`/warehouse-reports/data/${report}`);
+// What is on the shelf: a sold or returned piece label stays in the list with no stock, and is left out here.
+const getStockOnHandRows = async () => (await getAllRows("/barcodes/physical-stock")).filter((row) => toNumber(row.qty) > 0);
 
 const num = (digits = 0) => (value) => (
   <Box sx={{ textAlign: "right" }}>
@@ -261,21 +263,18 @@ const getDirectPurchaseItemSummary = (row) => {
 
   return items.reduce(
     (acc, item) => {
-      const qty = Math.max(0, parseInt(item?.qty, 10) || 0);
-      const cost = Math.max(0, toNumber(item?.cost));
-      const marginPerc = toNumber(item?.margin_perc ?? item?.marginPerc);
+      // What the supplier billed: cost x qty, less the line discount, plus the line's purchase tax.
+      // (The line "amount" is the selling value with margin, so it is not used here.)
+      const qty = Math.max(0, toNumber(item?.qty ?? item?.quantity));
+      const cost = Math.max(0, toNumber(item?.cost ?? item?.cost_price));
       const discount = Math.max(0, toNumber(item?.discount));
-      const baseRate = round2(cost + (cost * marginPerc) / 100);
-      const baseAmount = round2(baseRate * qty);
-      const taxableAmount = round2(Math.max(0, baseAmount - discount));
-      const amount = round2(toNumber(item?.amount) || taxableAmount);
-      const tax = round2(Math.max(0, amount - taxableAmount));
-      const gross = round2(amount + discount);
+      const gross = round2(cost * qty);
+      const tax = round2(toNumber(item?.tax_amount));
 
       return {
         gross: acc.gross + gross,
         tax: acc.tax + tax,
-        total: acc.total + amount,
+        total: acc.total + round2(gross - discount + tax),
       };
     },
     { gross: 0, tax: 0, total: 0 }
@@ -313,18 +312,19 @@ const buildDirectPurchaseItemRows = async () => {
       company: entry.company?.name || "-",
       product: item.product?.name || item.productName || item.product_name || "-",
       size: item.size || "-",
-      hsn_code: item.hsnCode || item.hsn_code || "-",
+      hsn_code: item.hsnCode || item.hsn_code || item.product?.hsn_code || "-",
       qty: Math.max(0, parseInt(item.qty, 10) || 0),
       cost: toNumber(item.cost),
       discount: toNumber(item.discount),
       price: toNumber(item.price),
-      amount: toNumber(item.amount),
+      // What the supplier billed for the line (cost x qty less discount, with tax); the saved line amount is its selling value.
+      amount: round2(toNumber(item.cost) * toNumber(item.qty) - toNumber(item.discount) + toNumber(item.tax_amount)),
     }))
   );
 };
 
 const buildPhysicalStockRowsWithAsOnDate = async () => {
-  const rows = await getAllRows("/barcodes/physical-stock");
+  const rows = await getStockOnHandRows();
   const asOnDate = formatDate(new Date().toISOString());
   return rows.map((row, index) => ({
     id: row.id || `stock-${index}`,
@@ -745,7 +745,7 @@ const purchaseReturnColumns = [
   {
     key: "company",
     label: "Company",
-    valueGetter: (row) => row.company?.name || "-",
+    valueGetter: (row) => row.company?.name || row.store?.name || "-",
   },
   {
     key: "transport",
@@ -755,7 +755,8 @@ const purchaseReturnColumns = [
   {
     key: "total_qty",
     label: "Qty",
-    valueGetter: (row) => Number(row.total_qty || 0),
+    // A return keeps its quantity on its lines.
+    valueGetter: (row) => Number(row.total_qty || (row.items || []).reduce((sum, item) => sum + toNumber(item.quantity ?? item.return_qty), 0)),
     render: (value) => <Box sx={{ textAlign: "right" }}>{Number(value || 0)}</Box>,
   },
   {
@@ -958,13 +959,13 @@ const REPORT_DATA_SOURCES = {
   stock_report: {
     summary: { dataset: "stock", layouts: ["category", "brand", "item", "size", "section", "location"] },
     columns: stockReportColumns,
-    fetchRows: () => getAllRows("/barcodes/physical-stock"),
+    fetchRows: getStockOnHandRows,
     emptyText: "No stock rows found.",
   },
   warehouse_stock_analysis_report: {
     summary: { dataset: "stock", layouts: ["category", "brand", "item", "size", "section", "location"] },
     columns: warehouseStockAnalysisColumns,
-    fetchRows: () => getAllRows("/barcodes/physical-stock"),
+    fetchRows: getStockOnHandRows,
     emptyText: "No warehouse stock analysis rows found.",
   },
   stock_ason_date: {
@@ -1050,7 +1051,7 @@ const REPORT_DATA_SOURCES = {
     emptyText: "No purchase returns yet.",
   },
   purchase_return_report_cancelled: {
-    summary: { dataset: "purchase_returns", layouts: ["supplier", "reason", "item", "status", "date", "month", "location"] },
+    summary: { dataset: "cancelled_purchase_returns", layouts: ["supplier", "reason", "item", "status", "date", "month", "location"] },
     columns: cancelledReturnColumns,
     fetchRows: () => getWarehouseReportRows("cancelled_returns"),
     emptyText: "No cancelled purchase returns.",
@@ -1068,7 +1069,7 @@ const REPORT_DATA_SOURCES = {
     emptyText: "No stock on hand.",
   },
   stock_audit_report: {
-    summary: { dataset: "stock", layouts: ["category", "brand", "item", "size", "section", "location"] },
+    summary: { dataset: "warehouse_stock_audits", layouts: ["audit", "status", "date", "item", "month"] },
     columns: stockAuditColumns,
     fetchRows: () => getAllRows("/sales-reports/store/stock_audit"),
     emptyText: "No physical stock audits yet.",

@@ -60,6 +60,11 @@ class PosCheckoutWriter
         }
         $batches = $variantIds ? StockBatch::where('store_id', $sale->store_id)->whereIn('variant_id', $variantIds)
             ->where('remaining_qty', '>', 0)->orderBy('received_at')->orderBy('id')->lockForUpdate()->get()->groupBy('variant_id') : collect();
+        // A line without a cost (the counter's list may not have one) is costed like the margin reports do: the variant's cost, else the product's.
+        $variantCosts = DB::table('product_variants')->whereIn('id', collect($items)->pluck('variantId')->filter()->unique()->values())->pluck('cost_price', 'id');
+        $productCosts = DB::table('products')->whereIn('id', collect($items)->pluck('productId')->filter()->unique()->values())->pluck('cost_price', 'id');
+        $costOf = fn (array $item) => (float) ($item['cost'] ?? 0) > 0 ? (float) $item['cost']
+            : (((float) ($variantCosts[$item['variantId'] ?? 0] ?? 0)) ?: ((float) ($productCosts[$item['productId']] ?? 0) ?: null));
         $timestamp = now()->toDateTimeString();
         $lines = $movements = $allocations = $changedStocks = $changedBatches = $shortages = $movementOf = [];
         foreach ($items as $index => $item) {
@@ -92,7 +97,7 @@ class PosCheckoutWriter
                 'barcode_id' => $item['barcodeId'] ?? null, 'quantity' => $qty, 'unit_mrp' => $item['mrp'] ?? $price,
                 'selling_price' => $price, 'discount' => $discount, 'tax_rate' => $taxRate, 'tax_amount' => $lineTax,
                 'subtotal' => ! empty($item['taxInclusive']) ? $lineSub : $lineSub + $lineTax, 'tax_name' => $item['taxName'] ?? null, 'tax_type' => $item['taxType'] ?? null,
-                'cost_price' => $item['cost'] ?? null, 'sales_man_id' => isset($salespeople[(int) ($item['salesManId'] ?? 0)]) ? (int) $item['salesManId'] : null,
+                'cost_price' => $costOf($item), 'sales_man_id' => isset($salespeople[(int) ($item['salesManId'] ?? 0)]) ? (int) $item['salesManId'] : null,
                 'sales_man_name' => ($item['salesManName'] ?? null) ?: null,
                 'short_qty' => $allowNegative && ! $service ? StockRules::shortQty($qty, $after) : 0,
                 'is_gift' => ! empty($item['isGift']),

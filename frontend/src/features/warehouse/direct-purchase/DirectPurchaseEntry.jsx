@@ -2538,6 +2538,7 @@ const DirectPurchaseEntry = () => {
           qty: item.qty,
           cost: item.cost,
           discount: item.discount,
+          purchaseTaxPerc: Number(item.purchaseTaxPerc) || 0,
           marginPerc: item.marginPerc,
           price: item.price,
           amount: item.amount,

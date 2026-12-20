@@ -32,7 +32,7 @@ class PurchaseReturnController extends Controller
     private function filteredQuery(Request $request)
     {
         $storeId = $request->header('X-Company-Scope-Id');
-        $query = PurchaseReturn::with(['supplier', 'items.product', 'creator'])
+        $query = PurchaseReturn::with(['supplier', 'store:id,name', 'items.product', 'creator'])
             ->when($storeId && $storeId !== 'all', fn ($q) => $q->where('store_id', $storeId));
 
         if ($request->filled('search')) {
