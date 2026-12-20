@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box, Typography } from "@mui/material";
-import { Printer, CheckCircle2 } from "lucide-react";
+import { Printer, CheckCircle2, X } from "lucide-react";
 import api from "@/shared/api/apiClient";
-import { buildStickerLabels, buildLabelQrSources, printWarehouseBarcodeLabels } from "@/features/warehouse/barcodes/BarcodeGeneration";
+import { buildStickerLabels, buildLabelQrSources, buildBarcodeSheetPreviewHtml } from "@/features/warehouse/barcodes/BarcodeGeneration";
 import { fetchWarehouseBarcodeCustomization } from "@/features/warehouse/barcodes/utils/barcodeCustomisation";
 import { useMobileAccess } from "../utils/mobileAccessContext";
 import { PrimaryButton, Notice } from "../components/FormBits";
@@ -107,6 +107,8 @@ export default function BarcodesScreen({ record, onNavigate }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [preview, setPreview] = useState(false);
+  const sheetRef = useRef(null);
 
   const load = useCallback(async () => {
     if (!source) return;
@@ -182,13 +184,16 @@ export default function BarcodesScreen({ record, onNavigate }) {
     }
   };
 
-  const print = async () => {
-    setError("");
-    const result = await printWarehouseBarcodeLabels({
-      labels, qrSources: qrSources || {}, customization: { ...customization, printMode: "browser" }, storeName: access?.store?.name || "", queuePrintHtml: async () => null,
-      jobName: `${loaded?.title || "Goods"} barcodes`,
-    });
-    if (!result.ok && result.message) setError(result.message);
+  // The label sheet prints from a frame inside the app: phones block or mishandle print pop-up windows.
+  const sheetHtml = preview && qrSources ? buildBarcodeSheetPreviewHtml({ labels, customization, storeName: access?.store?.name || "", qrSources }) : "";
+  const print = () => {
+    try {
+      const frame = sheetRef.current?.contentWindow;
+      frame.focus();
+      frame.print();
+    } catch {
+      setError("The labels could not be printed from this phone. Print them from Barcode Search on the computer.");
+    }
   };
 
   return (
@@ -219,7 +224,7 @@ export default function BarcodesScreen({ record, onNavigate }) {
             </Box>
           ) : null}
           {labels.length > 0 ? (
-            <Box component="button" type="button" onClick={print} disabled={!qrSources}
+            <Box component="button" type="button" onClick={() => setPreview(true)} disabled={!qrSources}
               sx={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 1, width: "100%", mt: 1, border: "1px solid #c7d2fe", bgcolor: "#fff", color: "#4f46e5", borderRadius: "14px", py: 1.25, fontWeight: 700, fontSize: 13 }}>
               <Printer size={17} /> Print {labels.length} labels
             </Box>
@@ -228,6 +233,18 @@ export default function BarcodesScreen({ record, onNavigate }) {
             <Typography sx={{ fontSize: 11, color: "#94a3b8", mt: 1 }}>
               Printing opens your phone's print dialog. To print on the shop's label printer, use Barcode Search on the computer.
             </Typography>
+          ) : null}
+          {preview ? (
+            <Box role="dialog" aria-label="Label preview" sx={{ position: "fixed", inset: 0, zIndex: 1300, bgcolor: "#fff", display: "flex", flexDirection: "column" }}>
+              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", p: 1.5, borderBottom: "1px solid #e2e8f0" }}>
+                <Typography sx={{ fontSize: 15, fontWeight: 800, color: "#0f172a" }}>{labels.length} labels</Typography>
+                <Box component="button" type="button" aria-label="Close preview" onClick={() => setPreview(false)} sx={{ border: 0, bgcolor: "transparent", p: 0.5 }}><X size={20} /></Box>
+              </Box>
+              <Box component="iframe" ref={sheetRef} title="Label sheet" srcDoc={sheetHtml} sx={{ flex: 1, border: 0, width: "100%", bgcolor: "#f8fafc" }} />
+              <Box sx={{ p: 1.5, borderTop: "1px solid #e2e8f0" }}>
+                <PrimaryButton onClick={print}><Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 1 }}><Printer size={17} /> Print</Box></PrimaryButton>
+              </Box>
+            </Box>
           ) : null}
         </>
       )}

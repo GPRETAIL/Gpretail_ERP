@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import api from "@/shared/api/apiClient";
 import { MobileAccessContext } from "@/mobile/utils/mobileAccessContext";
-import { printWarehouseBarcodeLabels } from "@/features/warehouse/barcodes/BarcodeGeneration";
+import { buildBarcodeSheetPreviewHtml } from "@/features/warehouse/barcodes/BarcodeGeneration";
 import BarcodesScreen from "../BarcodesScreen";
 
 vi.mock("@/shared/api/apiClient", () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }));
@@ -13,7 +13,7 @@ vi.mock("@/features/warehouse/barcodes/utils/barcodeCustomisation", async (actua
 vi.mock("@/features/warehouse/barcodes/BarcodeGeneration", async (actual) => ({
   ...(await actual()),
   buildLabelQrSources: vi.fn(async () => ({})),
-  printWarehouseBarcodeLabels: vi.fn(async () => ({ ok: true, message: null })),
+  buildBarcodeSheetPreviewHtml: vi.fn(() => "<html><body><div class='sheet'>labels</div></body></html>"),
 }));
 
 const PURCHASE = {
@@ -76,13 +76,23 @@ it("makes barcodes only for the goods without them, which puts the purchase into
   await waitFor(() => expect(screen.queryByText("No barcode")).toBeNull());
 });
 
-it("prints every label through the phone's print dialog, not the shop's print agent", async () => {
+it("previews every label in the app and prints the sheet from there, with no pop-up window", async () => {
+  const open = vi.spyOn(window, "open");
   renderScreen({ kind: "direct", id: 9 });
-  const print = await screen.findByRole("button", { name: /Print 3 labels/ });
-  await waitFor(() => expect(print).toBeEnabled());
-  fireEvent.click(print);
-  await waitFor(() => expect(printWarehouseBarcodeLabels).toHaveBeenCalled());
-  const call = printWarehouseBarcodeLabels.mock.calls[0][0];
-  expect(call.customization.printMode).toBe("browser");
+  const printLabels = await screen.findByRole("button", { name: /Print 3 labels/ });
+  await waitFor(() => expect(printLabels).toBeEnabled());
+  fireEvent.click(printLabels);
+
+  const sheet = await screen.findByTitle("Label sheet");
+  const call = buildBarcodeSheetPreviewHtml.mock.calls.at(-1)[0];
   expect(call.labels.map((label) => label.codeValue)).toEqual(["1000001", "1000001", "1000001"]);
+  expect(call.storeName).toBe("Main");
+  const print = vi.fn();
+  Object.defineProperty(sheet, "contentWindow", { value: { focus: vi.fn(), print } });
+  fireEvent.click(screen.getByRole("button", { name: "Print" }));
+  expect(print).toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Close preview" }));
+  expect(screen.queryByTitle("Label sheet")).toBeNull();
 });
