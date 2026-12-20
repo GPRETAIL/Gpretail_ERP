@@ -32,6 +32,7 @@ import useNativeShare from "../hooks/useNativeShare";
 import { setHasUnsavedWork } from "../utils/unsavedWork";
 import { specialPrice, useCustomerPrices } from "@/features/sales/pos/utils/customerPrices";
 import productTaxRate from "@/features/sales/pos/utils/productTaxRate";
+import useUpiQrImage from "../hooks/useUpiQrImage";
 
 const money = (n) =>
   "₹ " +
@@ -151,7 +152,7 @@ export default function CreateInvoiceScreen({ onBack }) {
     let cancelled = false;
     fetchSalesReceiptCustomization(api, cid, { fallbackToLocal: false })
       .then((customization) => {
-        if (!cancelled) setPaymentUpiId(customization?.paymentUpiId || "");
+        if (!cancelled) setPaymentUpiId(String(customization?.paymentUpiId || "").trim());
       })
       .catch(() => {});
     return () => {
@@ -518,16 +519,14 @@ export default function CreateInvoiceScreen({ onBack }) {
       String(p.productCode || p.sku || "").toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  // QR Code Data Source Link - built from the store's real configured UPI ID
-  // (Sales Customization page), matching the desktop receipt's own
-  // buildUpiPaymentUri()/9876543210@upi fallback rather than a hardcoded
-  // third-party account.
-  const upiUrl = buildUpiPaymentUri({
-    upiId: paymentUpiId || "9876543210@upi",
+  // Payment QR from the store's UPI ID (Sales Customization), drawn on the phone: no outside website sees the
+  // UPI ID or the amount, and it works offline. No UPI ID saved means no QR, like the printed receipt.
+  const upiUrl = paymentUpiId ? buildUpiPaymentUri({
+    upiId: paymentUpiId,
     payeeName: authUser?.company_name || "",
     amount: total,
-  });
-  const qrCodeImgSrc = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(upiUrl)}`;
+  }) : "";
+  const qrCodeImgSrc = useUpiQrImage(upiUrl);
 
   // Return step 1: Billing & Barcode scanning
   if (step === "billing") {
@@ -871,7 +870,7 @@ export default function CreateInvoiceScreen({ onBack }) {
       </Box>
 
       {/* Scan to Pay QR Code */}
-      <Box className="vx-card" sx={{ textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center" }}>
+      {qrCodeImgSrc && <Box className="vx-card" sx={{ textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center" }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 1.5 }}>
           <QrCode size={16} style={{ color: "#4f46e5" }} />
           <Typography component="h4" sx={{ fontSize: 12, fontWeight: 900, color: "#0f172a", m: 0 }}>Scan to Pay</Typography>
@@ -887,7 +886,7 @@ export default function CreateInvoiceScreen({ onBack }) {
         <Typography component="p" sx={{ fontSize: 10, color: "#94a3b8", fontWeight: 700, mt: 1.25 }}>
           Scan using GPay, PhonePe, Paytm, or any BHIM UPI app
         </Typography>
-      </Box>
+      </Box>}
 
       {/* Action Buttons */}
       <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>

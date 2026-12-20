@@ -442,9 +442,11 @@ export const buildEscposReceiptBytes = (receiptData = {}, customization = {}, { 
     codeType: customization?.receiptCodeType === "barcode" ? "barcode" : "qr_code",
   });
 
-  if (isSale && (customization?.paymentQrMode || "upi") === "upi") {
+  // No UPI ID saved means no QR: a placeholder ID would send the customer's payment to a stranger.
+  const upiId = String(customization?.paymentUpiId || "").trim();
+  if (isSale && upiId && (customization?.paymentQrMode || "upi") === "upi") {
     const upiUri = buildUpiPaymentUri({
-      upiId: customization?.paymentUpiId || "9876543210@upi",
+      upiId,
       payeeName: storeName,
       amount: receiptData.total,
       transactionNote: receiptData.billNo ? `Bill ${receiptData.billNo}` : "",

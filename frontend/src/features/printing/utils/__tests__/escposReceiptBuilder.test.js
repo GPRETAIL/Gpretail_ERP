@@ -146,10 +146,17 @@ describe("buildEscposReceiptBytes", () => {
     expect(text).not.toContain("Scan to Pay");
   });
 
-  it("includes the payment QR caption for sale receipts by default (paymentQrMode: upi)", () => {
-    const bytes = buildEscposReceiptBytes(baseReceiptData(), defaultCustomization(), { kind: "sale" });
+  it("includes the payment QR caption for sale receipts when the store has a UPI ID", () => {
+    const bytes = buildEscposReceiptBytes(baseReceiptData(), { ...defaultCustomization(), paymentUpiId: "store@okbank" }, { kind: "sale" });
     const text = new TextDecoder().decode(bytes);
     expect(text).toContain("Scan to Pay");
+    expect(text).not.toContain("9876543210@upi");
+  });
+
+  it("prints no payment QR when the store has no UPI ID, instead of a placeholder one", () => {
+    const bytes = buildEscposReceiptBytes(baseReceiptData(), { ...defaultCustomization(), paymentUpiId: "" }, { kind: "sale" });
+    const text = new TextDecoder().decode(bytes);
+    expect(text).not.toContain("Scan to Pay");
   });
 
   it("prints the tax summary table matching the item's tax rate", () => {
