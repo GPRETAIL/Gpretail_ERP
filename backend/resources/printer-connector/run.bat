@@ -52,7 +52,9 @@ echo.
 
 if %errorlevel% neq 0 (
     echo.
-    echo [ERROR] Server exited with code %errorlevel%
+    echo The connector in this window has stopped.
+    echo If install_autostart.bat was just run, that is expected: the connector now runs in the background.
+    echo Click Reconnect on the Printing Configuration page to check it is connected.
 )
 
 pause
