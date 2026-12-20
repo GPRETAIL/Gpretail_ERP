@@ -17,9 +17,17 @@ if %errorlevel% neq 0 (
 )
 
 "%NODE_EXE%" -v >nul 2>nul
-if %errorlevel% neq 0 (
-    echo [ERROR] Node.js is not found or not installed on this computer.
-    echo Please install Node.js from https://nodejs.org/
+if errorlevel 1 (
+    rem No Node.js yet: download the official LTS installer from nodejs.org and install it.
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install_node.ps1"
+    if exist "C:\Program Files\nodejs\node.exe" set "NODE_EXE=C:\Program Files\nodejs\node.exe"
+    if exist "C:\Program Files (x86)\nodejs\node.exe" set "NODE_EXE=C:\Program Files (x86)\nodejs\node.exe"
+)
+
+"%NODE_EXE%" -v >nul 2>nul
+if errorlevel 1 (
+    echo [ERROR] Node.js could not be installed on this computer.
+    echo Install Node.js from https://nodejs.org/ and run this file again.
     echo.
     pause
     exit /b 1
