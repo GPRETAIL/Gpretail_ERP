@@ -2895,7 +2895,7 @@ const PosSales = () => {
                         </Box>
                         <Box sx={{ px: 0.5, py: 0.75, width: POS_TABLE_COLS.action, flexShrink: 0 }}>
                           {isReturnDisplayLine ? null : (
-                            <Stack direction="row" sx={{ width: "100%", alignItems: "center", justifyContent: "flex-end", gap: 0.5, pr: 1 }}>
+                            <Stack direction="row" sx={{ width: "100%", alignItems: "center", justifyContent: "center", gap: 0.5 }}>
                               <IconButton
                                 onClick={() => toggleLineEdit(line.lineId)}
                                 className={isLineEditable ? "glass-btn glass-btn-warning" : "glass-btn glass-btn-secondary"}

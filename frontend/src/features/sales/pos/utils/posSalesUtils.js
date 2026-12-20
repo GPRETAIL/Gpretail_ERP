@@ -256,9 +256,9 @@ export const POS_TABLE_COLS = {
   discount: 72,
   total: 80,
   salesMan: 112,
-  action: 140,
+  action: 176, // four 36px row buttons with gaps, so they never spill into Salesman
 };
-export const POS_TABLE_MIN_WIDTH = 940;
+export const POS_TABLE_MIN_WIDTH = 1020;
 export const posSalesColCellSx = (key, extra = {}) => ({
   px: 0.75,
   py: 0.75,
