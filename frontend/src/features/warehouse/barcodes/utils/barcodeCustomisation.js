@@ -176,6 +176,8 @@ export const DEFAULT_WAREHOUSE_BARCODE_CUSTOMIZATION = {
   topBandHeightMm: 4,
   labelsPerRow: 2,
   storeNameLines: 1,
+  // The store name as the shop wants it printed, one line each (up to 3). Empty: the name wraps by itself.
+  storeNameText: "",
   storeNameFontSizePx: 11,
   productNameFontSizePx: 10,
   mrpFontSizePx: 10,
@@ -412,7 +414,10 @@ export const normalizeWarehouseBarcodeCustomization = (value = {}) => {
     labelsPerRow: [1, 2, 3].includes(Number(value.labelsPerRow))
       ? Number(value.labelsPerRow)
       : DEFAULT_WAREHOUSE_BARCODE_CUSTOMIZATION.labelsPerRow,
-    storeNameLines: [1, 2, 3].includes(Number(value.storeNameLines)) ? Number(value.storeNameLines) : 1,
+    // Kept as typed (an Enter just pressed stays); blank lines are dropped only when printing.
+    storeNameText: String(value.storeNameText || "").split(/\r?\n/).slice(0, 3).join("\n"),
+    storeNameLines: getCustomStoreNameLines(value).length
+      || ([1, 2, 3].includes(Number(value.storeNameLines)) ? Number(value.storeNameLines) : 1),
     storeNameFontSizePx: normalizeStoreNameFontSizePx(value, legacyFontScale),
     productNameFontSizePx: normalizeProductNameFontSizePx(value, legacyFontScale),
     mrpFontSizePx: normalizeMrpFontSizePx(value, legacyFontScale),
@@ -653,8 +658,20 @@ export const splitWarehouseLabelFieldsForCenter = (customization = {}, fields = 
 export const STORE_NAME_LINE_HEIGHT = 1.15;
 
 /** Store name styling: one line cut with "…", or wrapped word by word over 2 or 3 lines. */
-export const getStoreNameWrapStyle = (lines) => (Number(lines) > 1
-  ? { whiteSpace: "normal", overflowWrap: "anywhere", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: Number(lines), overflow: "hidden", lineHeight: STORE_NAME_LINE_HEIGHT }
+/** The lines the shop typed for its name on the label (blank lines dropped, at most 3); none when the name wraps by itself. */
+export function getCustomStoreNameLines(customization = {}) {
+  return String(customization?.storeNameText || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 3);
+}
+
+/** The store name to print: the typed lines joined by line breaks when the shop set them, else the store's own name. */
+export const getPrintedStoreName = (customization, storeName = "") => {
+  const lines = getCustomStoreNameLines(customization);
+  return lines.length ? lines.join("\n") : String(storeName || "");
+};
+
+// Typed lines keep their breaks (pre-line); otherwise a long name wraps where it fits.
+export const getStoreNameWrapStyle = (lines, typed = false) => (Number(lines) > 1
+  ? { whiteSpace: typed ? "pre-line" : "normal", overflowWrap: "anywhere", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: Number(lines), overflow: "hidden", lineHeight: STORE_NAME_LINE_HEIGHT }
   : { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" });
 
 export const getWarehouseStickerMetrics = (customization = {}) => {
@@ -708,6 +725,7 @@ export const getWarehouseStickerMetrics = (customization = {}) => {
     topBandHeightMm,
     labelsPerRow: normalized.labelsPerRow,
     storeNameLines,
+    storeNameTyped: getCustomStoreNameLines(normalized).length > 0,
     scale,
     codeColumnWidthMm,
     qrSizeMm,

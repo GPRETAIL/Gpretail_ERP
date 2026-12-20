@@ -29,6 +29,7 @@ import {
   fetchWarehouseBarcodeCustomization,
   splitWarehouseLabelFieldsForCenter,
   getStoreNameWrapStyle,
+  getPrintedStoreName,
   STORE_NAME_LINE_HEIGHT,
 } from "./utils/barcodeCustomisation";
 import { Box, Stack, Typography, TextField, MenuItem, Button, Checkbox, Table, TableHead, TableBody, TableRow, TableCell, alpha } from "@mui/material";
@@ -473,9 +474,10 @@ const makeCode39SvgResponsive = (svgMarkup) =>
 const buildBarcodeSheetMarkup = ({
   labels = [],
   customization,
-  storeName = "",
+  storeName: storeNameInput = "",
   qrSources = {},
 }) => {
+  const storeName = getPrintedStoreName(customization, storeNameInput);
   const metrics = getWarehouseStickerMetrics(customization);
   const textStyle = metrics.textStyle;
   const formatStyle = metrics.formatStyle;
@@ -652,7 +654,7 @@ const buildBarcodeSheetMarkup = ({
     .label-card { width: ${metrics.labelWidthMm}mm; height: ${metrics.labelHeightMm}mm; overflow: hidden; ${cardBorderCss} ${cardRadiusCss} background: #fff; }
     .label-header { min-height: ${metrics.topBandHeightMm}mm; display: flex; align-items: center; justify-content: center; padding: 0 1.5mm; text-align: center; ${headerDividerCss} }
     .store-name, .code-text, .product-name, .field-row, .note-text { font-family: ${textStyle.fontFamily}; font-weight: ${textStyle.fontWeight}; font-style: ${textStyle.fontStyle}; text-decoration: ${textStyle.textDecoration}; }
-    .store-name { width: 100%; ${metrics.storeNameLines > 1 ? `white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: ${metrics.storeNameLines}; overflow: hidden; line-height: ${STORE_NAME_LINE_HEIGHT};` : "overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"} font-size: ${metrics.storeNameFontMm}mm; text-transform: uppercase; letter-spacing: ${metrics.storeNameLetterSpacingEm}em; color: #111827; }
+    .store-name { width: 100%; ${metrics.storeNameLines > 1 ? `white-space: ${metrics.storeNameTyped ? "pre-line" : "normal"}; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: ${metrics.storeNameLines}; overflow: hidden; line-height: ${STORE_NAME_LINE_HEIGHT};` : "overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"} font-size: ${metrics.storeNameFontMm}mm; text-transform: uppercase; letter-spacing: ${metrics.storeNameLetterSpacingEm}em; color: #111827; }
     .label-body { display: grid; grid-template-columns: ${metrics.codeColumnWidthMm}mm minmax(0, 1fr); gap: ${metrics.bodyGapMm}mm; padding: ${metrics.bodyPadYMm}mm ${metrics.bodyPadXMm}mm; height: ${metrics.topBandHeightMm > 0 ? `calc(${metrics.labelHeightMm}mm - ${metrics.topBandHeightMm}mm)` : `${metrics.labelHeightMm}mm`}; }
     .label-body-center { display: flex; flex-direction: column; }
     .label-body-stack { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: ${metrics.bodyGapMm}mm; padding: ${metrics.bodyPadYMm}mm ${metrics.bodyPadXMm}mm; height: ${metrics.topBandHeightMm > 0 ? `calc(${metrics.labelHeightMm}mm - ${metrics.topBandHeightMm}mm)` : `${metrics.labelHeightMm}mm`}; overflow: hidden; }
@@ -873,7 +875,9 @@ const buildBarcodeSheetSvgMarkup = (markup) => {
     const productNamePositionEffective = getWarehouseEffectiveFieldPosition(productNamePosition, codePosition);
     const notePositionEffective = getWarehouseEffectiveFieldPosition(notePosition, codePosition);
     const storeNameFontPx = mmToPx(metrics.storeNameFontMm);
-    const storeNameLines = metrics.storeNameLines > 1
+    const storeNameLines = metrics.storeNameTyped
+      ? String(storeName).toUpperCase().split("\n").map((line) => truncateSvgTextToWidth(line, labelWidthPx - mmToPx(3), storeNameFontPx, textStyle))
+      : metrics.storeNameLines > 1
       ? wrapSvgTextToLines(String(storeName || "").toUpperCase(), labelWidthPx - mmToPx(3), storeNameFontPx, textStyle, metrics.storeNameLines)
       : [truncateSvgTextToWidth(String(storeName || "").toUpperCase(), labelWidthPx - mmToPx(3), storeNameFontPx, textStyle)];
     const storeNameLineStepPx = storeNameFontPx * STORE_NAME_LINE_HEIGHT;
@@ -1675,7 +1679,8 @@ const StickerFieldsBlock = ({ fields, metrics, textStyle, customization, layout 
   );
 };
 
-const StickerCard = ({ label, customization, storeName, qrSrc = "" }) => {
+const StickerCard = ({ label, customization, storeName: storeNameInput, qrSrc = "" }) => {
+  const storeName = getPrintedStoreName(customization, storeNameInput);
   const showStoreName = isWarehouseLabelFieldVisible(customization, "storeName") && storeName;
   const showProductName = isWarehouseLabelFieldVisible(customization, "productName");
   const showNote = isWarehouseLabelFieldVisible(customization, "note") && customization.note;
@@ -1840,7 +1845,7 @@ const StickerCard = ({ label, customization, storeName, qrSrc = "" }) => {
         <Box
           sx={{
             width: "100%",
-            ...getStoreNameWrapStyle(metrics.storeNameLines),
+            ...getStoreNameWrapStyle(metrics.storeNameLines, metrics.storeNameTyped),
             textTransform: "uppercase",
             color: "#111827",
             textAlign: getWarehouseLabelFieldTextAlign(storeNamePosition),

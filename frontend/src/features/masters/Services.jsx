@@ -10,6 +10,7 @@ import api from "@/shared/api/apiClient";
 import PageHeader from "@/shared/components/PageHeader";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
+import InfoHint from "@/shared/components/InfoHint";
 
 const EMPTY = { name: "", code: "", selling_price: "", tax_id: "", hsn_code: "", description: "" };
 const money = (value) => Number(value || 0).toFixed(2);
@@ -77,14 +78,18 @@ export default function Services() {
   return (
     <Box sx={{ p: 2 }}>
       <PageHeader
-        title={<Breadcrumbs items={[{ label: "Master", onClick: () => navigate("/masters") }, { label: "Product", onClick: () => navigate("/masters/product") }, { label: "Services" }]} />}
+        title={(
+          <Box sx={{ display: "flex", alignItems: "center" }}>
+            <Breadcrumbs items={[{ label: "Master", onClick: () => navigate("/masters") }, { label: "Product", onClick: () => navigate("/masters/product") }, { label: "Services" }]} />
+            <InfoHint label="About Services">
+              Services are work you charge for, such as stitching, alteration or repair. They are billed on POS Sales, Touch Sales, POS Old and the mobile app like any item, but have no stock: selling or returning one never changes stock. Enter the SAC code where an item would have an HSN code.
+            </InfoHint>
+          </Box>
+        )}
         onBack={() => navigate(-1)}
         actions={<Button onClick={() => setForm(EMPTY)} className="topbar-action-btn topbar-action-new" startIcon={<PlusCircle size={12} />} size="small">New</Button>}
       />
-      <Typography sx={{ fontSize: 13, color: "text.secondary", my: 1.5, maxWidth: 760 }}>
-        Services are work you charge for, such as stitching, alteration or repair. They are billed on POS Sales, Touch Sales, POS Old and the mobile app like any item, but have no stock: selling or returning one never changes stock. Enter the SAC code where an item would have an HSN code.
-      </Typography>
-      <Table size="small" sx={{ bgcolor: "background.paper" }}>
+      <Table size="small" sx={{ bgcolor: "background.paper", mt: 1.5 }}>
         <TableHead>
           <TableRow>
             <TableCell>Code</TableCell><TableCell>Service</TableCell><TableCell align="right">Price</TableCell>

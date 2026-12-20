@@ -34,6 +34,8 @@ import {
   WAREHOUSE_PRINT_MODE_OPTIONS,
   WAREHOUSE_LABEL_FORMAT_OPTIONS,
   getStoreNameWrapStyle,
+  getPrintedStoreName,
+  getCustomStoreNameLines,
 } from "./utils/barcodeCustomisation";
 import { Box, Stack, Typography, TextField, MenuItem, Button, Radio, Switch, Table, TableHead, TableBody, TableRow, TableCell, CircularProgress, alpha } from "@mui/material";
 import { muiFieldSx } from "@/shared/theme/formControlSizes";
@@ -275,7 +277,8 @@ const StickerFieldsBlock = ({ fields, metrics, textStyle, settings }) => {
   );
 };
 
-const StickerCard = ({ label, settings, storeName, qrSrc = "" }) => {
+const StickerCard = ({ label, settings, storeName: storeNameInput, qrSrc = "" }) => {
+  const storeName = getPrintedStoreName(settings, storeNameInput);
   const showStoreName = isWarehouseLabelFieldVisible(settings, "storeName") && storeName;
   const showProductName = isWarehouseLabelFieldVisible(settings, "productName");
   const showNote = isWarehouseLabelFieldVisible(settings, "note") && settings.note;
@@ -440,7 +443,7 @@ const StickerCard = ({ label, settings, storeName, qrSrc = "" }) => {
             <Box
               sx={{
                 width: "100%",
-                ...getStoreNameWrapStyle(metrics.storeNameLines),
+                ...getStoreNameWrapStyle(metrics.storeNameLines, metrics.storeNameTyped),
                 textTransform: "uppercase",
                 color: "#111827",
                 textAlign: getWarehouseLabelFieldTextAlign(storeNamePosition),
@@ -921,6 +924,8 @@ export default function BarcodeCustomisation() {
                   id="warehouse-store-name-lines"
                   value={settings.storeNameLines || 1}
                   onChange={(event) => updateSetting({ storeNameLines: Number(event.target.value) })}
+                  disabled={getCustomStoreNameLines(settings).length > 0}
+                  helperText={getCustomStoreNameLines(settings).length > 0 ? "Set by the lines typed below." : undefined}
                   fullWidth
                   sx={mmFieldSx}
                 >
@@ -928,6 +933,23 @@ export default function BarcodeCustomisation() {
                   <MenuItem value={2}>2 lines</MenuItem>
                   <MenuItem value={3}>3 lines</MenuItem>
                 </TextField>
+              </Box>
+              <Box sx={{ gridColumn: "1 / -1" }}>
+                <Typography component="label" htmlFor="warehouse-store-name-text" sx={settingsFieldLabelSx}>
+                  Store Name As Printed
+                </Typography>
+                <TextField
+                  id="warehouse-store-name-text"
+                  multiline
+                  minRows={2}
+                  maxRows={3}
+                  placeholder={"SHREE\nVENKATESHWARA\nBIG BAZAR"}
+                  value={settings.storeNameText || ""}
+                  onChange={(event) => updateSetting({ storeNameText: event.target.value.split(/\r?\n/).slice(0, 3).join("\n") })}
+                  helperText="Optional. Type each line as it should print, up to 3 lines. Leave empty to let the name wrap by itself."
+                  fullWidth
+                  sx={mmFieldSx}
+                />
               </Box>
               <Box>
                 <Typography component="label" htmlFor="warehouse-labels-per-row" sx={settingsFieldLabelSx}>

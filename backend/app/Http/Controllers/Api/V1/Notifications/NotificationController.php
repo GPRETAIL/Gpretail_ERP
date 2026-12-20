@@ -2,17 +2,17 @@
 
 namespace App\Http\Controllers\Api\V1\Notifications;
 
-use App\Support\BusinessDay;
-use App\Services\Hr\StaffAppAccess;
 use App\Http\Controllers\Controller;
 use App\Models\Notification;
 use App\Models\StoreLocalNode;
+use App\Services\Hr\StaffAppAccess;
 use App\Services\Notifications\NotificationInbox;
-use App\Support\PaginationService;
-use App\Services\Platform\PlatformNotificationSync;
 use App\Services\Notifications\RealtimeService;
+use App\Services\Platform\PlatformNotificationSync;
 use App\Services\Tenancy\StoreContext;
 use App\Services\Tenancy\StoreQuery;
+use App\Support\BusinessDay;
+use App\Support\PaginationService;
 use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -233,16 +233,17 @@ class NotificationController extends Controller
     /**
      * Lazily scans pending supplier bills for age-based alerts and inserts
      * any newly-qualifying ones - no cron/scheduler dependency. Each
-     * (reference, type) pair is only ever inserted once, so re-scanning on
-     * every bell open never duplicates a notification; a bill that ages
-     * past 90 days gets a second, more urgent notification alongside its
-     * original 30-day one rather than replacing it.
+     * (bill, type) pair is only ever inserted once, so re-scanning on
+     * every bell open never duplicates a notification. A bill past 90 days
+     * shows only its overdue alert, and an alert goes once its bill is paid
+     * or deleted. A purchase invoice and a direct purchase can share an id,
+     * so a bill is told apart by its link, which names its kind.
      */
     private function generateSupplierPaymentAlerts(): void
     {
         $existing = Notification::whereIn('type', [self::DUE_SOON_TYPE, self::OVERDUE_TYPE])
-            ->get(['type', 'reference_id'])
-            ->map(fn ($n) => $n->type.':'.$n->reference_id)
+            ->get(['type', 'link'])
+            ->map(fn ($n) => $n->type.':'.$n->link)
             ->flip();
 
         // Lean \App\Services\Tenancy\StoreQuery::table() + LEFT JOIN instead of Eloquent::with() -- direct_purchases alone runs
@@ -293,8 +294,22 @@ class NotificationController extends Controller
             ];
         }
 
+        // Clear alerts whose bill no longer needs one: paid, deleted, or (for the due-soon alert) now overdue.
+        // Scoped to the stores being looked at, so another store's alerts are left alone.
+        $keep = [self::DUE_SOON_TYPE => [], self::OVERDUE_TYPE => []];
         foreach ($bills as $bill) {
-            if ($bill['days'] >= self::OVERDUE_DAYS && ! isset($existing[self::OVERDUE_TYPE.':'.$bill['reference_id']])) {
+            $keep[$bill['days'] >= self::OVERDUE_DAYS ? self::OVERDUE_TYPE : self::DUE_SOON_TYPE][] = $bill['link'];
+        }
+        foreach ($keep as $type => $links) {
+            $stale = StoreQuery::table('app_notifications')->where('type', $type)->where('reference_type', 'SUPPLIER_BILL')
+                ->where(fn ($q) => $q->whereNull('link')->orWhereNotIn('link', $links))->pluck('id');
+            if ($stale->isNotEmpty()) {
+                Notification::whereIn('id', $stale)->delete();
+            }
+        }
+
+        foreach ($bills as $bill) {
+            if ($bill['days'] >= self::OVERDUE_DAYS && ! isset($existing[self::OVERDUE_TYPE.':'.$bill['link']])) {
                 Notification::create([
                     'type' => self::OVERDUE_TYPE,
                     'title' => 'Supplier Payment Overdue',
@@ -306,7 +321,7 @@ class NotificationController extends Controller
                 ]);
             }
 
-            if ($bill['days'] >= self::DUE_SOON_DAYS && ! isset($existing[self::DUE_SOON_TYPE.':'.$bill['reference_id']])) {
+            if ($bill['days'] >= self::DUE_SOON_DAYS && $bill['days'] < self::OVERDUE_DAYS && ! isset($existing[self::DUE_SOON_TYPE.':'.$bill['link']])) {
                 Notification::create([
                     'type' => self::DUE_SOON_TYPE,
                     'title' => 'Supplier Payment Due Soon',
