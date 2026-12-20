@@ -101,13 +101,13 @@ const mapOrderRow = (row) => ({
   counter: toText(row.counter?.name),
   totalQty: toText(row.total_qty, "0"),
   totalAmount: toMoney(row.total_amount),
-  paidAmount: toMoney(row.paid_amount),
-  balanceAmount: toMoney(row.balance_amount),
+  paidAmount: toMoney(row.paid_amount ?? row.advance_paid), // orders store the advance as advance_paid
+  balanceAmount: toMoney(row.balance_amount ?? row.balance_due),
   status: toText(row.status),
   receivedBy: row.receivedBy
     ? `${toText(row.receivedBy.name)} ${toText(row.receivedBy.surname, "")}`.trim()
     : "--",
-  remarks: toText(row.remarks),
+  remarks: toText(row.remarks ?? row.notes),
 });
 
 const CustomerOrderList = () => {

@@ -783,13 +783,13 @@ const PurchaseReturnEntry = () => {
         (item, index) => `
           <tr>
             <td>${index + 1}</td>
-            <td>${escapeHtml(item.barcode || "-")}</td>
-            <td>${escapeHtml(item.product_name || "-")}</td>
+            <td>${escapeHtml(item.barcode || item.product?.barcode || "-")}</td>
+            <td>${escapeHtml(item.product_name || item.product?.name || "-")}</td>
             <td>${escapeHtml(item.design_no || "-")}</td>
             <td>${item.return_bundles || 0}</td>
             <td>${item.return_pieces || 0}</td>
-            <td>${item.return_qty || 0}</td>
-            <td style="text-align:right;">${toNumber(item.amount).toFixed(2)}</td>
+            <td>${item.return_qty ?? item.quantity ?? 0}</td>
+            <td style="text-align:right;">${toNumber(item.amount ?? item.total).toFixed(2)}</td>
           </tr>`
       )
       .join("");

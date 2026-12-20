@@ -635,7 +635,7 @@ const TransportEntry = () => {
     setDuplicateLrEntries([]);
     setFormData({ ...initialFormData, lrEntryNo: "" });
     api.get("/transport-entries/next-lr-number").then((res) => {
-      setFormData((prev) => ({ ...prev, lrEntryNo: res.data.next_no || "" }));
+      setFormData((prev) => ({ ...prev, lrEntryNo: res.data?.next_lr_no || res.data?.data || "" }));
     });
   };
 

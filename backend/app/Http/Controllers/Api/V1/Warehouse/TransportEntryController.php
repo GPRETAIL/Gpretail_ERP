@@ -6,10 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Transport;
 use App\Models\TransportEntry;
 use App\Services\Documents\DocumentNumberService;
-use App\Support\GroupAggregationService;
 use App\Services\Forms\MasterFormData;
-use App\Support\PaginationService;
 use App\Services\Tenancy\StoreQuery;
+use App\Support\GroupAggregationService;
+use App\Support\PaginationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -219,15 +219,19 @@ class TransportEntryController extends Controller
         ]);
     }
 
+    /** Earlier entries with the same LR number, so Transport Entry can warn before a second one is saved. */
     public function duplicates(Request $request)
     {
-        $lrNo = $request->input('lr_no');
-        $exists = TransportEntry::where('lr_no', $lrNo)->exists();
+        $lrNo = trim((string) ($request->input('lrNo') ?? $request->input('lr_no') ?? ''));
+        if ($lrNo === '') {
+            return response()->json(['success' => true, 'data' => []]);
+        }
+        $entries = TransportEntry::query()->where('lr_no', $lrNo)
+            ->when($request->input('excludeId'), fn ($query, $id) => $query->whereKeyNot($id))
+            ->orderByDesc('id')->limit(10)->get()
+            ->map(fn (TransportEntry $entry) => [...$entry->toArray(), 'entered_by' => $entry->created_by]);
 
-        return response()->json([
-            'success' => true,
-            'data' => ['has_duplicate' => $exists],
-        ]);
+        return response()->json(['success' => true, 'data' => $entries->values()]);
     }
 
     public function storeAttachment(Request $request, $id)

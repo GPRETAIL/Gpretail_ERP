@@ -155,7 +155,7 @@ const TransportReceiptEntry = () => {
             const receiptNoRes = await api.get("/transport-entries/next-receipt-number", {
               params: { company_id: entry?.company_id || undefined },
             });
-            nextReceiptNumber = receiptNoRes.data?.next_no || "";
+            nextReceiptNumber = receiptNoRes.data?.next_receipt_no || receiptNoRes.data?.data || "";
           } catch {
             nextReceiptNumber = "";
           }

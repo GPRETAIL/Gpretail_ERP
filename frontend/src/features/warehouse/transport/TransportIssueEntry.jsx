@@ -135,7 +135,7 @@ const TransportIssueEntry = () => {
             const issueNoRes = await api.get("/transport-entries/next-issue-number", {
               params: { company_id: entry?.company_id || undefined },
             });
-            nextIssueNumber = issueNoRes.data?.next_no || "";
+            nextIssueNumber = issueNoRes.data?.next_issue_no || issueNoRes.data?.data || "";
           } catch {
             nextIssueNumber = "";
           }

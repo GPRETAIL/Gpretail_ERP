@@ -119,10 +119,10 @@ const PurchaseReturnSearch = () => {
         (item, idx) => `
           <tr>
             <td>${idx + 1}</td>
-            <td>${escapeHtml(item.barcode || "-")}</td>
-            <td>${escapeHtml(item.product_name || "-")}</td>
-            <td>${item.return_qty || 0}</td>
-            <td style="text-align:right;">${toNumber(item.amount).toFixed(2)}</td>
+            <td>${escapeHtml(item.barcode || item.product?.barcode || "-")}</td>
+            <td>${escapeHtml(item.product_name || item.product?.name || "-")}</td>
+            <td>${item.return_qty ?? item.quantity ?? 0}</td>
+            <td style="text-align:right;">${toNumber(item.amount ?? item.total).toFixed(2)}</td>
           </tr>
         `
       )
