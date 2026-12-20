@@ -33,6 +33,7 @@ import {
   WAREHOUSE_FONT_SIZE_CONTROLS,
   WAREHOUSE_PRINT_MODE_OPTIONS,
   WAREHOUSE_LABEL_FORMAT_OPTIONS,
+  getStoreNameWrapStyle,
 } from "./utils/barcodeCustomisation";
 import { Box, Stack, Typography, TextField, MenuItem, Button, Radio, Switch, Table, TableHead, TableBody, TableRow, TableCell, CircularProgress, alpha } from "@mui/material";
 import { muiFieldSx } from "@/shared/theme/formControlSizes";
@@ -439,7 +440,7 @@ const StickerCard = ({ label, settings, storeName, qrSrc = "" }) => {
             <Box
               sx={{
                 width: "100%",
-                ...truncateSx,
+                ...getStoreNameWrapStyle(metrics.storeNameLines),
                 textTransform: "uppercase",
                 color: "#111827",
                 textAlign: getWarehouseLabelFieldTextAlign(storeNamePosition),
@@ -910,6 +911,23 @@ export default function BarcodeCustomisation() {
                   fullWidth
                   sx={mmFieldSx}
                 />
+              </Box>
+              <Box>
+                <Typography component="label" htmlFor="warehouse-store-name-lines" sx={settingsFieldLabelSx}>
+                  Store Name Lines
+                </Typography>
+                <TextField
+                  select
+                  id="warehouse-store-name-lines"
+                  value={settings.storeNameLines || 1}
+                  onChange={(event) => updateSetting({ storeNameLines: Number(event.target.value) })}
+                  fullWidth
+                  sx={mmFieldSx}
+                >
+                  <MenuItem value={1}>1 line</MenuItem>
+                  <MenuItem value={2}>2 lines</MenuItem>
+                  <MenuItem value={3}>3 lines</MenuItem>
+                </TextField>
               </Box>
               <Box>
                 <Typography component="label" htmlFor="warehouse-labels-per-row" sx={settingsFieldLabelSx}>

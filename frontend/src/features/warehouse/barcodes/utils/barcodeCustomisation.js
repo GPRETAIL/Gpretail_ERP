@@ -175,6 +175,7 @@ export const DEFAULT_WAREHOUSE_BARCODE_CUSTOMIZATION = {
   labelHeightMm: DEFAULT_LABEL_HEIGHT_MM,
   topBandHeightMm: 4,
   labelsPerRow: 2,
+  storeNameLines: 1,
   storeNameFontSizePx: 11,
   productNameFontSizePx: 10,
   mrpFontSizePx: 10,
@@ -411,6 +412,7 @@ export const normalizeWarehouseBarcodeCustomization = (value = {}) => {
     labelsPerRow: [1, 2, 3].includes(Number(value.labelsPerRow))
       ? Number(value.labelsPerRow)
       : DEFAULT_WAREHOUSE_BARCODE_CUSTOMIZATION.labelsPerRow,
+    storeNameLines: [1, 2, 3].includes(Number(value.storeNameLines)) ? Number(value.storeNameLines) : 1,
     storeNameFontSizePx: normalizeStoreNameFontSizePx(value, legacyFontScale),
     productNameFontSizePx: normalizeProductNameFontSizePx(value, legacyFontScale),
     mrpFontSizePx: normalizeMrpFontSizePx(value, legacyFontScale),
@@ -648,6 +650,13 @@ export const splitWarehouseLabelFieldsForCenter = (customization = {}, fields = 
   };
 };
 
+export const STORE_NAME_LINE_HEIGHT = 1.15;
+
+/** Store name styling: one line cut with "…", or wrapped word by word over 2 or 3 lines. */
+export const getStoreNameWrapStyle = (lines) => (Number(lines) > 1
+  ? { whiteSpace: "normal", overflowWrap: "anywhere", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: Number(lines), overflow: "hidden", lineHeight: STORE_NAME_LINE_HEIGHT }
+  : { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" });
+
 export const getWarehouseStickerMetrics = (customization = {}) => {
   const normalized = normalizeWarehouseBarcodeCustomization(customization);
   const labelWidthMm = normalized.labelWidthMm;
@@ -669,14 +678,18 @@ export const getWarehouseStickerMetrics = (customization = {}) => {
   const scalePriceText = (value) => Math.round(value * priceScale * 100) / 100;
   const scaleNoteText = (value) => Math.round(value * noteScale * 100) / 100;
   const scaleBarcodeNumberText = (value) => Math.round(value * barcodeNumberScale * 100) / 100;
+  const storeNameFontMm = scaleStoreNameText(Math.max(2.2, Math.round(3.1 * scale * 100) / 100));
+  const storeNameLines = normalized.storeNameLines;
+  const setTopBandMm = Number.isFinite(Number(normalized.topBandHeightMm))
+    ? Math.round(Number(normalized.topBandHeightMm) * 100) / 100
+    : DEFAULT_WAREHOUSE_BARCODE_CUSTOMIZATION.topBandHeightMm;
+  // A store name on 2 or 3 lines needs a taller top band; a band of 0 still hides the header.
+  const linesBandMm = setTopBandMm > 0 && storeNameLines > 1
+    ? Math.round(((storeNameLines * storeNameFontMm * STORE_NAME_LINE_HEIGHT) + 0.8) * 100) / 100
+    : 0;
   const topBandHeightMm = Math.max(
     0,
-    Math.min(
-      Number.isFinite(Number(normalized.topBandHeightMm))
-        ? Math.round(Number(normalized.topBandHeightMm) * 100) / 100
-        : DEFAULT_WAREHOUSE_BARCODE_CUSTOMIZATION.topBandHeightMm,
-      Math.max(labelHeightMm - (6 * scale), 0)
-    )
+    Math.min(Math.max(setTopBandMm, linesBandMm), Math.max(labelHeightMm - (6 * scale), 0))
   );
 
   const barcodeHeightMm = Math.round(normalized.barcodeSizeMm * scale * 100) / 100;
@@ -694,6 +707,7 @@ export const getWarehouseStickerMetrics = (customization = {}) => {
     labelHeightMm,
     topBandHeightMm,
     labelsPerRow: normalized.labelsPerRow,
+    storeNameLines,
     scale,
     codeColumnWidthMm,
     qrSizeMm,
@@ -712,7 +726,7 @@ export const getWarehouseStickerMetrics = (customization = {}) => {
     // MRP/discount secondary and smaller, note the smallest. Pulled back somewhat from an earlier
     // pass that overshot on the real label size - confirmed too large on an actual print.
     codeTextFontMm: scaleBarcodeNumberText(Math.max(1.4, Math.round(1.9 * scale * 100) / 100)),
-    storeNameFontMm: scaleStoreNameText(Math.max(2.2, Math.round(3.1 * scale * 100) / 100)),
+    storeNameFontMm,
     productNameFontMm: scaleProductNameText(Math.max(1.7, Math.round(2.5 * scale * 100) / 100)),
     mrpFontMm: scaleMrpText(Math.max(1.7, Math.round(2.2 * scale * 100) / 100)),
     discountFontMm: scaleDiscountText(Math.max(1.7, Math.round(2.2 * scale * 100) / 100)),
