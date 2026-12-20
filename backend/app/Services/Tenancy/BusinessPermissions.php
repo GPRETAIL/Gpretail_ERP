@@ -69,7 +69,7 @@ class BusinessPermissions
             return 'settings.manage';
         }
         if (in_array($controller, self::ADMINISTRATION, true)) {
-            if ($read && $controller === 'SettingsController' && in_array($action, ['salesCustomization', 'getTheme', 'listThemePresets', 'printerConfigsResolve', 'localPrinterMeta'], true)) {
+            if ($read && $controller === 'SettingsController' && in_array($action, ['salesCustomization', 'getTheme', 'listThemePresets', 'printerConfigsResolve', 'localPrinterMeta', 'localPrinterInstaller'], true)) {
                 return 'read';
             }
             if ($read && in_array($controller, ['CompanyController', 'StoreController'], true) && in_array($action, ['index', 'show', 'subscriptionStatus'], true)) {

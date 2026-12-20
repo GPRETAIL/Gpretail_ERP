@@ -16,16 +16,16 @@ class MobileAccess
     public const ACTIONS = ['view', 'add', 'edit', 'delete', 'approve', 'export'];
 
     public const SCREENS = [
-        'dashboard' => '/dashboard', 'sales' => '/sales/pos-sales', 'create_invoice' => '/sales/pos-sales',
+        'dashboard' => '/dashboard/overview', 'sales' => '/sales/pos-sales', 'create_invoice' => '/sales/pos-sales',
         'purchase' => '/warehouse/invoice', 'purchase_summary' => '/warehouse/reports',
         'inventory_summary' => '/warehouse/dashboard',
         'returns' => '/sales/pos-sales-return', 'inventory' => '/masters/product', 'product_details' => '/masters/product',
         'customers' => '/crm/customer', 'suppliers' => '/masters/supplier', 'supplier_dues' => '/finance/supplier-payment',
         'dealer_dues' => '/sales/dealer-receipt', 'dealer_invoices' => '/sales/dealer-invoice',
         'attendance' => '/hrms/employee-in-out', 'leave' => '/hrms/leave', 'approvals' => '/sales/sales-on-approval',
-        'fast_moving' => '/analytical/dashboard', 'sales_summary' => '/sales/reports',
-        'reports' => '/analytical/dashboard', 'report_profit_loss' => '/analytical/dashboard',
-        'report_gst' => '/analytical/dashboard', 'report_receivables' => '/finance/dashboard',
+        'fast_moving' => '/dashboard/analytical', 'sales_summary' => '/sales/reports',
+        'reports' => '/dashboard/analytical', 'report_profit_loss' => '/dashboard/analytical',
+        'report_gst' => '/dashboard/analytical', 'report_receivables' => '/finance/dashboard',
         'add_product' => '/masters/product', 'new_purchase' => '/warehouse/direct-purchase', 'scan_invoice' => '/warehouse/invoice',
         'business_profile' => '/settings/company', 'business_profile_edit' => '/settings/company',
         'lr_entry' => '/warehouse/transport-entry', 'invoice_entry' => '/warehouse/invoice', 'inventory_entry' => '/warehouse/inventory-entry',
@@ -50,7 +50,7 @@ class MobileAccess
     ];
 
     private const PAGES = [
-        'DashboardController' => '/dashboard', 'DashboardLayoutController' => '/dashboard',
+        'DashboardController' => '/dashboard/overview', 'DashboardLayoutController' => '/dashboard/overview',
         'PosSaleController' => '/sales/pos-sales', 'PosReturnController' => '/sales/pos-sales-return',
         'DealerInvoiceController' => '/sales/dealer-invoice', 'SalesApprovalController' => '/sales/sales-on-approval', 'DeliveryController' => '/sales/delivery', 'IncentiveController' => '/finance/incentive-report', 'DealerReceiptController' => '/sales/dealer-receipt', 'BillReprintController' => '/sales/bill-reprint', 'LoyaltyRedeemController' => '/sales/pos-sales', 'GiftCreditController' => '/sales/pos-sales', 'GiftVoucherController' => '/crm/gift-voucher', 'GiftCouponController' => '/crm/gift-coupon', 'MessagingSettingsController' => '/settings/messaging', 'ReportScheduleController' => '/settings/scheduler',
         'SalesDashboardController' => '/sales/pos-sales', 'SalesReportController' => '/sales/reports',
@@ -68,7 +68,7 @@ class MobileAccess
         'CustomerController' => '/crm/customer', 'CustomerPriceController' => '/crm/customer', 'CustomerOrderController' => '/crm/customer-orders',
         'CrmDashboardController' => '/crm/customer', 'LoyaltyController' => '/crm/loyalty-management',
         'FinanceDashboardController' => '/finance/dashboard', 'HrDashboardController' => '/hrms/dashboard', 'SupplierPaymentController' => '/finance/supplier-payment',
-        'AnalyticalDashboardController' => '/analytical/dashboard', 'ProductPurchaseAnalyticsController' => '/analytical/dashboard',
+        'AnalyticalDashboardController' => '/dashboard/analytical', 'ProductPurchaseAnalyticsController' => '/dashboard/analytical',
         'AttendanceController' => '/hrms/employee-in-out', 'EmployeeController' => '/hrms/employee', 'HrConfigurationController' => '/hrms/hr-configuration',
         'HolidayController' => '/hrms/holidays', 'LeaveTypeController' => '/hrms/leave-setup', 'LeavePolicyController' => '/hrms/leave-setup',
         'LeaveApplicationController' => '/hrms/leave',
@@ -76,7 +76,7 @@ class MobileAccess
         'MovementController' => '/hrms/movements', 'FinalSettlementController' => '/hrms/settlements', 'IncomeTaxController' => '/hrms/income-tax',
         'PayrollController' => '/hrms/salary-management', 'SalaryStructureController' => '/hrms/salary-structures',
         'PayrollSettingsController' => '/hrms/payroll-settings', 'PayrollReportController' => '/hrms/payroll-reports', 'AdditionalPayController' => '/hrms/additional-pay',
-        'StoreDashboardController' => '/store/dashboard', 'MastersDashboardController' => '/masters/product',
+        'StoreDashboardController' => '/dashboard/store', 'MastersDashboardController' => '/masters/product',
         'SettingsController' => '/settings/application-settings', 'SettingsDashboardController' => '/settings/application-settings',
         'ConfigurationController' => '/settings/application-settings', 'BackupController' => '/settings/backup',
         'StoreController' => '/settings/company', 'UserAccessController' => '/settings/company',
@@ -226,12 +226,17 @@ class MobileAccess
     ], 'SeparationController' => [
         'index' => '/hrms/exits', 'accept' => '/hrms/exits', 'reject' => '/hrms/exits', 'record' => '/hrms/exits', 'amend' => '/hrms/exits',
         'interview' => '/hrms/exits', 'relieve' => '/hrms/exits', 'report' => '/hrms/exits',
+    ], 'SettingsController' => [
+        // Each settings action belongs to its own page, not to Application Settings.
+        'localPrinterInstaller' => '/settings/printing-configuration', 'localPrinterMeta' => '/settings/printing-configuration',
+        'printerConfigsResolve' => '/settings/printing-configuration', 'salesCustomization' => '/sales/customisation',
+        'show' => '/hrms/payroll-settings', 'update' => '/hrms/payroll-settings',
     ], 'TaxDeclarationController' => [
         'index' => '/hrms/income-tax', 'show' => '/hrms/income-tax', 'saveFor' => '/hrms/income-tax', 'verify' => '/hrms/income-tax', 'lock' => '/hrms/income-tax',
     ]];
 
     /** Where a controller in ACTION_PAGES sends the actions it does not list (the employee's own page). */
-    private const OWN_PAGES = ['PosOfflineController' => '/sales/pos-sales', 'StaffMoneyController' => '/hrms/my-claims', 'SeparationController' => '/hrms/my-resignation', 'TaxDeclarationController' => '/hrms/my-tax'];
+    private const OWN_PAGES = ['SettingsController' => '/settings/application-settings', 'PosOfflineController' => '/sales/pos-sales', 'StaffMoneyController' => '/hrms/my-claims', 'SeparationController' => '/hrms/my-resignation', 'TaxDeclarationController' => '/hrms/my-tax'];
 
     public function page(Request $request): ?string
     {
@@ -287,6 +292,10 @@ class MobileAccess
         }
         if (app(BusinessPermissions::class)->isLookupRead($request)) {
             return null; // Dropdown lists belong to every screen, not to the Settings page they are mapped to.
+        }
+        if ($controller === 'SettingsController' && in_array($request->method(), ['GET', 'HEAD'], true)
+            && in_array($request->route()?->getActionMethod(), ['salesCustomization', 'localPrinterMeta', 'printerConfigsResolve'], true)) {
+            return null; // Every bill print reads the receipt settings and printer routing, whatever pages the user was given.
         }
         if ($controller === 'ThemeWorkspaceController' || ($controller === 'SettingsController' && in_array($request->route()?->getActionMethod(), ['getTheme', 'updateTheme', 'listThemePresets', 'saveThemePreset', 'applyThemePreset', 'deleteThemePreset'], true))) {
             return null; // Controller enforces theme administration; business licences remain separate.

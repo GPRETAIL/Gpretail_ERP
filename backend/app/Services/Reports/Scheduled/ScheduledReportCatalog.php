@@ -60,8 +60,8 @@ class ScheduledReportCatalog
     public function all(): array
     {
         $reports = [
-            'daily_summary' => ['label' => 'Daily Business Summary', 'module' => 'Dashboard', 'page' => '/dashboard', 'dated' => true],
-            'fast_moving' => ['label' => 'Fast Moving Products', 'module' => 'Dashboard', 'page' => '/dashboard', 'dated' => true],
+            'daily_summary' => ['label' => 'Daily Business Summary', 'module' => 'Dashboard', 'page' => '/dashboard/overview', 'dated' => true],
+            'fast_moving' => ['label' => 'Fast Moving Products', 'module' => 'Dashboard', 'page' => '/dashboard/overview', 'dated' => true],
             'finance.trial_balance' => ['label' => 'Trial Balance', 'module' => 'Finance', 'page' => '/finance/trial-balance', 'dated' => true],
             'finance.profit_loss' => ['label' => 'Profit & Loss', 'module' => 'Finance', 'page' => '/finance/p-l-account', 'dated' => true],
             'finance.balance_sheet' => ['label' => 'Balance Sheet', 'module' => 'Finance', 'page' => '/finance/balance-sheet', 'dated' => true],
@@ -81,7 +81,7 @@ class ScheduledReportCatalog
             $reports["summary.$key"] = [
                 'label' => (self::SUMMARY_LABELS[$key] ?? ReportTable::label($key)).' summary',
                 'module' => self::SUMMARY_MODULES[$key] ?? (['sales' => 'Sales', 'warehouse' => 'Warehouse', 'finance' => 'Finance'][$module] ?? ucfirst($module)),
-                'page' => ['sales' => '/sales/reports', 'warehouse' => '/warehouse/reports', 'finance' => '/finance/daybook'][$module] ?? '/dashboard',
+                'page' => ['sales' => '/sales/reports', 'warehouse' => '/warehouse/reports', 'finance' => '/finance/daybook'][$module] ?? '/dashboard/overview',
                 'dated' => isset($dataset['date']),
                 'layouts' => collect($dataset['layouts'])->map(fn ($layout, $value) => ['value' => $value, 'label' => $layout['title']])->values()->all(),
             ];
