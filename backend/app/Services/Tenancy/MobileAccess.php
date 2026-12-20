@@ -61,8 +61,9 @@ class MobileAccess
         'WarehouseReportController' => '/warehouse/reports', 'WarehouseDashboardController' => '/warehouse/dashboard',
         'TransportEntryController' => '/warehouse/transport-entry', 'InvoiceAiController' => '/warehouse/invoice', 'PhoneUploadController' => '/warehouse/invoice', 'BarcodeController' => '/warehouse/barcode',
         'ProductController' => '/masters/product', 'ItemController' => '/masters/item', 'LookupController' => '/masters/product', 'ServiceController' => '/masters/product',
-        'BrandController' => '/masters/brand', 'CategoryController' => '/masters/category', 'TaxController' => '/masters/tax',
-        'SizeController' => '/masters/size', 'ProductAttributeController' => '/masters/attribute',
+        'BrandController' => '/masters/brand', 'CategoryController' => '/masters/product-attributes', 'TaxController' => '/masters/tax',
+        // Sizes, size groups, attributes and categories are all kept on the Product Attributes page.
+        'SizeController' => '/masters/product-attributes', 'ProductAttributeController' => '/masters/product-attributes',
         'SupplierController' => '/masters/supplier', 'AgentController' => '/masters/agent', 'TransportController' => '/masters/transport',
         'CustomerController' => '/crm/customer', 'CustomerPriceController' => '/crm/customer', 'CustomerOrderController' => '/crm/customer-orders',
         'CrmDashboardController' => '/crm/customer', 'LoyaltyController' => '/crm/loyalty-management',
