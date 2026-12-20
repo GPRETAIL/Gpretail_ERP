@@ -95,6 +95,7 @@ const applyEntitlementFilter = (catalog, entitlements) => {
 const PermissionMatrix = ({ permissions, disabled = false, entitlements = null, onToggleAction, onToggleSectionAction }) => {
   const catalog = useMemo(() => applyEntitlementFilter(getPermissionCatalog(), entitlements), [entitlements]);
   const normalizedPermissions = normalizePagePermissions(permissions);
+  const allPages = useMemo(() => ({ name: "All pages", pages: catalog.flatMap((section) => section.pages) }), [catalog]);
   const [expandedSections, setExpandedSections] = useState(() =>
     Object.fromEntries(catalog.map((section) => [section.name, false]))
   );
@@ -127,11 +128,24 @@ const PermissionMatrix = ({ permissions, disabled = false, entitlements = null, 
           <TableHead>
             <TableRow>
               <TableCell sx={{ fontWeight: 600, color: "text.secondary" }}>Pages</TableCell>
-              {PERMISSION_ACTIONS.map((action) => (
-                <TableCell key={action} align="center" sx={{ fontWeight: 600, textTransform: "capitalize", color: "text.secondary" }}>
-                  {action}
-                </TableCell>
-              ))}
+              {PERMISSION_ACTIONS.map((action) => {
+                // Ticks or clears this action on every page shown, across all sections.
+                const state = buildSectionActionState(normalizedPermissions, allPages.pages.map((page) => page.path), action);
+                return (
+                  <TableCell key={action} align="center" sx={{ fontWeight: 600, textTransform: "capitalize", color: "text.secondary", lineHeight: 1.2 }}>
+                    <Checkbox
+                      checked={state.checked}
+                      indeterminate={state.partial}
+                      disabled={disabled || !allPages.pages.length}
+                      onChange={(event) => onToggleSectionAction(allPages, action, event.target.checked)}
+                      size="small"
+                      sx={{ p: 0.5, display: "block", mx: "auto" }}
+                      slotProps={{ input: { "aria-label": `${action} on all pages` } }}
+                    />
+                    {action}
+                  </TableCell>
+                );
+              })}
             </TableRow>
           </TableHead>
           <TableBody>
