@@ -7,7 +7,10 @@ use App\Models\PrinterConfig;
 use App\Models\Store;
 use App\Models\StoreLocalNode;
 use App\Services\Platform\RegisteredServerProbe;
+use App\Services\Sales\CashRegisterService;
+use App\Services\Sales\GiftCreditService;
 use App\Services\Tenancy\StoreContext;
+use App\Support\EmployeeStickerSize;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -47,6 +50,17 @@ class SettingsController extends Controller
         ]);
     }
 
+    /** "https://host[:port]" of a site address, or null when it is not a web address. */
+    private static function siteOrigin(string $url): ?string
+    {
+        $parts = parse_url(trim($url));
+        if (! in_array($parts['scheme'] ?? '', ['http', 'https'], true) || empty($parts['host'])) {
+            return null;
+        }
+
+        return strtolower($parts['scheme'].'://'.$parts['host']).(isset($parts['port']) ? ':'.$parts['port'] : '');
+    }
+
     public function localPrinterInstaller(Request $request)
     {
         $connectorDir = resource_path('printer-connector');
@@ -75,6 +89,12 @@ class SettingsController extends Controller
                         $zip->addFile($filePath, $relativePath);
                     }
                 }
+                // The connector only answers web pages from trusted sites: trust the one this copy was downloaded from.
+                $sites = array_values(array_unique(array_filter([
+                    self::siteOrigin($request->getSchemeAndHttpHost()),
+                    self::siteOrigin((string) config('app.url')),
+                ])));
+                $zip->addFromString('trusted_sites.json', json_encode(['origins' => $sites], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
             } else {
                 // Fallback default readme
                 $zip->addFromString('README.txt', "GP Retail Silent Printer Connector\nRun node server.js on port 5001");
@@ -166,16 +186,16 @@ class SettingsController extends Controller
                     $receiptKeys = ['showBarcodeOnBill', 'showBarcodeOnReturnSlip', 'receiptCodeType', 'showDiscountOnReceipt', 'discountDisplayMode', 'showTaxTableOnReceipt', 'receiptWidthInches', 'thankYouMessage', 'receiptFontFamily', 'receiptFormat', 'printMode', 'paymentQrMode', 'paymentUpiId', 'paymentQrImageUrl', 'paymentQrSize', 'posReceiptPrintCopies', 'generalFields', 'taxFields', 'productFields'];
                     $allowed = $request->input('settingsSection') === 'sales' ? $salesKeys : $receiptKeys;
                     $incoming = array_intersect_key($incoming, array_flip($allowed));
-                    if (array_key_exists('cashOpeningCheck', $incoming) && ! in_array($incoming['cashOpeningCheck'], \App\Services\Sales\CashRegisterService::CASH_OPENING_MODES, true)) {
+                    if (array_key_exists('cashOpeningCheck', $incoming) && ! in_array($incoming['cashOpeningCheck'], CashRegisterService::CASH_OPENING_MODES, true)) {
                         unset($incoming['cashOpeningCheck']);
                     }
                     // Employee sticker size: numbers inside the allowed ranges, or null for "same as product stickers".
                     if (array_key_exists('employeeSticker', $incoming)) {
-                        $incoming['employeeSticker'] = \App\Support\EmployeeStickerSize::sanitize($incoming['employeeSticker']);
+                        $incoming['employeeSticker'] = EmployeeStickerSize::sanitize($incoming['employeeSticker']);
                     }
                     // The coupon rule: each number kept inside its range, anything missing back to its default.
                     if (array_key_exists('couponRule', $incoming)) {
-                        $incoming['couponRule'] = \App\Services\Sales\GiftCreditService::normalizeCouponRule($incoming['couponRule']);
+                        $incoming['couponRule'] = GiftCreditService::normalizeCouponRule($incoming['couponRule']);
                     }
                     // The redeem box on the POS payment screen: a real yes or no. Anything else keeps what is saved.
                     if (array_key_exists('giftCreditRedeemVisible', $incoming)) {

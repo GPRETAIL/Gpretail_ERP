@@ -18,13 +18,15 @@ class PrinterConnectorDownloadTest extends TestCase
         $store = Store::create(['name' => 'Main', 'code' => 'PRN-'.Str::random(8)]);
         Sanctum::actingAs(User::factory()->create(['username' => 'owner-'.Str::random(5), 'role' => 'admin', 'store_id' => $store->id, 'is_active' => true]));
 
-        $response = $this->get('/api/local-printer-service/installer')->assertOk();
+        $response = $this->get('https://shop.example.com/api/local-printer-service/installer')->assertOk();
         $zip = new \ZipArchive;
         $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()));
         $this->assertNotFalse($zip->locateName('install_node.ps1'));
         foreach (['install_autostart.bat', 'run.bat', 'start_background.bat'] as $script) {
             $this->assertStringContainsString('install_node.ps1', $zip->getFromName($script), $script);
         }
+        // The connector trusts the website it was downloaded from.
+        $this->assertContains('https://shop.example.com', json_decode($zip->getFromName('trusted_sites.json'), true)['origins']);
         $zip->close();
     }
 }

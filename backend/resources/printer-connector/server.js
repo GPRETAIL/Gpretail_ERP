@@ -38,11 +38,23 @@ const ALLOWED_ORIGIN_PATTERNS = [
   /^https?:\/\/172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}(:\d+)?$/i,
 ];
 
+// trusted_sites.json comes inside the download: the website it was downloaded from.
+const TRUSTED_SITES_FILE = path.join(__dirname, 'trusted_sites.json');
+function loadTrustedSites() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(TRUSTED_SITES_FILE, 'utf8'));
+    return Array.isArray(parsed?.origins) ? parsed.origins.map((o) => String(o).trim().replace(/\/+$/, '').toLowerCase()) : [];
+  } catch {
+    return [];
+  }
+}
+
 function isAllowedOrigin(origin) {
   // Non-browser local callers (e.g. CLI health checks or configure.js) omit Origin
   if (!origin) return true;
   const normalized = String(origin).trim().replace(/\/+$/, '');
   if (STATIC_ALLOWED_ORIGINS.has(normalized)) return true;
+  if (loadTrustedSites().includes(normalized.toLowerCase())) return true;
   const cfg = loadConfig();
   if (Array.isArray(cfg.allowedOrigins) && cfg.allowedOrigins.includes(normalized)) {
     return true;

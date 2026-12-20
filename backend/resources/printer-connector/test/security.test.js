@@ -97,3 +97,16 @@ test('PowerShell receives receipt text and printer names through JSON metadata, 
   }
   assert.equal(files.size, 0);
 });
+
+test('trusts the website the connector was downloaded from (trusted_sites.json)', () => {
+  const file = path.join(__dirname, '..', 'trusted_sites.json');
+  assert.equal(isAllowedOrigin('https://vbbs.gpsoftware.in'), false);
+  fs.writeFileSync(file, JSON.stringify({ origins: ['https://vbbs.gpsoftware.in'] }));
+  try {
+    assert.equal(isAllowedOrigin('https://vbbs.gpsoftware.in'), true);
+    assert.equal(isAllowedOrigin('https://VBBS.gpsoftware.in/'), true);
+    assert.equal(isAllowedOrigin('https://vbbs.gpsoftware.in.evil.example'), false);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+});
