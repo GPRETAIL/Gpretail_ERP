@@ -39,7 +39,7 @@ export function useCustomerPrices(customerId) {
 export function repriceLines(lines, map) {
   let changed = false;
   const next = lines.map((line) => {
-    if (line.isGift || line.isReturnDisplayLine || !line.productId) return line;
+    if (line.isGift || line.isReturnDisplayLine || line.isExchangeReturn || !line.productId) return line;
     const listPrice = line.listPrice ?? line.price;
     if (num(line.price) !== num(listPrice)) return line;
     const catalog = line.catalogPrice ?? listPrice;

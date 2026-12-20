@@ -75,6 +75,7 @@ const { onFetchGroupSummaries: fetchPosOldSaleGroupSummaries, onFetchGroupRows: 
   createGroupFetchers("/pos-old-sales", { customer_name: "customer_id", user_name: "user_id" });
 import { buildPosReturnReceiptHtml, buildPosSaleReceiptHtml } from "@/features/printing/utils/posReceiptHtml";
 import { lastScannedLineId, parseQuantityShortcut } from "@/features/sales/pos/utils/quantityShortcut";
+import { repriceLines, specialPrice, useCustomerPrices } from "./utils/customerPrices";
 
 // mobileNo previously read r.mobile_no, a field the /customers API never actually returns (the
 // real column/response key is `phone`) -- phone lookup on this page never matched anything at all,
@@ -374,6 +375,13 @@ const LegacyPos = () => {
   // Loyalty points redeemed for the active bill's customer (another customer: none); cash covers the rest.
   const [loyaltyRedeemState, setLoyaltyRedeemState] = useState(null);
   const loyaltyCustomerId = activeTab.customerMode === "existing" ? activeTab.existingCustomerId : "";
+  // The bill's customer's special prices go on its lines, and come off again when the customer is cleared.
+  const customerPrices = useCustomerPrices(loyaltyCustomerId);
+  const [pricedWith, setPricedWith] = useState(customerPrices);
+  if (pricedWith !== customerPrices) {
+    setPricedWith(customerPrices);
+    setCart((prev) => repriceLines(prev, customerPrices));
+  }
   const loyaltyRedeem = loyaltyRedeemState && loyaltyCustomerId && String(loyaltyRedeemState.customerId) === String(loyaltyCustomerId) ? loyaltyRedeemState : null;
   // Gift vouchers, credit notes and coupons applied to the active bill pay part of it too.
   const [giftCredits, setGiftCredits] = useState([]);
@@ -613,6 +621,8 @@ const LegacyPos = () => {
         return;
       }
       const existingLine = cart.find((l) => !isExchangeReturnLine(l) && l.stockId === source.id);
+      const productId = source.productId ?? source.id;
+      const special = specialPrice(customerPrices, productId, source.variantId);
       const newLineId = `${source.id}-${Date.now()}`;
       setLastLineId(existingLine?.lineId ?? newLineId);
       setCart((prev) => {
@@ -633,11 +643,15 @@ const LegacyPos = () => {
           {
             lineId,
             stockId: source.id,
+            productId,
             variantId: source.variantId ?? null,
             barcode: source.barcode,
             productName: source.productName,
             mrp: source.mrp,
-            price: source.price,
+            price: special ?? source.price,
+            listPrice: special ?? source.price,
+            catalogPrice: source.price,
+            specialPrice: special !== null,
             tax: source.tax,
             qty: quantity,
             discPerc: 0,
@@ -646,7 +660,7 @@ const LegacyPos = () => {
         ];
       });
     },
-    [cart, usedQtyByBarcode, setCart, allowSaleWithoutStock]
+    [cart, usedQtyByBarcode, setCart, allowSaleWithoutStock, customerPrices]
   );
 
   const stopScanner = useCallback(() => {

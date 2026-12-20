@@ -51,6 +51,7 @@ import {
 import { Box, Stack, Typography, IconButton, Button, Checkbox, Table, TableHead, TableBody, TableRow, TableCell, alpha } from "@mui/material";
 
 import productTaxRate from "@/features/sales/pos/utils/productTaxRate";
+import { repriceLines, specialPrice, useCustomerPrices } from "./utils/customerPrices";
 
 // A touch sale is stored as a POS sale (the backend delegates both create and bulk import to
 // PosSaleService), so the import columns are deliberately identical to POS Sale's.
@@ -247,6 +248,13 @@ const TouchSales = () => {
     // so this never matched anything before regardless of what was in the cache.
     return customers.find((c) => String(c.phone || "") === mobile) || null;
   }, [customerMobile, customers]);
+  // The customer's special prices go on the bill, and come off again when the number changes.
+  const customerPrices = useCustomerPrices(detectedCustomer?.id || "");
+  const [pricedWith, setPricedWith] = useState(customerPrices);
+  if (pricedWith !== customerPrices) {
+    setPricedWith(customerPrices);
+    setCart((prev) => repriceLines(prev, customerPrices));
+  }
 
   // customers is only ever seeded with a small batch above -- this hits /customers' own ?search=
   // endpoint for anything beyond that, and merges matches into the cache so detectedCustomer
@@ -423,6 +431,7 @@ const TouchSales = () => {
       return;
     }
 
+    const special = specialPrice(customerPrices, row.productId, row.variantId);
     setCart((prev) => {
       const idx = prev.findIndex((line) => line.stockId === row.id);
       if (idx === -1) {
@@ -436,7 +445,10 @@ const TouchSales = () => {
             barcode: row.barcode,
             productName: row.productName,
             qty: qtyToAdd,
-            price: row.price,
+            price: special ?? row.price,
+            listPrice: special ?? row.price,
+            catalogPrice: row.price,
+            specialPrice: special !== null,
             tax: row.tax,
             cost: row.cost,
           },
