@@ -831,7 +831,7 @@ const SalesOnApproval = () => {
     if (event.key !== "Enter") return;
     event.preventDefault();
     if (fieldName === "mobileNo") {
-      runQuickCustomerSearch(event.currentTarget.value);
+      runQuickCustomerSearch(event.target.value);
     }
     focusNextQuickCustomerField(fieldName);
   };
@@ -1533,7 +1533,7 @@ const SalesOnApproval = () => {
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         e.preventDefault();
-                        handleCustomerNumberLookup(e.currentTarget.value);
+                        handleCustomerNumberLookup(e.target.value);
                       }
                     }}
                     placeholder="Write customer number and press Enter"

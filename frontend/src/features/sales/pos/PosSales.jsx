@@ -1057,7 +1057,7 @@ const PosSales = () => {
     if (event.key !== "Enter") return;
     event.preventDefault();
     if (fieldName === "mobileNo") {
-      runQuickCustomerSearch(event.currentTarget.value);
+      runQuickCustomerSearch(event.target.value);
     }
     focusNextQuickCustomerField(fieldName);
   };
@@ -1939,7 +1939,7 @@ const PosSales = () => {
 
   const handleCardTypeKeyDown = (event) => {
     if (event.key !== "Enter") return;
-    const selectedValue = String(event.currentTarget.value || "").trim();
+    const selectedValue = String(event.target.value || "").trim();
     if (!selectedValue) {
       event.preventDefault();
       openNativeSelect(event.currentTarget);
@@ -1957,7 +1957,7 @@ const PosSales = () => {
 
   const handleUpiProviderKeyDown = (event) => {
     if (event.key !== "Enter") return;
-    const selectedValue = String(event.currentTarget.value || "").trim();
+    const selectedValue = String(event.target.value || "").trim();
     if (!selectedValue) {
       event.preventDefault();
       openNativeSelect(event.currentTarget);
@@ -2969,8 +2969,8 @@ const PosSales = () => {
                       if (e.key === "Enter") {
                         e.preventDefault();
                         clearTimeout(customerLookupTimer.current);
-                        lastLookedUpNumber.current = String(e.currentTarget.value || "").replace(/\D/g, "");
-                        handleCustomerNumberLookup(e.currentTarget.value);
+                        lastLookedUpNumber.current = String(e.target.value || "").replace(/\D/g, "");
+                        handleCustomerNumberLookup(e.target.value);
                       }
                     }}
                     slotProps={{ htmlInput: { "aria-label": "Customer Number", inputMode: "tel" } }}

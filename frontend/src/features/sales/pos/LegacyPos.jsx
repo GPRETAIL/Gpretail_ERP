@@ -1956,7 +1956,7 @@ const LegacyPos = () => {
     async (event) => {
       if (event.key !== "Enter") return;
       event.preventDefault();
-      const raw = String(event.currentTarget.value || "").trim();
+      const raw = String(event.target.value || "").trim();
       if (raw === "0") {
         setReturnScanInput("");
         if (showExchangeDialog) {
@@ -2387,7 +2387,7 @@ const LegacyPos = () => {
                 onKeyDown={(e) => {
                   if (e.key !== "Enter") return;
                   e.preventDefault();
-                  handleCustomerNumberLookup(e.currentTarget.value, "existing");
+                  handleCustomerNumberLookup(e.target.value, "existing");
                 }}
                 placeholder="Customer number, press Enter"
                 size="small"
@@ -2403,7 +2403,7 @@ const LegacyPos = () => {
                   onKeyDown={(e) => {
                     if (e.key !== "Enter") return;
                     e.preventDefault();
-                    handleCustomerNumberLookup(e.currentTarget.value, "new");
+                    handleCustomerNumberLookup(e.target.value, "new");
                   }}
                   placeholder="Customer number"
                   size="small"
@@ -2982,9 +2982,9 @@ const LegacyPos = () => {
                       e.preventDefault();
                       if (!loadingReturnBill) {
                         if (showExchangeDialog) {
-                          loadExchangeEntryFromInput(e.currentTarget.value);
+                          loadExchangeEntryFromInput(e.target.value);
                         } else {
-                          loadReturnEntryFromInput(e.currentTarget.value);
+                          loadReturnEntryFromInput(e.target.value);
                         }
                       }
                     }

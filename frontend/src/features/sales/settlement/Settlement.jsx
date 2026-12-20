@@ -369,7 +369,7 @@ const Settlement = () => {
 
   const handleCardTypeKeyDown = (event) => {
     if (event.key !== "Enter") return;
-    const selectedValue = String(event.currentTarget.value || "").trim();
+    const selectedValue = String(event.target.value || "").trim();
     if (!selectedValue) {
       event.preventDefault();
       openNativeSelect(event.currentTarget);
@@ -387,7 +387,7 @@ const Settlement = () => {
 
   const handleUpiProviderKeyDown = (event) => {
     if (event.key !== "Enter") return;
-    const selectedValue = String(event.currentTarget.value || "").trim();
+    const selectedValue = String(event.target.value || "").trim();
     if (!selectedValue) {
       event.preventDefault();
       openNativeSelect(event.currentTarget);
