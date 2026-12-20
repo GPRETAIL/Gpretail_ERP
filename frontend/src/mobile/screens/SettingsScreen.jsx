@@ -12,7 +12,6 @@ import {
   Database,
   Printer,
   Globe,
-  Sliders,
   Building,
   Check,
   Download,
@@ -28,6 +27,7 @@ import DisplayAccessibilitySettings from "./DisplayAccessibilitySettings";
 import { isRestrictedRole } from "../utils/rolePermissions";
 import { canOpenMobileScreen, useMobileAccess } from "../utils/mobileAccessContext";
 import LoadingSkeleton from "@/shared/components/LoadingSkeleton";
+import { PHONE_PRINT_METHODS, PHONE_RECEIPT_WIDTHS, getPhonePrintPrefs, savePhonePrintPrefs } from "../utils/phonePrintPrefs";
 
 const RemoteSupport = lazy(() => import("@/features/settings/RemoteSupport"));
 
@@ -51,8 +51,8 @@ export default function SettingsScreen({ onLogout, onTriggerPwa, appLock, biomet
   const [roles, setRoles] = useState([]);
   const [backupOverview, setBackupOverview] = useState(null);
   const [creatingBackup, setCreatingBackup] = useState(false);
-  const [prefPaper, setPrefPaper] = useState(() => localStorage.getItem("vx_paper_width") || "3-inch");
-  const [prefMode, setPrefMode] = useState(() => localStorage.getItem("vx_print_mode") || "browser");
+  const [prefPaper, setPrefPaper] = useState(() => getPhonePrintPrefs().width);
+  const [prefMode, setPrefMode] = useState(() => getPhonePrintPrefs().method);
   const activeStoreId = sessionStorage.getItem("activeStoreId") || "";
 
   const loadBackupOverview = () => {
@@ -116,8 +116,7 @@ export default function SettingsScreen({ onLogout, onTriggerPwa, appLock, biomet
   }, [activeModal, activeStoreId]);
 
   const handleSavePref = () => {
-    localStorage.setItem("vx_paper_width", prefPaper);
-    localStorage.setItem("vx_print_mode", prefMode);
+    savePhonePrintPrefs({ width: prefPaper, method: prefMode });
     setActiveModal(null);
   };
 
@@ -151,7 +150,7 @@ export default function SettingsScreen({ onLogout, onTriggerPwa, appLock, biomet
             subtitle={appLock?.isPinSet ? "PIN lock is ON" : "PIN lock is OFF"}
             onClick={() => setActiveModal("security")}
           />
-          <MenuItem icon={Sliders} title="Preferences" onClick={() => setActiveModal("preferences")} />
+          <MenuItem icon={Printer} title="Printing" subtitle="Receipt width and printer for this phone" onClick={() => setActiveModal("preferences")} />
           <MenuItem icon={Type} title="Display & Accessibility" onClick={() => setActiveModal("display")} />
         </Box>
       </Box>
@@ -268,52 +267,40 @@ export default function SettingsScreen({ onLogout, onTriggerPwa, appLock, biomet
         </SettingsDrawer>
       )}
 
-      {/* Preferences Modal */}
+      {/* Preferences Modal: this phone's printing */}
       {activeModal === "preferences" && (
-        <SettingsDrawer title="Terminal Preferences" onClose={() => setActiveModal(null)}>
+        <SettingsDrawer title="Printing on this phone" onClose={() => setActiveModal(null)}>
           <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
             <Box>
-              <Typography component="label" sx={{ fontSize: 12, fontWeight: 700, color: "#64748b", display: "block", mb: 0.75 }}>Thermal Receipt Width</Typography>
+              <Typography component="label" sx={{ fontSize: 12, fontWeight: 700, color: "#64748b", display: "block", mb: 0.75 }}>Receipt width</Typography>
               <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1 }}>
-                {["2-inch", "3-inch", "4-inch"].map((w) => (
-                  <Box
-                    component="button"
-                    key={w}
-                    type="button"
-                    onClick={() => setPrefPaper(w)}
+                {PHONE_RECEIPT_WIDTHS.map((w) => (
+                  <Box component="button" key={w.label} type="button" aria-pressed={prefPaper === w.value} onClick={() => setPrefPaper(w.value)}
                     sx={{
                       py: 1, borderRadius: "12px", fontSize: 12, fontWeight: 700, border: "1px solid", transition: "all 0.15s",
-                      bgcolor: prefPaper === w ? "#4f46e5" : "#f8fafc",
-                      borderColor: prefPaper === w ? "#4f46e5" : "#e2e8f0",
-                      color: prefPaper === w ? "#fff" : "#334155",
-                    }}
-                  >
-                    {w}
+                      bgcolor: prefPaper === w.value ? "#4f46e5" : "#f8fafc",
+                      borderColor: prefPaper === w.value ? "#4f46e5" : "#e2e8f0",
+                      color: prefPaper === w.value ? "#fff" : "#334155",
+                    }}>
+                    {w.label}
                   </Box>
                 ))}
               </Box>
+              <Typography sx={{ fontSize: 11, color: "#94a3b8", mt: 0.5 }}>Store setting uses the width set in Sales Customisation on the web.</Typography>
             </Box>
 
             <Box>
-              <Typography component="label" sx={{ fontSize: 12, fontWeight: 700, color: "#64748b", display: "block", mb: 0.75 }}>Print Workflow</Typography>
-              <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 1 }}>
-                {[
-                  { id: "browser", label: "Browser Print" },
-                  { id: "direct", label: "Direct Thermal API" },
-                ].map((m) => (
-                  <Box
-                    component="button"
-                    key={m.id}
-                    type="button"
-                    onClick={() => setPrefMode(m.id)}
+              <Typography component="label" sx={{ fontSize: 12, fontWeight: 700, color: "#64748b", display: "block", mb: 0.75 }}>Print with</Typography>
+              <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                {PHONE_PRINT_METHODS.map((m) => (
+                  <Box component="button" key={m.value} type="button" aria-pressed={prefMode === m.value} onClick={() => setPrefMode(m.value)}
                     sx={{
-                      py: 1, borderRadius: "12px", fontSize: 12, fontWeight: 700, border: "1px solid", transition: "all 0.15s",
-                      bgcolor: prefMode === m.id ? "#4f46e5" : "#f8fafc",
-                      borderColor: prefMode === m.id ? "#4f46e5" : "#e2e8f0",
-                      color: prefMode === m.id ? "#fff" : "#334155",
-                    }}
-                  >
-                    {m.label}
+                      textAlign: "left", p: 1.25, borderRadius: "12px", border: "1px solid", transition: "all 0.15s",
+                      bgcolor: prefMode === m.value ? "#eef2ff" : "#f8fafc",
+                      borderColor: prefMode === m.value ? "#4f46e5" : "#e2e8f0",
+                    }}>
+                    <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: prefMode === m.value ? "#4f46e5" : "#334155" }}>{m.label}</Typography>
+                    <Typography sx={{ fontSize: 11, color: "#64748b" }}>{m.text}</Typography>
                   </Box>
                 ))}
               </Box>
@@ -325,7 +312,7 @@ export default function SettingsScreen({ onLogout, onTriggerPwa, appLock, biomet
               onClick={handleSavePref}
               sx={{ width: "100%", bgcolor: "#4f46e5", color: "#fff", fontSize: 12, fontWeight: 700, py: 1.5, borderRadius: "12px", boxShadow: 1, transition: "all 0.15s", display: "flex", alignItems: "center", justifyContent: "center", gap: 0.75, "&:active": { transform: "scale(0.95)" } }}
             >
-              <Check size={16} /> Save Preferences
+              <Check size={16} /> Save
             </Box>
           </Box>
         </SettingsDrawer>

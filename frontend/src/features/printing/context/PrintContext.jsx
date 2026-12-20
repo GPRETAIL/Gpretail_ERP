@@ -390,12 +390,15 @@ export const PrintProvider = ({ children }) => {
         printerConfig,
         receiptData,
         printerFunction,
+        quiet = false,
       } = {}
     ) => {
       if (!connected) {
         try {
           await ensurePrinterSession();
         } catch (err) {
+          // A caller with its own fallback (the phone's print dialog) asks for no error toast.
+          if (quiet) return null;
           toast.error(
             err?.message ||
               "Printer service is not connected. Connect it in Settings > Printing Configuration."

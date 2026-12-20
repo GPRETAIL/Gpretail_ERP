@@ -33,6 +33,7 @@ import { setHasUnsavedWork } from "../utils/unsavedWork";
 import { specialPrice, useCustomerPrices } from "@/features/sales/pos/utils/customerPrices";
 import productTaxRate from "@/features/sales/pos/utils/productTaxRate";
 import useUpiQrImage from "../hooks/useUpiQrImage";
+import { getPhonePrintPrefs } from "../utils/phonePrintPrefs";
 
 const money = (n) =>
   "₹ " +
@@ -465,8 +466,13 @@ export default function CreateInvoiceScreen({ onBack }) {
     }
 
     try {
-      await printPosSaleReceipt(saved, { api, authUser, customerName: getCustomerName(), queuePrintHtml });
-      setSuccessMsg("Invoice saved & sent to printer!");
+      // The phone's own print settings: the print dialog by default, since a phone cannot reach the shop PC's agent.
+      const prefs = getPhonePrintPrefs();
+      const sentBy = await printPosSaleReceipt(saved, {
+        api, authUser, customerName: getCustomerName(), queuePrintHtml,
+        printMode: prefs.method, receiptWidthInches: prefs.width || undefined, fallbackToBrowser: true,
+      });
+      setSuccessMsg(sentBy === "agent" ? "Invoice saved and sent to the printer." : "Invoice saved. Choose a printer in the print dialog.");
     } catch (err) {
       console.warn("Receipt print failed:", err);
       setSuccessMsg("Invoice saved. Printing failed. Check the printer connection.");

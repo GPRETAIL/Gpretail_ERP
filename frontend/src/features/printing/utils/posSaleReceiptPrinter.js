@@ -252,13 +252,15 @@ export const buildSimplePosReturnReceiptData = async (savedReturn, { cashierName
  */
 export const buildPosSaleReceiptHtmlForSale = async (
   savedSale,
-  { api, authUser, customerName } = {}
+  { api, authUser, customerName, receiptWidthInches } = {}
 ) => {
   const companyId = getReceiptCompanyId(savedSale, authUser);
-  const [companyInfo, receiptCustomization] = await Promise.all([
+  const [companyInfo, storeCustomization] = await Promise.all([
     fetchReceiptCompanyInfo(companyId),
     fetchSalesReceiptCustomization(api, companyId, { fallbackToLocal: true }),
   ]);
+  // A device may print on a different paper width than the store's receipt setting (a phone's own printer).
+  const receiptCustomization = receiptWidthInches ? { ...storeCustomization, receiptWidthInches } : storeCustomization;
 
   const receiptData = await buildSimplePosSaleReceiptData(savedSale, {
     authUser,
@@ -273,28 +275,32 @@ export const buildPosSaleReceiptHtmlForSale = async (
 
 export const printPosSaleReceipt = async (
   savedSale,
-  { api, authUser, customerName, queuePrintHtml } = {}
+  { api, authUser, customerName, queuePrintHtml, printMode, receiptWidthInches, fallbackToBrowser = false } = {}
 ) => {
   const companyId = authUser?.company_id;
   const { html, receiptData, receiptCustomization } = await buildPosSaleReceiptHtmlForSale(savedSale, {
     api,
     authUser,
     customerName,
+    receiptWidthInches,
   });
 
   const printCopies = clampReceiptCopies(receiptCustomization?.posReceiptPrintCopies);
-  const isDirectPrint = receiptCustomization?.printMode !== "browser";
+  const isDirectPrint = (printMode || receiptCustomization?.printMode) !== "browser";
 
   if (isDirectPrint && queuePrintHtml) {
-    await queuePrintHtml(html, {
+    const jobId = await queuePrintHtml(html, {
       label: `POSSale-${savedSale?.bill_no ?? savedSale?.id ?? ""}`,
       docType: "pos_sale_receipt",
       copies: printCopies,
       companyId,
       receiptData,
+      quiet: fallbackToBrowser,
     });
-    return;
+    // Returns how the receipt went out: "agent" (queued on the print agent) or "browser" (the print dialog).
+    if (jobId || !fallbackToBrowser) return jobId ? "agent" : null;
   }
 
   browserPrintHtml(html, { copies: printCopies });
+  return "browser";
 };
