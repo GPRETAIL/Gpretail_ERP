@@ -21,6 +21,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class UserAccessController extends Controller
 {
@@ -98,10 +99,11 @@ class UserAccessController extends Controller
 
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
             $items = $query->orderBy('name')->get();
+            $signedIn = $this->signedInUserIds($items->pluck('id')->all());
 
             return response()->json([
                 'success' => true,
-                'data' => $items->map(fn ($user) => $this->presentUser($user)),
+                'data' => $items->map(fn ($user) => $this->presentUser($user) + ['login_status' => isset($signedIn[$user->id]) ? 'logged_in' : 'logged_out']),
                 'total' => $items->count(),
                 'user_limit' => app(UserLimit::class)->summary(),
             ]);
@@ -114,10 +116,35 @@ class UserAccessController extends Controller
             'allowed_sorts' => ['id', 'name', 'username', 'email', 'created_at'],
         ]);
 
-        $result['data'] = collect($result['data'])->map(fn ($user) => $this->presentUser($user))->all();
+        $signedIn = $this->signedInUserIds(collect($result['data'])->pluck('id')->all());
+        $result['data'] = collect($result['data'])->map(fn ($user) => $this->presentUser($user)
+            + ['login_status' => isset($signedIn[$user->id]) ? 'logged_in' : 'logged_out'])->all();
         $result['user_limit'] = app(UserLimit::class)->summary();
 
         return response()->json($result);
+    }
+
+    /**
+     * Users with a sign-in that still works, keyed by id: not expired, and for the website
+     * within its session length and idle limit (the same rules that accept the token).
+     */
+    private function signedInUserIds(array $ids): array
+    {
+        if (! $ids) {
+            return [];
+        }
+        $expiry = (int) config('sanctum.expiration');
+        $lifetime = (int) config('sanctum.web_lifetime_minutes');
+        $idle = (int) config('sanctum.web_idle_minutes');
+
+        return PersonalAccessToken::where('tokenable_type', User::class)->whereIn('tokenable_id', $ids)
+            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            ->when($expiry > 0, fn ($q) => $q->where('created_at', '>', now()->subMinutes($expiry)))
+            ->get(['tokenable_id', 'abilities', 'created_at', 'last_used_at'])
+            ->filter(fn (PersonalAccessToken $token) => ! in_array('client:web', $token->abilities ?? [], true)
+                || ((! $lifetime || $token->created_at?->gt(now()->subMinutes($lifetime)))
+                    && (! $idle || ! $token->last_used_at || $token->last_used_at->gt(now()->subMinutes($idle)))))
+            ->pluck('tokenable_id')->flip()->all();
     }
 
     private function presentUser(User $user): array
