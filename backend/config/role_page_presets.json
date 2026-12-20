@@ -432,6 +432,12 @@
       "edit": false,
       "delete": false
     },
+    "/finance/gstr-3b": {
+      "view": true,
+      "add": false,
+      "edit": false,
+      "delete": false
+    },
     "/finance/trading-account": {
       "view": true,
       "add": false,
@@ -1057,6 +1063,12 @@
       "delete": true
     },
     "/finance/gstr-1": {
+      "view": true,
+      "add": true,
+      "edit": true,
+      "delete": true
+    },
+    "/finance/gstr-3b": {
       "view": true,
       "add": true,
       "edit": true,

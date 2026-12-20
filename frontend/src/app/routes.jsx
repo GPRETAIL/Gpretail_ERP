@@ -155,6 +155,7 @@ const Daybook = lazy(() => import("@/features/finance/accounting/Daybook"));
 const Outstanding = lazy(() => import("@/features/finance/accounting/Outstanding"));
 const TrialBalance = lazy(() => import("@/features/finance/accounting/TrialBalance"));
 const Gstr1 = lazy(() => import("@/features/finance/gst/Gstr1"));
+const Gstr3b = lazy(() => import("@/features/finance/gst/Gstr3b"));
 const FinalAccounts = lazy(() => import("@/features/finance/accounting/FinalAccounts"));
 
 export const protectedLayoutRoutes = [
@@ -329,6 +330,7 @@ export const protectedLayoutRoutes = [
   { path: "/finance/receivable", render: () => <Outstanding key="receivable" side="receivable" /> },
   { path: "/finance/trial-balance", render: () => <TrialBalance /> },
   { path: "/finance/gstr-1", render: () => <Gstr1 /> },
+  { path: "/finance/gstr-3b", render: () => <Gstr3b /> },
   { path: "/finance/trading-account", render: () => <FinalAccounts key="trading" variant="trading" /> },
   { path: "/finance/p-l-account", render: () => <FinalAccounts key="pl" variant="pl" /> },
   { path: "/finance/balance-sheet", render: () => <FinalAccounts key="balance" variant="balance" /> },
