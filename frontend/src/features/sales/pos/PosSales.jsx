@@ -132,6 +132,9 @@ import {
   SelectInput,
 } from "./components/PosSalesFormFields";
 
+// The empty-cart message grows with the screen, from the company's body text size on a phone to about 6px larger on a big monitor.
+const EMPTY_CART_FONT = { xs: TYPE.body, md: `calc(${TYPE.body} + 2px)`, lg: `calc(${TYPE.body} + 4px)`, xl: `calc(${TYPE.body} + 6px)` };
+
 const PosSales = () => {
   const navigate = useNavigate();
   // The date bills go on (after cash closing, or set by hand), shown in the date panel.
@@ -660,6 +663,9 @@ const PosSales = () => {
     () => [...appliedReturnDisplayLines, ...cartWithTotals],
     [appliedReturnDisplayLines, cartWithTotals]
   );
+  // Quantity on the bill and how many lines it has, shown beside the + button and in the summary.
+  const cartQtyTotal = displayCartLines.reduce((sum, line) => sum + toNum(line.qty, 0), 0);
+  const cartQtyLabel = Number.isInteger(cartQtyTotal) ? String(cartQtyTotal) : cartQtyTotal.toFixed(2);
 
   // While an item waits for its salesperson, the cursor goes to the Salesperson field instead.
   const focusBarcodeInput = useCallback(() => {
@@ -2657,7 +2663,7 @@ const PosSales = () => {
                   </Box>
                 );
               })()}
-              <Box sx={{ width: "100%", minWidth: { md: 280 }, flex: 1.3 }}>
+              <Box sx={{ width: "100%", minWidth: { md: 240 }, flex: 1 }}>
                 <Typography component="label" sx={{ mb: 0.5, display: "block", fontSize: TYPE.label, fontWeight: 700, color: "error.main" }}>{allowSaleWithoutStock ? "Product (All Stock Levels)" : "Product (In Stock)"}</Typography>
                 <AsyncSearchSelect
                   name="posProduct"
@@ -2697,6 +2703,20 @@ const PosSales = () => {
                 >
                   <PlusCircle size={16} />
                 </Button>
+              </Box>
+              <Box sx={{ flexShrink: 0 }}>
+                <Typography component="label" sx={{ mb: 0.5, display: "block", fontSize: TYPE.label, fontWeight: 700, color: "error.main", whiteSpace: "nowrap" }}>Qty / Pcs</Typography>
+                <Box
+                  data-testid="pos-qty-pcs"
+                  aria-label={`Quantity ${cartQtyLabel}, ${displayCartLines.length} lines`}
+                  sx={(theme) => ({ height: 34, minWidth: 96, px: 1.5, display: "flex", alignItems: "center", justifyContent: "center", gap: 0.75,
+                    borderRadius: 1, border: 1, borderColor: alpha(theme.palette.primary.main, 0.4), bgcolor: alpha(theme.palette.primary.main, 0.08),
+                    color: "primary.main", fontWeight: 800, fontSize: TYPE.posRow, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" })}
+                >
+                  {cartQtyLabel}
+                  <Box component="span" sx={{ color: "text.secondary", fontWeight: 600 }}>/</Box>
+                  {displayCartLines.length}
+                </Box>
               </Box>
             </Stack>
             {selectedStockHint ? <Typography sx={{ mt: 1, fontSize: TYPE.small, color: "text.secondary" }}>{selectedStockHint}</Typography> : null}
@@ -2812,11 +2832,11 @@ const PosSales = () => {
 
               <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }} style={{ scrollbarGutter: "stable" }}>
                 {displayCartLines.length === 0 ? (
-                  <Box sx={{ display: "flex", height: "100%", alignItems: "center", justifyContent: "center", py: 8, textAlign: "center", fontSize: TYPE.small, color: "text.disabled" }}>
+                  <Box sx={{ display: "flex", height: "100%", alignItems: "center", justifyContent: "center", py: 8, textAlign: "center", fontSize: EMPTY_CART_FONT, fontWeight: 500, color: "text.disabled" }}>
                     No products added yet.
                   </Box>
                 ) : filteredCartLines.length === 0 ? (
-                  <Box sx={{ display: "flex", height: "100%", alignItems: "center", justifyContent: "center", py: 8, textAlign: "center", fontSize: TYPE.small, color: "text.disabled" }}>
+                  <Box sx={{ display: "flex", height: "100%", alignItems: "center", justifyContent: "center", py: 8, textAlign: "center", fontSize: EMPTY_CART_FONT, fontWeight: 500, color: "text.disabled" }}>
                     No matching products found.
                   </Box>
                 ) : (
@@ -3161,7 +3181,7 @@ const PosSales = () => {
             <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
               <Box component="span" sx={{ fontWeight: 600, color: "text.secondary" }}>Total Qty/Pcs</Box>
               <Box component="span" sx={{ fontWeight: 700, color: "text.primary" }}>
-                {displayCartLines.reduce((sum, line) => sum + toNum(line.qty, 0), 0).toFixed(2)}/{displayCartLines.length}
+                {cartQtyTotal.toFixed(2)}/{displayCartLines.length}
               </Box>
             </Stack>
             <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>

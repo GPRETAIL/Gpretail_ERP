@@ -130,3 +130,12 @@ it("says there is no item on an S.No that is not on the bill", async () => {
   await type(barcode, "*5+3");
   expect(toast.error).toHaveBeenCalledWith("There is no item on S.No 3.");
 });
+
+it("shows the bill's quantity and line count beside the + button", async () => {
+  const barcode = await open();
+  expect(screen.getByTestId("pos-qty-pcs")).toHaveTextContent("0/0");
+  await type(barcode, "10*COFFEE");
+  await waitFor(() => expect(screen.getByTestId("pos-qty-pcs")).toHaveTextContent("10/1"));
+  await type(barcode, "COFFEE");
+  await waitFor(() => expect(screen.getByTestId("pos-qty-pcs")).toHaveTextContent(/^1[01]\/[12]$/));
+});
