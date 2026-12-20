@@ -188,6 +188,10 @@ class MobileAccessTest extends TestCase
         $create('Third')->assertCreated();
         $this->putJson('/api/user-access/'.$user->id, ['is_active' => true])->assertUnprocessable();
 
+        // The company admin is not counted even when an older install gave it a store.
+        $admin->update(['store_id' => $store->id]);
+        $this->getJson('/api/user-access?all=1')->assertOk()->assertJsonPath('user_limit.count', 2);
+
         // No limit set in GP Admin: no cap.
         $activation->update(['limits' => []]);
         $this->putJson('/api/user-access/'.$user->id, ['is_active' => true])->assertOk();

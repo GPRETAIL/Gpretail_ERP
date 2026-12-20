@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Builder;
  * GP Admin's "No. of Users" for the company (limits.maxUsers, refreshed on every sync).
  *
  * It counts the active users a shop creates in User Access. The logins GP Admin provisions do not count: the
- * company's admin (no store) and each store's admin (platform_identity "store:<id>"). Nor do hidden system logins
+ * company's admin (GP Admin's Super Admin email) and each store's admin (platform_identity "store:<id>"). Nor do hidden system logins
  * (staff app, sync). A limit of 0, or none, means no limit.
  */
 class UserLimit
@@ -26,13 +26,17 @@ class UserLimit
 
     public function counted(bool $activeOnly = true): Builder
     {
-        $code = PlatformActivation::current()?->company_code;
+        $activation = PlatformActivation::current();
+        $code = $activation?->company_code;
+        $ownerEmail = strtolower(trim((string) $activation?->tenant_admin_email));
 
         return User::query()->when($activeOnly, fn ($q) => $q->where('is_active', true))
             ->when($code, fn ($q) => $q->where('platform_company_code', $code))
             ->whereNull('platform_identity')
             ->whereNotIn('role', ['super_admin', 'sync_system'])
-            ->whereNotNull('store_id') // the company admin has no store
+            ->whereNotNull('store_id') // a company admin set up without a store
+            // The company admin, found by GP Admin's Super Admin email: some installs gave it a store.
+            ->when($ownerEmail !== '', fn ($q) => $q->whereRaw('LOWER(email) <> ?', [$ownerEmail]))
             ->where('email', 'not like', '%'.StaffAppAccess::HIDDEN_EMAIL_DOMAIN);
     }
 
