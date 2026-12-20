@@ -48,7 +48,7 @@ export function MyResignation() {
       {data && !data.employee && <Alert severity="info">Your login is not linked to an employee yet. Ask HR to tick "Allow System" with your username on your employee record.</Alert>}
       {open && (
         <Paper variant="outlined" sx={{ p: 2, mb: 1.5, maxWidth: 560 }}>
-          <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 1 }}>
             <Typography sx={{ fontWeight: 800 }}>Resignation sent on {open.applied_on}</Typography>{exitChip(open.status)}
           </Stack>
           {open.status === "REQUESTED" && <Typography variant="body2">Waiting for your manager. You asked to leave on {open.requested_last_day || "-"}; your notice period is {open.notice_days} day(s).</Typography>}
@@ -186,7 +186,7 @@ function ExitReport() {
       <Typography variant="subtitle2" sx={{ mb: 1 }}>{title}</Typography>
       {Object.keys(entries || {}).length === 0 && <Typography variant="body2" color="text.secondary">None.</Typography>}
       {Object.entries(entries || {}).sort((a, b) => b[1] - a[1]).map(([key, count]) => (
-        <Stack key={key} direction="row" justifyContent="space-between" sx={{ py: 0.4, fontSize: 13 }}><span>{labels?.[key] || key}</span><b>{count}</b></Stack>
+        <Stack key={key} direction="row" sx={{ justifyContent: "space-between", py: 0.4, fontSize: 13 }}><span>{labels?.[key] || key}</span><b>{count}</b></Stack>
       ))}
     </Paper>
   );
@@ -198,7 +198,7 @@ function ExitReport() {
         {block("Why people left", data.by_reason, EXIT_REASON)}
         <Paper variant="outlined" sx={{ p: 1.5 }}>
           <Typography variant="subtitle2" sx={{ mb: 1 }}>Average ratings (1–5)</Typography>
-          {RATINGS.map(([key, label]) => <Stack key={key} direction="row" justifyContent="space-between" sx={{ py: 0.4, fontSize: 13 }}><span>{label}</span><b>{data.ratings?.[key] ?? "-"}</b></Stack>)}
+          {RATINGS.map(([key, label]) => <Stack key={key} direction="row" sx={{ justifyContent: "space-between", py: 0.4, fontSize: 13 }}><span>{label}</span><b>{data.ratings?.[key] ?? "-"}</b></Stack>)}
         </Paper>
       </Box>
       {block("By month (last working day)", data.by_month)}
@@ -348,7 +348,7 @@ function SettlementDialog({ settlement, canManage, onChange, onClose }) {
             )}
             <Typography variant="subtitle2">Other lines</Typography>
             {adjustments.map((a, i) => (
-              <Stack key={i} direction="row" spacing={1} alignItems="center">
+              <Stack key={i} direction="row" spacing={1} sx={{ alignItems: "center" }}>
                 <TextField select size="small" value={a.type} onChange={(e) => setAdjustments(adjustments.map((x, k) => (k === i ? { ...x, type: e.target.value } : x)))} sx={{ width: 140 }}>
                   <MenuItem value="EARNING">Pay</MenuItem><MenuItem value="DEDUCTION">Recover</MenuItem>
                 </TextField>
@@ -418,7 +418,7 @@ export function FinalSettlements() {
         <Paper variant="outlined" sx={{ p: 1.5, mb: 1.5 }}>
           <Typography variant="subtitle2" sx={{ mb: 1 }}>Waiting for a settlement</Typography>
           {data.waiting.map((w) => (
-            <Stack key={w.separation_id} direction="row" alignItems="center" spacing={1} sx={{ py: 0.5 }}>
+            <Stack key={w.separation_id} direction="row" spacing={1} sx={{ alignItems: "center", py: 0.5 }}>
               <Typography variant="body2" sx={{ flex: 1 }}>{w.employee_name}{w.employee_code ? ` (${w.employee_code})` : ""} · {EXIT_TYPE[w.type]} · last day {w.last_working_day}</Typography>
               {hr && (w.last_working_day <= today()
                 ? <Button size="small" variant="outlined" onClick={() => prepare(w.separation_id)}>Prepare</Button>

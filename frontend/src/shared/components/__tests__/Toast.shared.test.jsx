@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { render, waitFor, screen, fireEvent } from "@testing-library/react";
+import { act, render, waitFor, screen, fireEvent } from "@testing-library/react";
 import { expect, it, vi, afterEach } from "vitest";
 import { ToastContainer, toast } from "react-toastify";
 import Toast from "@/shared/components/Toast";
@@ -14,6 +14,7 @@ it("renders state-driven Warehouse notices in the same global toast container as
   expect(alert.closest(".Toastify__toast--success")).not.toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /close/i }));
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  await act(async () => {}); // let the page finish its loads before the test ends
 });
 
 it("keeps one notice across Strict Mode and callback rerenders, and replaces old messages safely", async () => {

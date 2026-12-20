@@ -67,7 +67,7 @@ export default function SubscriptionExpiryBanner() {
         role="status"
         // Alert drops its own close button when an action is set, so both live in the action slot.
         action={(
-          <Stack direction="row" spacing={0.5} alignItems="center">
+          <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
             {renew}
             <IconButton size="small" color="inherit" aria-label="Hide renewal reminder for today" onClick={dismiss}>
               <X size={16} />

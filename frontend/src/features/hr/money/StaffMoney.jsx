@@ -245,7 +245,7 @@ export function ExpenseClaims() {
   const total = (rows || []).reduce((sum, r) => sum + Number(r.amount || 0), 0);
   return (
     <HrPage title="Expense Claims" actions={hr ? <Button size="small" variant="outlined" startIcon={<Plus size={14} />} onClick={() => setDialog({ kind: "new" })}>New claim</Button> : null}>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ flexWrap: "wrap" }}>
+      <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
         <FilterChips value={status} onChange={(v) => { setRows(null); setStatus(v); }}
           options={[["PENDING", "Pending"], ["APPROVED", "Approved"], ["PAID", "Paid"], ["REJECTED", "Rejected"], ["", "All"]]} />
         {rows?.length > 0 && <Typography sx={{ fontSize: 12, fontWeight: 700, color: "text.secondary", mb: 1, ml: 1 }}>{rows.length} claim(s) · ₹{rupees(total)}</Typography>}
@@ -282,7 +282,7 @@ function RecoveriesDialog({ loan, onClose }) {
       <DialogContent>
         {rows?.length === 0 && <Typography sx={{ fontSize: 13, color: "text.secondary" }}>Nothing recovered yet.</Typography>}
         {(rows || []).map((r) => (
-          <Stack key={r.id} direction="row" justifyContent="space-between" sx={{ py: 0.75, borderBottom: "1px solid", borderColor: "divider", fontSize: 13 }}>
+          <Stack key={r.id} direction="row" sx={{ justifyContent: "space-between", py: 0.75, borderBottom: "1px solid", borderColor: "divider", fontSize: 13 }}>
             <span>{r.month} · {r.kind === "PAYROLL" ? "From salary" : `Repaid (${r.pay_mode === "BANK" ? "bank" : "cash"})`}</span>
             <strong>₹{rupees(r.amount)}</strong>
           </Stack>
@@ -308,7 +308,7 @@ export function StaffLoans() {
   const outstanding = (rows || []).filter((r) => r.status === "ACTIVE").reduce((sum, r) => sum + Number(r.balance || 0), 0);
   return (
     <HrPage title="Advances & Loans" actions={hr ? <Button size="small" variant="outlined" startIcon={<Plus size={14} />} onClick={() => setDialog({ kind: "new" })}>New advance / loan</Button> : null}>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ flexWrap: "wrap" }}>
+      <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
         <FilterChips value={status} onChange={(v) => { setRows(null); setStatus(v); }}
           options={[["REQUESTED,APPROVED", "Requests"], ["ACTIVE", "Recovering"], ["CLOSED", "Repaid"], ["REJECTED,CANCELLED", "Rejected"], ["", "All"]]} />
         {outstanding > 0 && <Typography sx={{ fontSize: 12, fontWeight: 700, color: "text.secondary", mb: 1, ml: 1 }}>Still to recover ₹{rupees(outstanding)}</Typography>}

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Gstr3b from "@/features/finance/gst/Gstr3b";
@@ -48,4 +48,5 @@ it("reloads for the chosen return period", async () => {
   fireEvent.change(screen.getByLabelText("Return period"), { target: { value: "2026-10" } });
 
   await vi.waitFor(() => expect(api.get).toHaveBeenCalledWith("/gst/gstr3b", { params: { month: "2026-10" } }));
+  await act(async () => {}); // let the page finish its loads before the test ends
 });

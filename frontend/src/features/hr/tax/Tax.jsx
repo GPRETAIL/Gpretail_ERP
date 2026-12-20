@@ -39,7 +39,7 @@ function RegimeChoice({ estimate, regime, onChange, disabled }) {
   const card = (key, label, e) => (
     <Paper key={key} variant="outlined" onClick={() => !disabled && onChange(key)}
       sx={{ p: 1.5, flex: 1, cursor: disabled ? "default" : "pointer", borderWidth: regime === key ? 2 : 1, borderColor: regime === key ? "primary.main" : "divider" }}>
-      <Stack direction="row" justifyContent="space-between" alignItems="center">
+      <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center" }}>
         <Typography sx={{ fontWeight: 800 }}>{label}</Typography>
         {regime === key ? <Chip size="small" color="primary" label="Chosen" /> : better === key ? <Chip size="small" color="success" label="Lower tax" /> : null}
       </Stack>
@@ -64,7 +64,7 @@ function ItemsEditor({ items, setItems, sections, readOnly, onUpload, canVerify,
       {items.length === 0 && <Typography variant="body2" color="text.secondary">Nothing declared yet.</Typography>}
       {items.map((item, i) => (
         <Paper key={item.id || `new-${i}`} variant="outlined" sx={{ p: 1.25 }}>
-          <Stack direction={{ xs: "column", md: "row" }} useFlexGap spacing={1.25} alignItems={{ md: "center" }} sx={{ flexWrap: { md: "wrap" } }}>
+          <Stack direction={{ xs: "column", md: "row" }} useFlexGap spacing={1.25} sx={{ alignItems: { md: "center" }, flexWrap: { md: "wrap" } }}>
             <TextField select size="small" label="What" value={item.section} disabled={readOnly || Boolean(item.id)} onChange={(e) => update(i, { section: e.target.value })} sx={{ width: { md: 240 } }}>
               {sections.map((s) => <MenuItem key={s} value={s}>{SECTION[s]?.label || s}</MenuItem>)}
             </TextField>
@@ -82,7 +82,7 @@ function ItemsEditor({ items, setItems, sections, readOnly, onUpload, canVerify,
                 <TextField size="small" label="Details" value={item.description ?? ""} disabled={readOnly} onChange={(e) => update(i, { description: e.target.value })} sx={{ flex: 1, minWidth: 140 }} />
               </>
             )}
-            <Stack direction="row" spacing={0.5} alignItems="center" sx={{ ml: { md: "auto" }, flexShrink: 0 }}>
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: "center", ml: { md: "auto" }, flexShrink: 0 }}>
               {item.id && <Chip size="small" color={PROOF_STATUS[item.proof_status]?.color || "default"} label={item.proof_status === "VERIFIED" ? `Verified ₹${rupees(item.proof_amount)}` : PROOF_STATUS[item.proof_status]?.label} />}
               {item.has_proof && <Button size="small" startIcon={<Paperclip size={12} />} onClick={() => openProof(item.id)}>View</Button>}
               {item.id && onUpload && !readOnly && (
@@ -460,7 +460,7 @@ function Form16({ fy }) {
   }, [fy, employeeId]);
   return (
     <Stack spacing={1.5} sx={{ maxWidth: 720 }}>
-      <Stack direction="row" spacing={1.5} alignItems="center">
+      <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
         <TextField select size="small" label="Employee" value={employeeId} onChange={(e) => { setForm(null); setEmployeeId(e.target.value); }} sx={{ minWidth: 260 }}>
           {(Array.isArray(people) ? people : []).map((p) => <MenuItem key={p.employee_id} value={String(p.employee_id)}>{p.name}{p.code ? ` (${p.code})` : ""}</MenuItem>)}
         </TextField>
@@ -524,7 +524,7 @@ function TaxRules({ fy }) {
   const slabEditor = (regime) => (
     <Stack spacing={1}>
       {slabRows(rules[regime].slabs).map((s, i) => (
-        <Stack key={i} direction="row" spacing={1} alignItems="center">
+        <Stack key={i} direction="row" spacing={1} sx={{ alignItems: "center" }}>
           <TextField type="number" size="small" label="From ₹" value={s.from} onChange={(e) => set([regime, "slabs", i, 0], e.target.value)} sx={{ width: 130 }} />
           <TextField type="number" size="small" label="To ₹ (blank = above)" value={s.to} onChange={(e) => set([regime, "slabs", i, 1], e.target.value === "" ? null : e.target.value)} sx={{ width: 170 }} />
           <TextField type="number" size="small" label="%" value={s.pct} onChange={(e) => set([regime, "slabs", i, 2], e.target.value)} sx={{ width: 80 }} />

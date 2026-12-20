@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import PurchaseInvoiceImport from "@/features/warehouse/purchase-invoice/PurchaseInvoiceImport";
@@ -12,12 +12,13 @@ vi.mock("@/shared/api/apiClient", () => ({
 }));
 
 describe("InvoiceImportPage (AI Invoice Inwarding)", () => {
-  it("renders upload dropzone, document viewer prompt, and action headers", () => {
+  it("renders upload dropzone, document viewer prompt, and action headers", async () => {
     render(
       <MemoryRouter>
         <PurchaseInvoiceImport />
       </MemoryRouter>
     );
+    await act(async () => {}); // let the page finish its loads before the test ends
 
     expect(screen.getByRole("heading", { name: /ai purchase invoice inwarding/i })).toBeInTheDocument();
     expect(screen.getByText(/drop purchase invoice here or browse/i)).toBeInTheDocument();
@@ -32,6 +33,7 @@ describe("InvoiceImportPage (AI Invoice Inwarding)", () => {
         <PurchaseInvoiceImport />
       </MemoryRouter>
     );
+    await act(async () => {}); // let the page finish its loads before the test ends
 
     // Mock file input
     const file = new File(["dummy content"], "invoice_test.pdf", { type: "application/pdf" });

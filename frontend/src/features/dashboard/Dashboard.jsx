@@ -401,7 +401,8 @@ const Dashboard = () => {
               label="Company"
               size="small"
               fullWidth
-              value={companyId}
+              // The saved store shows once the store list has loaded; until then the picker is blank.
+              value={companyOptions.find((row) => String(row.value) === String(companyId))?.value ?? ""}
               onChange={(event) => {
                 const nextStore = event.target.value;
                 setActiveStoreSelection(nextStore);
