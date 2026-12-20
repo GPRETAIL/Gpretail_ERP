@@ -8,7 +8,7 @@ const HEADS = ["igst", "cgst", "sgst"];
 
 function Section({ title, help, children }) {
   return (
-    <Paper variant="outlined" sx={{ overflow: "auto" }}>
+    <Paper variant="outlined" sx={{ overflowX: "auto", flexShrink: 0 }}>
       <Box sx={{ px: 2, pt: 1.5 }}>
         <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{title}</Typography>
         {help ? <Typography variant="caption" color="text.secondary">{help}</Typography> : null}
@@ -64,7 +64,7 @@ export default function Gstr3b() {
 
       {data ? (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5, overflow: "auto", minHeight: 0 }}>
-          <Paper variant="outlined" sx={{ p: 2, display: "flex", gap: 4, flexWrap: "wrap" }}>
+          <Paper variant="outlined" sx={{ p: 2, display: "flex", gap: 4, flexWrap: "wrap", flexShrink: 0 }}>
             <Box><Typography variant="caption" color="text.secondary">Tax to pay in cash</Typography>
               <Typography variant="h5" sx={{ fontWeight: 700 }}>₹{money(payment?.cash?.total)}</Typography></Box>
             {HEADS.map((head) => (
