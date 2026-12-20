@@ -24,6 +24,7 @@ export const GATED_PAGES = new Set([
   "lr_entry",
   "invoice_entry",
   "inventory_entry",
+  "barcodes",
   "suppliers",
   "supplier_dues",
   "dealer_dues",

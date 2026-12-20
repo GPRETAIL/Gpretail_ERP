@@ -1,6 +1,6 @@
 import React from "react";
 import { Box, Typography } from "@mui/material";
-import { Truck, FileText, PackagePlus, ShoppingCart, ScanLine, X } from "lucide-react";
+import { Truck, FileText, PackagePlus, ShoppingCart, ScanLine, Barcode, X } from "lucide-react";
 import { canOpenMobileScreen, useMobileAccess } from "../utils/mobileAccessContext";
 
 // The purchase entries, in the order the goods arrive.
@@ -10,6 +10,7 @@ const OPTIONS = [
   { label: "Inventory Entry", text: "Receive an LR's goods into stock.", icon: PackagePlus, screen: "inventory_entry" },
   { label: "Direct Purchase", text: "Enter a purchase bill and its items.", icon: ShoppingCart, screen: "new_purchase" },
   { label: "Invoice AI", text: "Photograph a bill and let AI fill it in.", icon: ScanLine, screen: "scan_invoice" },
+  { label: "Barcodes", text: "Make and print labels for received goods.", icon: Barcode, screen: "barcodes" },
 ];
 
 /** Bottom sheet behind the Purchase screen's "+" button. */

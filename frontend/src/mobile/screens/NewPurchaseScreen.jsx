@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Box, Typography } from "@mui/material";
 import { Trash2 } from "lucide-react";
 import api from "@/shared/api/apiClient";
-import { useMobileAccess } from "../utils/mobileAccessContext";
+import { canOpenMobileScreen, useMobileAccess } from "../utils/mobileAccessContext";
 import { Field, TextInput, PrimaryButton, Notice } from "../components/FormBits";
 import { apiError } from "../utils/apiError";
 import ProductSearch from "../components/ProductSearch";
@@ -21,7 +21,7 @@ const lineFrom = (product) => ({
  * A direct purchase from the phone: supplier, bill number and date, and the items bought. It is saved like one
  * entered on the web, so its goods go into stock once their barcodes are generated on the Barcode page.
  */
-export default function NewPurchaseScreen({ onDone }) {
+export default function NewPurchaseScreen({ onDone, onNavigate }) {
   const access = useMobileAccess();
   const [supplier, setSupplier] = useState(null);
   const [invoiceNo, setInvoiceNo] = useState("");
@@ -30,6 +30,7 @@ export default function NewPurchaseScreen({ onDone }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
+  const [savedId, setSavedId] = useState(null);
 
   const setLine = (key, field) => (value) => setLines((rows) => rows.map((row) => (row.key === key ? { ...row, [field]: value } : row)));
 
@@ -41,6 +42,7 @@ export default function NewPurchaseScreen({ onDone }) {
   const save = async () => {
     setError("");
     setSaved("");
+    setSavedId(null);
     if (!supplier) return setError("Choose the supplier.");
     if (lines.length === 0) return setError("Add at least one item.");
     const bad = lines.find((line) => !(Number(line.qty) > 0) || !(Number(line.cost) >= 0) || line.cost === "");
@@ -60,7 +62,8 @@ export default function NewPurchaseScreen({ onDone }) {
         billValue: round2(totals.value), taxAmount: round2(totals.tax), total: round2(totals.value + totals.tax), items,
       });
       const purchase = res.data?.data;
-      setSaved(`${purchase?.purchase_no ? `Purchase ${purchase.purchase_no}` : "The purchase"} is saved. Its goods go into stock once their barcodes are generated on the web Barcode page.`);
+      setSaved(`${purchase?.purchase_no ? `Purchase ${purchase.purchase_no}` : "The purchase"} is saved. Its goods go into stock once their barcodes are made.`);
+      setSavedId(purchase?.id || null);
       setSupplier(null);
       setInvoiceNo("");
       setLines([]);
@@ -113,6 +116,12 @@ export default function NewPurchaseScreen({ onDone }) {
       )}
 
       <PrimaryButton busy={saving} onClick={save}>Save purchase</PrimaryButton>
+      {saved && savedId && canOpenMobileScreen(access?.screens, "barcodes") ? (
+        <Box component="button" type="button" onClick={() => onNavigate?.("barcodes", { kind: "direct", id: savedId })}
+          sx={{ mt: 1, width: "100%", border: "1px solid #c7d2fe", bgcolor: "#fff", color: "#4f46e5", borderRadius: "14px", py: 1.25, fontWeight: 700, fontSize: 13 }}>
+          Make its barcodes now
+        </Box>
+      ) : null}
       {saved && onDone ? <Box component="button" type="button" onClick={onDone} sx={{ mt: 1, width: "100%", border: 0, bgcolor: "transparent", color: "#4f46e5", fontWeight: 700, fontSize: 13, py: 1 }}>Back to purchases</Box> : null}
     </Box>
   );

@@ -62,6 +62,7 @@ import ScanInvoiceScreen from "./screens/ScanInvoiceScreen";
 import LrEntryScreen from "./screens/LrEntryScreen";
 import InvoiceEntryScreen from "./screens/InvoiceEntryScreen";
 import InventoryEntryScreen from "./screens/InventoryEntryScreen";
+import BarcodesScreen from "./screens/BarcodesScreen";
 import BusinessProfileScreen from "./screens/BusinessProfileScreen";
 
 // Screen title map
@@ -100,6 +101,7 @@ const TITLES = {
   lr_entry: "LR Entry",
   invoice_entry: "Invoice Entry",
   inventory_entry: "Inventory Entry",
+  barcodes: "Barcodes",
   business_profile: "Business Profile",
 };
 
@@ -444,14 +446,15 @@ function MobileWorkspace() {
 
         {visiblePage === "add_product" && <RequireOneStore screen="add_product"><AddProductScreen onDone={goBack} /></RequireOneStore>}
 
-        {visiblePage === "new_purchase" && <RequireOneStore screen="new_purchase"><NewPurchaseScreen onDone={goBack} /></RequireOneStore>}
+        {visiblePage === "new_purchase" && <RequireOneStore screen="new_purchase"><NewPurchaseScreen onDone={goBack} onNavigate={navigateTo} /></RequireOneStore>}
 
         {visiblePage === "business_profile" && <RequireOneStore screen="business_profile"><BusinessProfileScreen /></RequireOneStore>}
 
         {visiblePage === "scan_invoice" && <RequireOneStore screen="scan_invoice"><ScanInvoiceScreen onDone={goBack} /></RequireOneStore>}
         {visiblePage === "lr_entry" && <RequireOneStore screen="lr_entry"><LrEntryScreen onNavigate={navigateTo} /></RequireOneStore>}
         {visiblePage === "invoice_entry" && <RequireOneStore screen="invoice_entry"><InvoiceEntryScreen key={record?.id || "new"} record={record} onNavigate={navigateTo} /></RequireOneStore>}
-        {visiblePage === "inventory_entry" && <RequireOneStore screen="inventory_entry"><InventoryEntryScreen key={record?.id || "new"} record={record} /></RequireOneStore>}
+        {visiblePage === "inventory_entry" && <RequireOneStore screen="inventory_entry"><InventoryEntryScreen key={record?.id || "new"} record={record} onNavigate={navigateTo} /></RequireOneStore>}
+        {visiblePage === "barcodes" && <RequireOneStore screen="barcodes"><BarcodesScreen key={record?.kind ? `${record.kind}-${record.id}` : "list"} record={record} onNavigate={navigateTo} /></RequireOneStore>}
 
         {visiblePage === "sale_detail" && record?.type === "sale" && <SaleDetailScreen key={record.id} saleId={record.id} />}
 

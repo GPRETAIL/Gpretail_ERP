@@ -74,7 +74,7 @@ it("saves a direct purchase to the chosen store with its items, cost and GST", a
   expect(screen.getByText("₹ 3,150.00")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Save purchase" }));
 
-  expect(await screen.findByRole("status")).toHaveTextContent("Purchase PUR-0009 is saved. Its goods go into stock once their barcodes are generated");
+  expect(await screen.findByRole("status")).toHaveTextContent("Purchase PUR-0009 is saved. Its goods go into stock once their barcodes are made.");
   expect(api.post).toHaveBeenCalledWith("/direct-purchases", expect.objectContaining({
     companyId: 7, supplierId: 4, billValue: 3000, taxAmount: 150, total: 3150,
     items: [expect.objectContaining({ productId: 31, qty: 10, cost: 300, price: 499, amount: 3000, taxAmount: 150 })],

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Box, Typography } from "@mui/material";
 import { Plus, Trash2 } from "lucide-react";
 import api from "@/shared/api/apiClient";
-import { useMobileAccess } from "../utils/mobileAccessContext";
+import { canOpenMobileScreen, useMobileAccess } from "../utils/mobileAccessContext";
 import { Field, TextInput, SelectInput, PrimaryButton, Notice } from "../components/FormBits";
 import { apiError } from "../utils/apiError";
 import ProductSearch from "../components/ProductSearch";
@@ -19,7 +19,7 @@ const newRow = (product) => ({
  * Receiving an LR's goods from the phone, as on the web Inventory Entry: one product per entry with a row for each
  * size. Saving adds the rows to stock; barcodes are then printed from the web Barcode page.
  */
-export default function InventoryEntryScreen({ record }) {
+export default function InventoryEntryScreen({ record, onNavigate }) {
   const access = useMobileAccess();
   const [lr, setLr] = useState(record?.id ? record : null);
   const [invoices, setInvoices] = useState(record?.invoice?.id ? [record.invoice] : []);
@@ -90,7 +90,7 @@ export default function InventoryEntryScreen({ record }) {
         buyingPrice: items[0].cost, itemValue: round2(totals.amount), total: round2(totals.amount), invoiceWorkflowStatus: "invoice_completed",
         items,
       });
-      setSaved(`${totals.qty} of ${product.name} are in stock. Print their barcodes on the web Barcode page.`);
+      setSaved(`${totals.qty} of ${product.name} are in stock.`);
       setProduct(null);
       setRows([]);
     } catch (err) {
@@ -104,6 +104,12 @@ export default function InventoryEntryScreen({ record }) {
     <Box sx={{ p: 2, pb: 12 }}>
       <Notice>{error}</Notice>
       <Notice tone="success">{saved ? `${saved} Pick the next product to receive more from this LR.` : ""}</Notice>
+      {saved && canOpenMobileScreen(access?.screens, "barcodes") ? (
+        <Box component="button" type="button" onClick={() => onNavigate?.("barcodes", { kind: "lr", id: lr.id })}
+          sx={{ width: "100%", mb: 1.5, border: "1px solid #c7d2fe", bgcolor: "#fff", color: "#4f46e5", borderRadius: "14px", py: 1.25, fontWeight: 700, fontSize: 13 }}>
+          Make this LR's barcodes
+        </Box>
+      ) : null}
       <Field label="LR" required><LrPicker value={lr} onChange={pickLr} /></Field>
       {lr ? (
         <Field label="Invoice" required={invoices.length > 0} hint={invoices.length === 0 ? "No invoice is entered for this LR yet." : undefined}>

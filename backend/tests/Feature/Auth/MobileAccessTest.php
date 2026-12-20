@@ -106,6 +106,9 @@ class MobileAccessTest extends TestCase
         $this->assertNotContains('inventory_entry', $screens());
         $user->update(['page_permissions' => $pages + $lr + ['/warehouse/invoice' => ['view' => true, 'add' => true], '/warehouse/inventory-entry' => ['view' => true, 'add' => true]]]);
         $this->assertContains('inventory_entry', $screens());
+        $this->assertNotContains('barcodes', $screens());
+        $user->update(['page_permissions' => $pages + ['/warehouse/barcode' => ['view' => true, 'add' => true]]]);
+        $this->assertContains('barcodes', $screens());
         $user->update(['page_permissions' => $pages + $lr + ['/warehouse/direct-purchase' => ['view' => true, 'add' => true], '/warehouse/invoice' => ['view' => true, 'add' => true]]]);
 
         $user->update(['page_permissions' => $pages + ['/warehouse/direct-purchase' => ['view' => true], '/warehouse/invoice' => ['view' => true]]]);

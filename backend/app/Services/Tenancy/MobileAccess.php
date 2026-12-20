@@ -29,6 +29,7 @@ class MobileAccess
         'add_product' => '/masters/product', 'new_purchase' => '/warehouse/direct-purchase', 'scan_invoice' => '/warehouse/invoice',
         'business_profile' => '/settings/company', 'business_profile_edit' => '/settings/company',
         'lr_entry' => '/warehouse/transport-entry', 'invoice_entry' => '/warehouse/invoice', 'inventory_entry' => '/warehouse/inventory-entry',
+        'barcodes' => '/warehouse/barcode',
     ];
 
     /**
@@ -45,6 +46,7 @@ class MobileAccess
         'lr_entry' => ['add', ['/masters/supplier'], 'purchases.post'],
         'invoice_entry' => ['add', ['/masters/supplier', '/warehouse/transport-entry'], 'purchases.post'],
         'inventory_entry' => ['add', ['/warehouse/transport-entry', '/warehouse/invoice', '/masters/product'], 'purchases.post'],
+        'barcodes' => ['add', [], 'purchases.post'],
     ];
 
     private const PAGES = [

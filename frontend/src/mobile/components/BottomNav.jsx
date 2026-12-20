@@ -31,7 +31,7 @@ export default function BottomNav({ activePage, onNavigate, authUser }) {
   const activeTab = (() => {
     if (activePage === "create_invoice" || activePage === "sale_detail" || activePage === "return_detail") return "sales";
     if (activePage === "product_details" || activePage === "add_product") return "inventory";
-    if (["purchase_detail", "new_purchase", "scan_invoice", "lr_entry", "invoice_entry", "inventory_entry"].includes(activePage)) return "purchase";
+    if (["purchase_detail", "new_purchase", "scan_invoice", "lr_entry", "invoice_entry", "inventory_entry", "barcodes"].includes(activePage)) return "purchase";
     if (["reports", "settings", "customers", "customer_detail", "suppliers", "supplier_detail", "expenses", "business_profile"].includes(activePage)) return "modules";
     return activePage;
   })();
