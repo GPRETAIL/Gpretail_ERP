@@ -2344,6 +2344,17 @@ const InventoryEntry = () => {
                 <Box component="span" sx={{ color: "error.dark" }}>Tax <Box component="span" sx={{ ml: 0.5, color: "error.light" }}>{formatMoney(taxAmount)}</Box></Box>
                 <Box component="span" sx={{ color: "error.dark" }}>Discount <Box component="span" sx={{ ml: 0.5, color: "error.light" }}>{formatMoney(computedTotals.discount)}</Box></Box>
                 <Box component="span" sx={{ color: "error.dark" }}>Qty <Box component="span" sx={{ ml: 0.5, color: "error.main" }}>{formatMoney(computedTotals.qty)}</Box></Box>
+                {totalValue > 0 ? (() => {
+                  // The linked supplier bill against these rows at cost with tax; a bill may be entered over several entries.
+                  const gap = Math.round((totalValue - rowsTotal) * 100) / 100;
+                  const status = Math.abs(gap) <= 0.009 ? "Matches" : gap > 0 ? `${formatMoney(gap)} still to enter` : `Over by ${formatMoney(-gap)}`;
+                  return (
+                    <Box component="span" data-testid="bill-check" sx={{ color: "text.primary", borderLeft: 1, borderColor: "divider", pl: 1.5 }}>
+                      Bill <Box component="span" sx={{ ml: 0.5 }}>{formatMoney(totalValue)}</Box>
+                      <Box component="span" sx={{ ml: 0.75, color: Math.abs(gap) <= 0.009 ? "success.main" : gap > 0 ? "warning.main" : "error.main" }}>{status}</Box>
+                    </Box>
+                  );
+                })() : null}
               </Stack>
 
               <TextField
