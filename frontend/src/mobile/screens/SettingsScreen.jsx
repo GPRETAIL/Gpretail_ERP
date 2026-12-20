@@ -26,7 +26,7 @@ import api from "@/shared/api/apiClient";
 import SecurityPinSettings from "../security/SecurityPinSettings";
 import DisplayAccessibilitySettings from "./DisplayAccessibilitySettings";
 import { isRestrictedRole } from "../utils/rolePermissions";
-import { useMobileAccess } from "../utils/mobileAccessContext";
+import { canOpenMobileScreen, useMobileAccess } from "../utils/mobileAccessContext";
 import LoadingSkeleton from "@/shared/components/LoadingSkeleton";
 
 const RemoteSupport = lazy(() => import("@/features/settings/RemoteSupport"));
@@ -41,13 +41,12 @@ const formatDateTime = (value) => {
 /**
  * Mobile Settings screen with functional items
  */
-export default function SettingsScreen({ onLogout, onTriggerPwa, appLock, biometrics, onOpenSyncCenter, authUser, displayPrefs }) {
-  const [activeModal, setActiveModal] = useState(null); // 'profile' | 'users' | 'roles' | 'security' | 'preferences' | 'display' | 'backup' | 'about'
+export default function SettingsScreen({ onLogout, onTriggerPwa, appLock, biometrics, onOpenSyncCenter, authUser, displayPrefs, onNavigate }) {
+  const [activeModal, setActiveModal] = useState(null); // 'users' | 'roles' | 'security' | 'preferences' | 'display' | 'backup' | 'about'
   const mobileAccess = useMobileAccess();
   const isRestricted = mobileAccess
     ? !["admin", "super_admin"].includes(authUser?.role) || !mobileAccess.store.sections.settings || authUser?.module_permissions?.settings?.view === false
     : isRestrictedRole(authUser?.role);
-  const [profile, setProfile] = useState(null);
   const [employees, setEmployees] = useState([]);
   const [roles, setRoles] = useState([]);
   const [backupOverview, setBackupOverview] = useState(null);
@@ -101,11 +100,7 @@ export default function SettingsScreen({ onLogout, onTriggerPwa, appLock, biomet
 
   // Load Settings Data
   useEffect(() => {
-    if (activeModal === "profile") {
-      api.get("/lookups").then((res) => {
-        setProfile(res.data?.data?.companies?.[0] || null);
-      }).catch(() => {});
-    } else if (activeModal === "users") {
+    if (activeModal === "users") {
       api.get("/employees").then((res) => {
         setEmployees(res.data?.data || []);
       }).catch(() => {});
@@ -141,8 +136,8 @@ export default function SettingsScreen({ onLogout, onTriggerPwa, appLock, biomet
           General
         </Typography>
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-          {!isRestricted && (
-            <MenuItem icon={Building} title="Business Profile" onClick={() => setActiveModal("profile")} />
+          {!isRestricted && canOpenMobileScreen(mobileAccess?.screens, "business_profile") && (
+            <MenuItem icon={Building} title="Business Profile" onClick={() => onNavigate?.("business_profile")} />
           )}
           {!isRestricted && (
             <MenuItem icon={Users} title="Users" onClick={() => setActiveModal("users")} />
@@ -213,26 +208,6 @@ export default function SettingsScreen({ onLogout, onTriggerPwa, appLock, biomet
       </SettingsDrawer>}
 
       {/* Business Profile Modal */}
-      {activeModal === "profile" && (
-        <SettingsDrawer title="Business Profile" onClose={() => setActiveModal(null)}>
-          <Box sx={{ display: "flex", flexDirection: "column", gap: 2, color: "#1e293b" }}>
-            <Box sx={{ p: 2, borderRadius: "16px", bgcolor: "#f8fafc", border: "1px solid rgba(226,232,240,0.8)" }}>
-              <Typography component="h4" sx={{ fontSize: 12, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>Registered Company</Typography>
-              <Typography component="p" sx={{ fontSize: 14, fontWeight: 900, color: "#0f172a", mt: 0.5 }}>{profile?.name || "Vynerix ERP"}</Typography>
-            </Box>
-            <Box sx={{ p: 2, borderRadius: "16px", bgcolor: "#f8fafc", border: "1px solid rgba(226,232,240,0.8)" }}>
-              <Typography component="h4" sx={{ fontSize: 12, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>GSTIN / Tax ID</Typography>
-              <Typography component="p" sx={{ fontSize: 14, fontWeight: 900, color: "#0f172a", mt: 0.5 }}>{profile?.gstin || "Not set"}</Typography>
-            </Box>
-            <Box sx={{ p: 2, borderRadius: "16px", bgcolor: "#f8fafc", border: "1px solid rgba(226,232,240,0.8)" }}>
-              <Typography component="h4" sx={{ fontSize: 12, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>Primary Contact</Typography>
-              <Typography component="p" sx={{ fontSize: 14, fontWeight: 700, color: "#334155", mt: 0.5 }}>{profile?.email || "Not set"}</Typography>
-              <Typography component="p" sx={{ fontSize: 14, fontWeight: 700, color: "#334155" }}>{profile?.phone || "Not set"}</Typography>
-            </Box>
-          </Box>
-        </SettingsDrawer>
-      )}
-
       {/* Users List Modal */}
       {activeModal === "users" && (
         <SettingsDrawer title="Active Users" onClose={() => setActiveModal(null)}>

@@ -19,6 +19,8 @@ export const isRestrictedRole = (role) =>
 export const GATED_PAGES = new Set([
   "purchase",
   "purchase_summary",
+  "new_purchase",
+  "scan_invoice",
   "suppliers",
   "supplier_dues",
   "dealer_dues",

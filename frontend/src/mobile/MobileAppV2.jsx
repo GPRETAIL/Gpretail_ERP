@@ -56,6 +56,10 @@ import MobileAccessGate from "./components/MobileAccessGate";
 import { canOpenMobileScreen, useMobileAccess } from "./utils/mobileAccessContext";
 import "./workspace.css";
 import ErrorBoundary from "@/shared/components/ErrorBoundary";
+import AddProductScreen from "./screens/AddProductScreen";
+import NewPurchaseScreen from "./screens/NewPurchaseScreen";
+import ScanInvoiceScreen from "./screens/ScanInvoiceScreen";
+import BusinessProfileScreen from "./screens/BusinessProfileScreen";
 
 // Screen title map
 const TITLES = {
@@ -87,6 +91,10 @@ const TITLES = {
   suppliers: "Suppliers",
   expenses: "Expenses",
   approvals: "Pending Approvals",
+  add_product: "Add Product",
+  new_purchase: "Direct Purchase",
+  scan_invoice: "Invoice AI",
+  business_profile: "Business Profile",
 };
 
 // Root-level screens where we don't show a back button
@@ -428,6 +436,14 @@ function MobileWorkspace() {
 
         {visiblePage === "returns" && <ReturnsScreen onOpenRecord={openRecord} />}
 
+        {visiblePage === "add_product" && <RequireOneStore screen="add_product"><AddProductScreen onDone={goBack} /></RequireOneStore>}
+
+        {visiblePage === "new_purchase" && <RequireOneStore screen="new_purchase"><NewPurchaseScreen onDone={goBack} /></RequireOneStore>}
+
+        {visiblePage === "business_profile" && <RequireOneStore screen="business_profile"><BusinessProfileScreen /></RequireOneStore>}
+
+        {visiblePage === "scan_invoice" && <RequireOneStore screen="scan_invoice"><ScanInvoiceScreen onDone={goBack} /></RequireOneStore>}
+
         {visiblePage === "sale_detail" && record?.type === "sale" && <SaleDetailScreen key={record.id} saleId={record.id} />}
 
         {visiblePage === "purchase_detail" && record?.type === "purchase" && (
@@ -487,6 +503,7 @@ function MobileWorkspace() {
             onOpenSyncCenter={() => setIsSyncCenterOpen(true)}
             authUser={authUser}
             displayPrefs={displayPrefs}
+            onNavigate={navigateTo}
           />
         )}
 

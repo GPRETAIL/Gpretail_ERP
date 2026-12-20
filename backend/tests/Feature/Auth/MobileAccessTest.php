@@ -67,6 +67,73 @@ class MobileAccessTest extends TestCase
             ->assertJsonPath('data.stores.0.allowed', false)->assertJsonPath('data.stores.0.reason', 'MOBILE_SUBSCRIPTION_REQUIRED');
     }
 
+    public function test_mobile_add_screens_need_add_on_their_page_and_view_on_what_they_pick_from(): void
+    {
+        [$user, $store, $claims] = $this->fixture();
+        // A permission change signs the user out, so each check starts a fresh session.
+        $screens = function () use ($user) {
+            $this->clientSession($user->fresh());
+
+            return $this->getJson('/api/mobile/access')->assertOk()->json('data.stores.0.screens');
+        };
+
+        // View-only product page: the product list, but no Add Product.
+        $user->update(['page_permissions' => ['/masters/product' => ['view' => true]]]);
+        $this->assertContains('inventory', $screens());
+        $this->assertNotContains('add_product', $screens());
+
+        $pages = ['/masters/product' => ['view' => true, 'add' => true], '/masters/supplier' => ['view' => true]];
+        $user->update(['page_permissions' => $pages, 'module_permissions' => ['masters' => ['view' => true, 'add' => true]]]);
+        $this->assertNotContains('add_product', $screens()); // A "user" role cannot add masters on the web either.
+        $user->update(['role' => 'manager']);
+        $this->assertContains('add_product', $screens());
+        $this->assertNotContains('new_purchase', $screens());
+
+        // Mobile access needs "add" both on the page and in the user's mobile modules.
+        // Purchases need the warehouse section in the subscription and "add" there, plus the supplier and product lists.
+        $claims['entitlements']['sections']['warehouse'] = 'all';
+        $store->update(['platform_licence_token' => $this->sign($claims)]);
+        $user->update(['page_permissions' => $pages + ['/warehouse/direct-purchase' => ['view' => true, 'add' => true], '/warehouse/invoice' => ['view' => true, 'add' => true]],
+            'module_permissions' => ['masters' => ['view' => true, 'add' => true], 'warehouse' => ['view' => true, 'add' => true]]]);
+        $this->assertContains('new_purchase', $screens());
+        $this->assertContains('scan_invoice', $screens());
+
+        $user->update(['page_permissions' => $pages + ['/warehouse/direct-purchase' => ['view' => true], '/warehouse/invoice' => ['view' => true]]]);
+        $this->assertNotContains('new_purchase', $screens());
+        $this->assertNotContains('scan_invoice', $screens());
+    }
+
+    public function test_mobile_business_profile_edits_only_what_the_web_allows(): void
+    {
+        [$user, $store, $claims] = $this->fixture();
+        $claims['entitlements']['sections']['settings'] = 'all';
+        $store->update(['platform_licence_token' => $this->sign($claims), 'gstin' => '33AAAAA0000A1Z5']);
+        $session = function () use ($user) {
+            $this->clientSession($user->fresh());
+
+            return $this->getJson('/api/mobile/access')->assertOk()->json('data.stores.0.screens');
+        };
+
+        $user->update(['page_permissions' => ['/settings/company' => ['view' => true]], 'module_permissions' => ['settings' => ['view' => true]]]);
+        $screens = $session();
+        $this->assertContains('business_profile', $screens);
+        $this->assertNotContains('business_profile_edit', $screens);
+        $this->putJson('/api/companies/'.$store->id, ['contact_person' => 'Owner'])->assertForbidden();
+
+        $user->update(['page_permissions' => ['/settings/company' => ['view' => true, 'edit' => true]], 'module_permissions' => ['settings' => ['view' => true, 'edit' => true]]]);
+        $this->assertNotContains('business_profile_edit', $session()); // Only an admin role manages settings.
+        $user->update(['role' => 'admin']);
+        $this->assertContains('business_profile_edit', $session());
+        $this->getJson('/api/companies/'.$store->id)->assertOk()->assertJsonPath('data.locked_fields', fn ($fields) => in_array('gstin', $fields, true));
+
+        // A store set up in Vynerix Admin keeps its GSTIN there; the contact person and PAN are the shop's to change.
+        $this->putJson('/api/companies/'.$store->id, ['contact_person' => 'Owner', 'tan_pan' => 'ABCDE1234F', 'gstin' => '29BBBBB1111B1Z1'])->assertOk();
+        $store->refresh();
+        $this->assertSame('Owner', $store->contact_person);
+        $this->assertSame('ABCDE1234F', $store->tan_pan);
+        $this->assertSame('33AAAAA0000A1Z5', $store->gstin);
+    }
+
     public function test_mobile_grants_restrict_reads_writes_and_other_modules(): void
     {
         [$user] = $this->fixture();

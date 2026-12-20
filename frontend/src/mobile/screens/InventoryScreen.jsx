@@ -2,7 +2,7 @@ import { useMobileAccess, canOpenMobileScreen } from "../utils/mobileAccessConte
 import useAsyncQuery from "@/shared/hooks/useAsyncQuery";
 import { EMPTY_ARRAY } from "@/shared/utils/emptyValues";
 import React, { useEffect, useCallback } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import { Box, Typography } from "@mui/material";
 import api from "@/shared/api/apiClient";
 import { SkeletonKpiGrid } from "../components/SkeletonCards";
@@ -22,6 +22,7 @@ const DONUT_COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#6366f1", "#ef4444", "#e
 export default function InventoryScreen({ onNavigate: _onNavigate, onSelectProduct }) {
   const access = useMobileAccess();
   const showSummary = canOpenMobileScreen(access?.screens, "inventory_summary");
+  const canAddProduct = canOpenMobileScreen(access?.screens, "add_product");
   const fetchInventory = useCallback(async ({ signal }) => {
     const [invRes, prodRes] = await Promise.all([
       showSummary ? api.get("/warehouse/dashboard", { signal }) : Promise.resolve(null),
@@ -164,6 +165,12 @@ export default function InventoryScreen({ onNavigate: _onNavigate, onSelectProdu
           <ChevronRight size={18} style={{ color: "#94a3b8" }} />
         </Box>
       ))}
+
+      {canAddProduct && (
+        <Box component="button" type="button" className="vx-fab-btn" title="Add product" aria-label="Add product" onClick={() => _onNavigate?.("add_product")}>
+          <Plus size={26} />
+        </Box>
+      )}
     </Box>
   );
 }

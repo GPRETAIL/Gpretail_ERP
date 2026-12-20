@@ -26,6 +26,21 @@ class MobileAccess
         'fast_moving' => '/analytical/dashboard', 'sales_summary' => '/sales/reports',
         'reports' => '/analytical/dashboard', 'report_profit_loss' => '/analytical/dashboard',
         'report_gst' => '/analytical/dashboard', 'report_receivables' => '/finance/dashboard',
+        'add_product' => '/masters/product', 'new_purchase' => '/warehouse/direct-purchase', 'scan_invoice' => '/warehouse/invoice',
+        'business_profile' => '/settings/company', 'business_profile_edit' => '/settings/company',
+    ];
+
+    /**
+     * Screens that change records: the action the user needs on the page, the lists the screen picks from (view), and
+     * for the newer screens the role ability the save needs, so a screen is not offered when the save would be refused.
+     * Any other screen needs "view" on its page.
+     */
+    private const SCREEN_ACTIONS = [
+        'create_invoice' => ['add', ['/crm/customer', '/masters/product']],
+        'add_product' => ['add', [], 'masters.write'],
+        'new_purchase' => ['add', ['/masters/supplier', '/masters/product'], 'purchases.post'],
+        'scan_invoice' => ['add', ['/masters/supplier', '/masters/product'], 'purchases.post'],
+        'business_profile_edit' => ['edit', [], 'settings.manage'],
     ];
 
     private const PAGES = [
@@ -91,10 +106,15 @@ class MobileAccess
         $screens = [];
         if ($code === null) {
             foreach (self::SCREENS as $screen => $path) {
-                if ($this->pathAllowed($user, $entitlements, $path, $screen === 'create_invoice' ? 'add' : 'view')) {
-                    if ($screen === 'create_invoice' && (! $this->pathAllowed($user, $entitlements, '/crm/customer', 'view')
-                        || ! $this->pathAllowed($user, $entitlements, '/masters/product', 'view'))) {
-                        continue;
+                [$action, $picks, $ability] = (self::SCREEN_ACTIONS[$screen] ?? ['view', []]) + [2 => null];
+                if ($ability && ! app(BusinessPermissions::class)->allows($user, $ability)) {
+                    continue;
+                }
+                if ($this->pathAllowed($user, $entitlements, $path, $action)) {
+                    foreach ($picks as $picked) {
+                        if (! $this->pathAllowed($user, $entitlements, $picked, 'view')) {
+                            continue 2;
+                        }
                     }
                     $screens[] = $screen;
                 }

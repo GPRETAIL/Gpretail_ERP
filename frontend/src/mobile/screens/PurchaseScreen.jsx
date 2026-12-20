@@ -2,6 +2,7 @@ import useAsyncQuery from "@/shared/hooks/useAsyncQuery";
 import { EMPTY_ARRAY } from "@/shared/utils/emptyValues";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Search, Filter, Plus, LayoutGrid } from "lucide-react";
+import PurchaseCreateMenu from "../components/PurchaseCreateMenu";
 import { Box, Typography } from "@mui/material";
 import api from "@/shared/api/apiClient";
 import { SkeletonTransList } from "../components/SkeletonCards";
@@ -51,6 +52,7 @@ export default function PurchaseScreen({ onNavigate, onOpenRecord }) {
   const [search, setSearch] = useState("");
   const [dateRange, setDateRange] = useState("all");
   const [showDateFilter, setShowDateFilter] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
 
   const dateParams = useMemo(() => {
     if (dateRange === "all") return {};
@@ -229,11 +231,13 @@ export default function PurchaseScreen({ onNavigate, onOpenRecord }) {
         component="button"
         type="button"
         className="vx-fab-btn"
-        title="Create Purchase Bill"
-        aria-label="Create Purchase Bill"
+        title="New purchase"
+        aria-label="New purchase"
+        onClick={() => setShowCreate(true)}
       >
         <Plus size={26} />
       </Box>
+      <PurchaseCreateMenu open={showCreate} onClose={() => setShowCreate(false)} onNavigate={onNavigate} />
     </Box>
   );
 }
