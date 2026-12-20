@@ -3,6 +3,7 @@
 namespace App\Services\Platform;
 
 use App\Models\PlatformActivation;
+use App\Services\Tenancy\UserLimit;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
@@ -132,6 +133,8 @@ class PlatformClient
         $request = Http::timeout((int) config('platform.http_timeout_seconds'));
 
         $request = $request->withToken(trim((string) $syncToken));
+        // The staff users counted against "No. of Users", so GP Admin's company list shows the real number.
+        $request = $request->withHeaders(['X-Active-Users' => (string) app(UserLimit::class)->count()]);
 
         try {
             $response = $request->withoutRedirecting()->get($this->baseUrl().'/api/v1/tenant/'.$companyCode.'/snapshot');

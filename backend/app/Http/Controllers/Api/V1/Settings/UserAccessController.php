@@ -8,11 +8,14 @@ use App\Models\PlatformActivation;
 use App\Models\Role;
 use App\Models\Store;
 use App\Models\User;
+use App\Services\Hr\StaffAppAccess;
+use App\Services\Platform\StoreLicenceVerifier;
 use App\Services\Tenancy\MobileAccess;
 use App\Services\Tenancy\PagePermissions;
-use App\Support\PaginationService;
 use App\Services\Tenancy\StoreContext;
-use App\Services\Platform\StoreLicenceVerifier;
+use App\Services\Tenancy\UserLimit;
+use App\Support\PaginationService;
+use App\Support\RequestMemo;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -38,7 +41,7 @@ class UserAccessController extends Controller
         $query = User::query()->where(fn ($q) => $q->whereIn('store_id', $ids)
             ->orWhereHas('assignedStores', fn ($stores) => $stores->whereIn('stores.id', $ids)));
         // Hidden logins made by the staff app (/hr) are managed on the HR Staff App page, not here.
-        $query->where('email', 'not like', '%'.\App\Services\Hr\StaffAppAccess::HIDDEN_EMAIL_DOMAIN);
+        $query->where('email', 'not like', '%'.StaffAppAccess::HIDDEN_EMAIL_DOMAIN);
         $code = request()->user()?->platform_company_code;
         if ($code) {
             $query->where('platform_company_code', $code);
@@ -100,6 +103,7 @@ class UserAccessController extends Controller
                 'success' => true,
                 'data' => $items->map(fn ($user) => $this->presentUser($user)),
                 'total' => $items->count(),
+                'user_limit' => app(UserLimit::class)->summary(),
             ]);
         }
 
@@ -111,6 +115,7 @@ class UserAccessController extends Controller
         ]);
 
         $result['data'] = collect($result['data'])->map(fn ($user) => $this->presentUser($user))->all();
+        $result['user_limit'] = app(UserLimit::class)->summary();
 
         return response()->json($result);
     }
@@ -142,6 +147,10 @@ class UserAccessController extends Controller
         $stores = Store::whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get();
         abort_if($stores->pluck('platform_company_code')->unique()->count() > 1, 422, 'All assigned stores must belong to the same company.');
         $active = $request->has('is_active') ? $request->boolean('is_active') : ($user->is_active ?? true);
+        // GP Admin's "No. of Users" for the whole company (an admin login it provisions is not counted).
+        if ($active) {
+            app(UserLimit::class)->assertRoomFor($user);
+        }
         foreach ($stores as $store) {
             abort_unless($store->is_active, 422, 'Assign an active store.');
             $limit = 0;
@@ -187,7 +196,7 @@ class UserAccessController extends Controller
                 'phone' => $request->input('phone'), 'is_active' => $request->boolean('is_active', true),
                 'must_change_password' => $request->boolean('must_change_password', false), 'page_permissions' => $permissions]);
             $user->assignedStores()->sync($ids);
-            app(\App\Support\RequestMemo::class)->flush();
+            app(RequestMemo::class)->flush();
 
             return $user;
         });
@@ -227,7 +236,7 @@ class UserAccessController extends Controller
             }
             $user->update([...$data, 'store_id' => $ids[0], 'platform_company_code' => $company, 'page_permissions' => $permissions]);
             $user->assignedStores()->sync($ids);
-            app(\App\Support\RequestMemo::class)->flush();
+            app(RequestMemo::class)->flush();
             $user->tokens()->delete();
         });
 

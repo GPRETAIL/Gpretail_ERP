@@ -15,7 +15,7 @@ export function createSearchGridAdapter(endpoint, mapRow = identity, extraParams
     return {
       rows: (data?.data || []).map(mapRow),
       pagination: data?.pagination || { mode: "offset", total: data?.total, total_pages: data?.totalPages },
-      metadata: { totalPayable: data?.totalPayable },
+      metadata: { totalPayable: data?.totalPayable, userLimit: data?.user_limit },
     };
   };
 }

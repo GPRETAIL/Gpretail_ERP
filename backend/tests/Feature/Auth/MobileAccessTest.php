@@ -162,6 +162,37 @@ class MobileAccessTest extends TestCase
         $this->getJson('/api/user-access/'.$other->id.'/client-access')->assertNotFound();
     }
 
+    public function test_company_user_limit_counts_staff_users_but_not_the_admin_logins_gp_admin_provisions(): void
+    {
+        [$user, $store, , $activation] = $this->fixture();
+        $activation->update(['limits' => ['maxUsers' => 2]]);
+        $admin = User::factory()->create(['username' => Str::random(16), 'role' => 'admin', 'store_id' => null,
+            'email' => $activation->tenant_admin_email, 'platform_company_code' => $activation->company_code]);
+        $storeAdmin = User::factory()->create(['username' => Str::random(16), 'role' => 'admin', 'store_id' => $store->id,
+            'platform_identity' => 'store:42', 'platform_company_code' => $activation->company_code]);
+        $this->clientSession($admin, 'web');
+        $create = fn (string $name) => $this->postJson('/api/user-access', ['name' => $name, 'username' => Str::lower($name).Str::random(4),
+            'password' => 'secret-pass', 'companyIds' => [$store->id]]);
+
+        // The fixture's staff user is 1 of 2; neither admin login counts.
+        $this->getJson('/api/user-access?all=1')->assertOk()->assertJsonPath('user_limit.limit', 2)->assertJsonPath('user_limit.count', 1);
+        $second = $create('Second')->assertCreated()->json('data');
+        $create('Third')->assertUnprocessable()->assertJsonPath('message', 'Your plan allows 2 users and all are in use. Switch off a user, or ask your Vynerix provider to raise the limit.');
+
+        // Editing someone already counted, or an admin login, still works at the limit.
+        $this->putJson('/api/user-access/'.$second['id'], ['name' => 'Second renamed'])->assertOk();
+        $this->putJson('/api/user-access/'.$storeAdmin->id, ['name' => 'Store admin renamed'])->assertOk();
+
+        // Switching a user off frees the place; switching them back on is refused while it is taken.
+        $this->putJson('/api/user-access/'.$user->id, ['is_active' => false])->assertOk();
+        $create('Third')->assertCreated();
+        $this->putJson('/api/user-access/'.$user->id, ['is_active' => true])->assertUnprocessable();
+
+        // No limit set in GP Admin: no cap.
+        $activation->update(['limits' => []]);
+        $this->putJson('/api/user-access/'.$user->id, ['is_active' => true])->assertOk();
+    }
+
     public function test_tenant_admin_can_sign_in_without_stores_to_reach_subscription_management(): void
     {
         $activation = PlatformActivation::create(['company_code' => 'CMP-EMPTY', 'activated' => true, 'status' => 'active', 'tenant_admin_email' => 'owner@example.test']);

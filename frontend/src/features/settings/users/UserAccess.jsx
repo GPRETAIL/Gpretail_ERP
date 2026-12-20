@@ -150,6 +150,8 @@ const UserAccess = () => {
     onError: err => toast.error(err.response?.data?.message || "Failed to load users"),
   });
   const groupGrid = useSearchGrid({ sourceRows: groups, paginationMode: "client", scopeKey: activeTab });
+  // GP Admin's "No. of Users" for the company and how many are switched on (null when there is no limit).
+  const userLimit = userGrid.metadata?.userLimit;
   const listGrid = activeTab === "user" ? userGrid : groupGrid;
   const users = userGrid.rows;
   const entityTitle = activeTab === "group" ? "Create Group" : "Create User";
@@ -669,6 +671,14 @@ const UserAccess = () => {
                 <Typography sx={{ fontSize: 12.25, color: "text.secondary" }}>
                   {activeTab === "user" ? "Manage user accounts and assigned company access." : "Manage reusable page-access groups."}
                 </Typography>
+                {activeTab === "user" && userLimit?.limit ? (
+                  <Typography data-testid="user-limit" sx={{ fontSize: 12.25, mt: 0.5, fontWeight: 600, color: userLimit.count > userLimit.limit ? "error.main" : userLimit.count >= userLimit.limit ? "warning.main" : "text.secondary" }}>
+                    Users: {userLimit.count} of {userLimit.limit}
+                    {userLimit.count > userLimit.limit ? ". More users are switched on than your plan allows. Switch off a user, or ask your Vynerix provider to raise the limit."
+                      : userLimit.count >= userLimit.limit ? ". The limit is reached: switch off a user before adding another." : ""}
+                    {" "}Admin logins set up by your Vynerix provider are not counted.
+                  </Typography>
+                ) : null}
               </Box>
               {isSuperAdmin ? (
                 <Button

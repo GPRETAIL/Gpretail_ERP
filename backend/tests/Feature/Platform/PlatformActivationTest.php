@@ -184,6 +184,8 @@ class PlatformActivationTest extends TestCase
         $this->assertEquals('active', $activation->status);
         $this->assertEquals(5, $activation->limits['maxStores']);
         $this->assertTrue($activation->feature_flags['betaBilling']);
+        // The sync tells GP Admin how many staff users count against "No. of Users" (none yet).
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/snapshot') && $request->header('X-Active-Users') === ['0']);
         $this->assertEquals('active', $activation->licence_state);
         $this->assertNotNull($activation->licence_expires_at);
 
