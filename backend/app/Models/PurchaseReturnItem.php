@@ -14,6 +14,7 @@ class PurchaseReturnItem extends Model
         'purchase_return_id',
         'product_id',
         'variant_id',
+        'barcode_id',
         'quantity',
         'rate',
         'tax_amount',

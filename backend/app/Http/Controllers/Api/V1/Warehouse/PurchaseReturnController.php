@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\V1\Warehouse;
 use App\Exceptions\InsufficientStockException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Warehouse\StorePurchaseReturnRequest;
+use App\Models\Barcode;
+use App\Models\PurchaseInvoice;
 use App\Models\PurchaseReturn;
 use App\Models\PurchaseReturnItem;
 use App\Models\Stock;
@@ -16,6 +18,7 @@ use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class PurchaseReturnController extends Controller
 {
@@ -92,6 +95,28 @@ class PurchaseReturnController extends Controller
                 $itemsData = $request->input('items', []);
                 $totalAmount = 0;
 
+                // Lines picked by barcode can send back no more than that purchase brought in, less what went back already.
+                $byBarcode = [];
+                foreach ($itemsData as $item) {
+                    if (! empty($item['barcode_id'])) {
+                        $byBarcode[$item['barcode_id']] = ($byBarcode[$item['barcode_id']] ?? 0) + (float) $item['quantity'];
+                    }
+                }
+                $codes = Barcode::query()->with(['product:id,cost_price,selling_mode', 'directPurchaseItem', 'inventoryItem'])->whereIn('id', array_keys($byBarcode))->get();
+                foreach ($codes as $barcode) {
+                    $left = $this->returnable($barcode, (int) $storeId)['stock'];
+                    if ($byBarcode[$barcode->id] > $left) {
+                        throw ValidationException::withMessages(['items' => $left > 0
+                            ? "Only {$left} of barcode {$barcode->barcode} can go back to the supplier."
+                            : "Barcode {$barcode->barcode} is sold or already returned, so it cannot go back to the supplier."]);
+                    }
+                }
+                // A piece sent back is off the shelf: the counter must not sell its label again.
+                $pieceIds = $codes->reject(fn (Barcode $code) => $this->isSharedLabel($code))->pluck('id');
+                if ($pieceIds->isNotEmpty()) {
+                    Barcode::query()->whereIn('id', $pieceIds)->update(['is_active' => false]);
+                }
+
                 foreach ($itemsData as $item) {
                     $qty = (float) ($item['quantity'] ?? 1);
                     $rate = (float) ($item['rate'] ?? $item['cost_price'] ?? 0);
@@ -119,6 +144,7 @@ class PurchaseReturnController extends Controller
                         'purchase_return_id' => $purchaseReturn->id,
                         'product_id' => $item['product_id'],
                         'variant_id' => $variantId,
+                        'barcode_id' => $item['barcode_id'] ?? null,
                         'quantity' => $qty,
                         'rate' => $rate,
                         'tax_amount' => $item['tax_amount'] ?? 0,
@@ -202,6 +228,13 @@ class PurchaseReturnController extends Controller
                 );
             }
 
+            // Pieces that come back from the supplier return to the shelf.
+            $pieceIds = Barcode::query()->whereIn('id', $return->items->pluck('barcode_id')->filter())
+                ->with('product:id,selling_mode')->get()->reject(fn (Barcode $code) => $this->isSharedLabel($code))->pluck('id');
+            if ($pieceIds->isNotEmpty()) {
+                Barcode::query()->whereIn('id', $pieceIds)->update(['is_active' => true]);
+            }
+
             $return->items()->delete();
             $return->delete();
         });
@@ -212,8 +245,94 @@ class PurchaseReturnController extends Controller
         ]);
     }
 
+    /** Rows for the Purchase Return screen: the labelled goods found by barcode, supplier invoice number or entry number. */
+    private function screenStockSearch(Request $request, int $storeId)
+    {
+        $barcode = trim((string) $request->input('barcode', ''));
+        $invoiceNo = trim((string) $request->input('invoiceNo', ''));
+        $entryNo = trim((string) $request->input('entryNo', ''));
+        if ($barcode === '' && $invoiceNo === '' && $entryNo === '') {
+            return response()->json(['success' => true, 'data' => [], 'message' => '']);
+        }
+
+        $query = Barcode::query()->with(['product:id,name,cost_price,selling_mode', 'directPurchase', 'directPurchaseItem', 'inventoryEntry.supplier:id,name', 'inventoryItem'])
+            ->where(fn ($q) => $q->whereHas('directPurchase', fn ($d) => $d->where('store_id', $storeId))
+                ->orWhereHas('inventoryEntry', fn ($e) => $e->where('store_id', $storeId))
+                // Labels from no purchase (opening stock, shared pack labels) count only where this store holds the stock.
+                ->orWhere(fn ($loose) => $loose->whereNull('direct_purchase_id')->whereNull('inventory_entry_id')));
+        if ($barcode !== '') {
+            $query->where('barcode', $barcode);
+        }
+        if ($invoiceNo !== '') {
+            $invoiceIds = PurchaseInvoice::query()->where('invoice_no', $invoiceNo)->orWhere('supplier_invoice_no', $invoiceNo)->pluck('id');
+            $query->where(fn ($q) => $q->whereHas('directPurchase', fn ($d) => $d->where('invoice_no', $invoiceNo))
+                ->orWhereHas('inventoryEntry', fn ($e) => $e->whereIn('invoice_id', $invoiceIds)));
+        }
+        if ($entryNo !== '') {
+            $query->where(fn ($q) => $q->whereHas('directPurchase', fn ($d) => $d->where('purchase_no', $entryNo))
+                ->orWhereHas('inventoryEntry', fn ($e) => $e->where('entry_no', $entryNo)));
+        }
+
+        $rows = $query->orderBy('id')->limit(500)->get()->map(function (Barcode $code) use ($storeId) {
+            $purchase = $code->directPurchase;
+            $entry = $code->inventoryEntry;
+            $supplierId = $purchase?->supplier_id ?? $entry?->supplier_id;
+
+            return [
+                'id' => $code->id,
+                'barcodeId' => $code->id,
+                'barcode' => $code->barcode,
+                'productId' => $code->product_id,
+                'productName' => $code->product_name ?: $code->product?->name,
+                'designNo' => $code->design_no,
+                'stock' => $this->returnable($code, $storeId)['stock'],
+                'rate' => $this->returnable($code, $storeId)['rate'],
+                'discountPerc' => 0,
+                'supplierId' => $supplierId ? (int) $supplierId : null,
+                'supplierName' => $purchase?->supplier_name ?? $entry?->supplier?->name,
+                'companyId' => $storeId,
+                'inventoryItemId' => $code->inventory_item_id,
+                'invoiceNo' => $purchase?->invoice_no,
+                'entryNo' => $purchase?->purchase_no ?? $entry?->entry_no,
+                'interstate' => false,
+            ];
+        })->filter(fn ($row) => $row['stock'] > 0)->values();
+
+        $what = $barcode !== '' ? 'barcode' : ($invoiceNo !== '' ? 'invoice number' : 'entry number');
+
+        return response()->json(['success' => true, 'data' => $rows, 'message' => $rows->isEmpty() ? "No stock found for this {$what}." : '']);
+    }
+
+    /**
+     * How many of a labelled purchase can still go back to the supplier, and at what cost. A piece label is one
+     * piece: gone once sold (the counter retires it) or already returned. A pack or cut label is shared, so the
+     * store's stock of it is the limit.
+     */
+    private function returnable(Barcode $code, int $storeId): array
+    {
+        $onHand = (float) Stock::query()->where('store_id', $storeId)->where('product_id', $code->product_id)
+            ->where('variant_id', $code->variant_id)->sum('quantity');
+        $left = $onHand;
+        if (! $this->isSharedLabel($code)) {
+            $sent = (float) PurchaseReturnItem::query()->where('barcode_id', $code->id)->sum('quantity');
+            $left = $code->is_active && $sent < 1 ? min(1, $onHand) : 0;
+        }
+
+        return ['stock' => (int) max(0, floor($left)),
+            'rate' => (float) ($code->directPurchaseItem?->cost_price ?? $code->inventoryItem?->unit_price ?? $code->product?->cost_price ?? 0)];
+    }
+
+    private function isSharedLabel(Barcode $code): bool
+    {
+        return in_array(strtoupper((string) $code->product?->selling_mode), ['PACK', 'CUT'], true);
+    }
+
     public function stockSearch(Request $request)
     {
+        if ($request->hasAny(['barcode', 'invoiceNo', 'entryNo']) || ! $request->hasAny(['search', 'q'])) {
+            return $this->screenStockSearch($request, (int) $this->resolveStoreId($request, 1));
+        }
+
         $search = $request->input('search') ?? $request->input('q') ?? '';
         $storeId = $this->resolveStoreId($request, 1);
 

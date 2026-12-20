@@ -862,7 +862,7 @@ const PurchaseReturnEntry = () => {
       const returnedRows = [...returnRows];
       const res = await api.post("/purchase-returns", payload);
       const saved = res.data?.data;
-      setToast({ open: true, type: "success", message: "Purchase Return Sucess" });
+      setToast({ open: true, type: "success", message: "Purchase return saved." });
       setGridRows((prev) => applySavedReturnToRows(prev, returnedRows));
       const latestRows = await loadStockRows({
         barcode: isReturnDebitNote ? header.barcodeSearch : "",
