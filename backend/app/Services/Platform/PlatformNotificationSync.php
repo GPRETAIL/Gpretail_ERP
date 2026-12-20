@@ -3,12 +3,15 @@
 namespace App\Services\Platform;
 
 use App\Models\PlatformActivation;
+use App\Services\Notifications\RealtimeService;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
-use App\Services\Notifications\RealtimeService;
 
 class PlatformNotificationSync
 {
@@ -45,12 +48,14 @@ class PlatformNotificationSync
                 $pending = json_decode($state->pending_acks ?? '[]', true) ?: [];
                 if ($pending) {
                     $ack = Http::connectTimeout(min(3, $timeout))->timeout($timeout)->withoutRedirecting()->withToken($activation->sync_token)->post($url.'/api/v1/tenant/'.$activation->company_code.'/notifications/ack', ['deployment_id' => $activation->deployment_id, 'sequences' => $pending]);
+                    $this->unavailable($ack);
                     if (! $ack->successful() || ! $ack->json('success')) {
                         throw new \RuntimeException('Notification import acknowledgment was rejected.');
                     }
                     DB::table('platform_notification_syncs')->where('company_code', $activation->company_code)->update(['pending_acks' => null]);
                 }
                 $response = Http::connectTimeout(min(3, $timeout))->timeout($timeout)->withoutRedirecting()->withToken($activation->sync_token)->get($url.'/api/v1/tenant/'.$activation->company_code.'/notifications', ['after' => $state->cursor]);
+                $this->unavailable($response);
                 if (! $response->successful() || ! $response->json('success')) {
                     throw new \RuntimeException('Notification feed could not be reached or authorized.');
                 }
@@ -99,9 +104,10 @@ class PlatformNotificationSync
 
                 return ['ok' => true, 'imported' => count($data['messages'])];
             } catch (\Throwable $error) {
-                // GP Admin slow or briefly unreachable: tried again next minute, so a warning, not an error alert.
-                $error instanceof \Illuminate\Http\Client\ConnectionException
-                    ? \Illuminate\Support\Facades\Log::warning('GP Admin notification sync: '.$error->getMessage())
+                // GP Admin slow, briefly unreachable or busy (a deploy): tried again next minute, so a warning, not an
+                // error alert. The sync command alerts if it lasts half an hour.
+                $error instanceof ConnectionException
+                    ? Log::warning('GP Admin notification sync: '.$error->getMessage())
                     : report($error);
                 DB::table('platform_notification_syncs')->where('company_code', $activation->company_code)->update(['last_error' => 'Notification sync failed; retry pending.']);
 
@@ -111,5 +117,16 @@ class PlatformNotificationSync
 
         // Another run holds the lock (a slow GP Admin answer): not a failure, this minute's run just skips.
         return $result ?: ['ok' => true, 'imported' => 0, 'message' => 'Notification sync is already running.'];
+    }
+
+    /**
+     * A 5xx or 429 answer means GP Admin is up but busy: in maintenance mode while it deploys, restarting or rate
+     * limiting. That passes like a timeout. A refused token (401/403) or a wrong answer is still an error.
+     */
+    private function unavailable(Response $response): void
+    {
+        if ($response->serverError() || $response->status() === 429) {
+            throw new ConnectionException('GP Admin answered HTTP '.$response->status().' (busy or being updated).');
+        }
     }
 }

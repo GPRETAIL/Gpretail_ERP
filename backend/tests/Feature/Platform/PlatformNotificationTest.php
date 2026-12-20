@@ -8,9 +8,12 @@ use App\Models\User;
 use App\Services\Notifications\NotificationInbox;
 use App\Services\Platform\PlatformNotificationSync;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -140,10 +143,10 @@ class PlatformNotificationTest extends TestCase
         $this->fixture();
         config(['platform.base_url' => 'https://admin.example.test']);
         $up = false;
-        Http::swap(new \Illuminate\Http\Client\Factory); // Instead of setUp's catch-all 503.
+        Http::swap(new Factory); // Instead of setUp's catch-all 503.
         Http::fake(function () use (&$up) {
             if (! $up) {
-                throw new \Illuminate\Http\Client\ConnectionException('cURL error 28: Operation timed out after 15001 milliseconds');
+                throw new ConnectionException('cURL error 28: Operation timed out after 15001 milliseconds');
             }
 
             return Http::response(['success' => true, 'data' => ['messages' => [], 'cursor' => 0]]);
@@ -158,5 +161,23 @@ class PlatformNotificationTest extends TestCase
         $up = false;
         $this->travel(31)->minutes();
         $this->artisan('platform:notifications-sync')->assertSuccessful(); // Recovered in between: a new miss starts over.
+    }
+
+    public function test_gp_admin_busy_while_it_deploys_is_a_warning_but_a_refused_token_is_an_error(): void
+    {
+        $this->fixture();
+        config(['platform.base_url' => 'https://admin.example.test']);
+        Exceptions::fake();
+        Log::spy();
+
+        // setUp's catch-all answer is a 503: GP Admin in maintenance mode during its deploy.
+        $this->assertFalse(app(PlatformNotificationSync::class)->sync()['ok']);
+        Exceptions::assertNothingReported();
+        Log::shouldHaveReceived('warning')->withArgs(fn ($message) => str_contains($message, 'HTTP 503'))->once();
+
+        Http::swap(new Factory);
+        Http::fake(['*' => Http::response(['success' => false], 401)]);
+        $this->assertFalse(app(PlatformNotificationSync::class)->sync()['ok']);
+        Exceptions::assertReported(fn (\RuntimeException $error) => $error->getMessage() === 'Notification feed could not be reached or authorized.');
     }
 }
