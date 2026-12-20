@@ -56,6 +56,39 @@ class WarehouseLrInventoryFlowTest extends TestCase
             'margin' => 100, 'mrp' => 499, 'price' => 300, 'amount' => 200 * $qty, 'sellingPrice' => 399, 'discountPerc' => 0, 'finalPrice' => 399];
     }
 
+    /** The mobile LR, Invoice and Inventory Entry screens post what the web forms post, minus the fields they leave out. */
+    public function test_the_mobile_lr_invoice_and_inventory_screens_save_and_add_stock(): void
+    {
+        $storeId = (int) Store::where('code', 'LR-STORE')->value('id');
+        $lr = $this->postJson('/api/transport-entries', ['companyId' => $storeId, 'companyName' => 'LR Store', 'supplierId' => $this->supplier, 'supplierName' => 'Mill',
+            'transportId' => null, 'transportName' => '', 'lrNo' => null, 'lrDate' => '2026-12-18', 'receivedDate' => '2026-12-20',
+            'noOfBundles' => 3, 'noOfPieces' => 120, 'goodsValue' => 25000, 'actualWgt' => 40, 'freightCharge' => true, 'freightChargeAmount' => 450,
+            'invoiceNo' => 'YT-77', 'remark' => null])->assertCreated()->json('data');
+        $this->assertNotEmpty($lr['lr_no']); // A blank LR number is numbered by the server.
+        $this->assertEquals(3, $lr['packages_count']);
+        $this->assertEquals(450, $lr['freight_charges']);
+        $listed = $this->getJson('/api/transport-entries?per_page=15')->assertOk()->json('data');
+        $this->assertContains($lr['id'], array_column($listed['data'] ?? $listed, 'id'));
+
+        $invoice = $this->postJson('/api/invoices', ['transportEntryId' => $lr['id'], 'companyId' => $storeId, 'companyName' => 'LR Store',
+            'supplierId' => $this->supplier, 'supplierName' => 'Mill', 'invoiceNo' => 'YT-77', 'invoiceDate' => '2026-12-18', 'entryDate' => '2026-12-20',
+            'lrNo' => $lr['lr_no'], 'lrEntryNo' => null, 'billValue' => 945, 'pieces' => 120, 'bundles' => 3,
+            'baseAmount' => 1000, 'discount' => 100, 'pcsDiscount' => 0, 'taxCharges' => 45, 'grossAmount' => 945, 'rounding' => 0, 'netAmount' => 945,
+            'items' => [['type' => 'Amount', 'amountOn' => 1000, 'disPerc' => 10, 'discount' => 100, 'taxId' => null, 'taxPerc' => 5, 'netAmount' => 945]],
+        ])->assertCreated()->json('data');
+        $this->assertEquals(945, $invoice['grand_total']);
+        $this->assertSame(0.0, (float) Stock::sum('quantity')); // An invoice adds no stock.
+
+        $this->postJson('/api/inventory-entries', ['transportEntryId' => $lr['id'], 'companyId' => $storeId, 'companyName' => 'LR Store',
+            'invoiceId' => $invoice['id'], 'supplierId' => $this->supplier, 'supplierName' => 'Mill', 'productId' => $this->product, 'productName' => 'Cotton Shirt',
+            'brandId' => null, 'brandName' => '', 'hsnCode' => null, 'taxId' => null, 'pTax' => 5, 'buyingPrice' => 300, 'itemValue' => 3000, 'total' => 3000,
+            'invoiceWorkflowStatus' => 'invoice_completed', 'items' => [
+                ['sNo' => 1, 'size' => 'M', 'qty' => 4, 'cost' => 300, 'mrp' => 599, 'price' => 499, 'sellingPrice' => 499, 'finalPrice' => 499, 'amount' => 1200],
+                ['sNo' => 2, 'size' => null, 'qty' => 6, 'cost' => 300, 'mrp' => 599, 'price' => 499, 'sellingPrice' => 499, 'finalPrice' => 499, 'amount' => 1800],
+            ]])->assertCreated()->assertJsonPath('data.invoice_id', $invoice['id']);
+        $this->assertEquals(10, Stock::sum('quantity'));
+    }
+
     public function test_each_lr_saves_and_lists_only_its_own_invoice_inventory_and_barcodes(): void
     {
         [$lrA, $invoiceA] = $this->lr('LR-A');

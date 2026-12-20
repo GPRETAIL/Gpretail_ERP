@@ -7,6 +7,9 @@ import NewPurchaseScreen from "../NewPurchaseScreen";
 import ScanInvoiceScreen from "../ScanInvoiceScreen";
 import BusinessProfileScreen from "../BusinessProfileScreen";
 import PurchaseCreateMenu from "@/mobile/components/PurchaseCreateMenu";
+import LrEntryScreen from "../LrEntryScreen";
+import InvoiceEntryScreen from "../InvoiceEntryScreen";
+import InventoryEntryScreen from "../InventoryEntryScreen";
 
 vi.mock("@/shared/api/apiClient", () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }));
 
@@ -15,6 +18,9 @@ const SHIRT = { id: 31, name: "Cotton Shirt", code: "P-31", hsn_code: "6205", co
 const SUPPLIER = { id: 4, name: "Alpha Traders" };
 const STORE = { id: 7, name: "Main", code: "393B3C4C", contact_person: "Rajendiran", phone: "7868095100", email: "", gstin: "33AAAAA0000A1Z5", tan_pan: "",
   address: "", city: "", pincode: "", state: "Karnataka", country: "India", is_active: true, locked_fields: ["code", "name", "gstin", "phone", "address", "city", "state", "country", "pincode", "reg_name", "location", "is_active"] };
+
+const LR = { id: 5, lr_no: "LR-0005", lr_date: "2026-12-18", supplier: SUPPLIER, packages_count: 3, master_details: { no_of_pieces: 120 } };
+const INV = { id: 12, invoice_no: "YT-77", invoice_date: "2026-12-18", supplier_id: 4, supplier: SUPPLIER };
 
 const withAccess = (ui, screens = ["new_purchase", "scan_invoice", "business_profile", "business_profile_edit"]) => (
   <MobileAccessContext.Provider value={{ screens, store: { id: 7, name: "Main" }, stores: [] }}>{ui}</MobileAccessContext.Provider>
@@ -29,6 +35,9 @@ beforeEach(() => {
     if (url === "/v1/invoice-ai/margins") return { data: { data: { selling_percent: 40, mrp_percent: 60 } } };
     if (url.startsWith("/v1/invoice-ai/product-variants/")) return { data: { data: [] } };
     if (url === "/companies/7") return { data: { data: STORE } };
+    if (url === "/transports") return { data: { data: [{ id: 3, name: "KPN Parcel" }] } };
+    if (url === "/transport-entries") return { data: { data: { data: [LR] } } };
+    if (url === "/invoices") return { data: { data: { data: options.params?.transport_entry_id === 5 ? [INV] : [] } } };
     return { data: { data: [] } };
   });
 });
@@ -130,4 +139,64 @@ it("shows the business profile without editing when the user may only view it", 
   expect(await screen.findByText("393B3C4C")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Edit/ })).toBeNull();
   expect(screen.queryByRole("button", { name: "Add PAN number" })).toBeNull();
+});
+
+it("saves an LR with its supplier, transport and bundles, and offers its invoice next", async () => {
+  api.post.mockResolvedValue({ data: { data: { id: 5, lr_no: "LR-0005" } } });
+  const onNavigate = vi.fn();
+  render(withAccess(<LrEntryScreen onNavigate={onNavigate} />, ["lr_entry", "invoice_entry"]));
+  fireEvent.click(screen.getByRole("button", { name: "Save LR" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Choose the supplier.");
+  fireEvent.click(await screen.findByRole("button", { name: /Alpha Traders/ }));
+  await screen.findByRole("option", { name: "KPN Parcel" });
+  fireEvent.change(screen.getByLabelText("Transport"), { target: { value: "3" } });
+  fireEvent.change(screen.getByLabelText("Bundles"), { target: { value: "3" } });
+  fireEvent.change(screen.getByLabelText("Freight paid"), { target: { value: "450" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save LR" }));
+
+  expect(await screen.findByRole("status")).toHaveTextContent("LR LR-0005 is saved.");
+  expect(api.post).toHaveBeenCalledWith("/transport-entries", expect.objectContaining({
+    companyId: 7, supplierId: 4, transportId: "3", transportName: "KPN Parcel", lrNo: null, noOfBundles: 3, freightCharge: true, freightChargeAmount: 450,
+  }));
+  fireEvent.click(screen.getByRole("button", { name: "Enter its invoice" }));
+  expect(onNavigate).toHaveBeenCalledWith("invoice_entry", expect.objectContaining({ id: 5 }));
+});
+
+it("saves an LR's invoice with discount and tax worked out as on the web", async () => {
+  api.post.mockResolvedValue({ data: { data: { id: 12, invoice_no: "YT-77" } } });
+  render(withAccess(<InvoiceEntryScreen record={LR} />, ["invoice_entry"]));
+  expect(screen.getByText("LR LR-0005 · Alpha Traders")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Invoice number"), { target: { value: "YT-77" } });
+  fireEvent.change(screen.getByLabelText("Amount 1"), { target: { value: "1000" } });
+  fireEvent.change(screen.getByLabelText("Discount 1"), { target: { value: "10" } });
+  await screen.findByRole("option", { name: "GST 5%" });
+  fireEvent.change(screen.getByLabelText("Tax 1"), { target: { value: "1" } });
+  expect(screen.getAllByText("₹ 945.00").length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByRole("button", { name: "Save invoice" }));
+
+  expect(await screen.findByRole("status")).toHaveTextContent("Invoice YT-77 is saved against LR LR-0005.");
+  expect(api.post).toHaveBeenCalledWith("/invoices", expect.objectContaining({
+    transportEntryId: 5, supplierId: 4, invoiceNo: "YT-77", bundles: 3, pieces: 120, baseAmount: 1000, discount: 100, taxCharges: 45, netAmount: 945, billValue: 945,
+    items: [expect.objectContaining({ type: "Amount", amountOn: 1000, disPerc: 10, discount: 100, taxId: "1", taxPerc: 5, netAmount: 945 })],
+  }));
+});
+
+it("receives a product's sizes from an LR invoice into stock", async () => {
+  api.post.mockResolvedValue({ data: { data: { id: 40 } } });
+  render(withAccess(<InventoryEntryScreen record={LR} />, ["inventory_entry"]));
+  await waitFor(() => expect(screen.getByLabelText("Invoice")).toHaveValue("12"));
+  fireEvent.change(screen.getByLabelText("Search product"), { target: { value: "cot" } });
+  fireEvent.click(await screen.findByRole("button", { name: /Cotton Shirt/ }));
+  fireEvent.change(screen.getByLabelText("Size 1"), { target: { value: "M" } });
+  fireEvent.change(screen.getByLabelText("Qty 1"), { target: { value: "4" } });
+  fireEvent.click(screen.getByRole("button", { name: /Add another size/ }));
+  fireEvent.change(screen.getByLabelText("Size 2"), { target: { value: "L" } });
+  fireEvent.change(screen.getByLabelText("Qty 2"), { target: { value: "6" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save to stock" }));
+
+  expect(await screen.findByRole("status")).toHaveTextContent("10 of Cotton Shirt are in stock.");
+  expect(api.post).toHaveBeenCalledWith("/inventory-entries", expect.objectContaining({
+    transportEntryId: 5, invoiceId: 12, supplierId: 4, productId: 31, total: 3000,
+    items: [expect.objectContaining({ sNo: 1, size: "M", qty: 4, cost: 300, sellingPrice: 499, amount: 1200 }), expect.objectContaining({ sNo: 2, size: "L", qty: 6, amount: 1800 })],
+  }));
 });

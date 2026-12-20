@@ -97,6 +97,16 @@ class MobileAccessTest extends TestCase
             'module_permissions' => ['masters' => ['view' => true, 'add' => true], 'warehouse' => ['view' => true, 'add' => true]]]);
         $this->assertContains('new_purchase', $screens());
         $this->assertContains('scan_invoice', $screens());
+        // The LR workflow: each step needs "add" on its page and view on the steps it picks from.
+        $this->assertNotContains('lr_entry', $screens());
+        $lr = ['/warehouse/transport-entry' => ['view' => true, 'add' => true]];
+        $user->update(['page_permissions' => $pages + $lr + ['/warehouse/invoice' => ['view' => true, 'add' => true]]]);
+        $this->assertContains('lr_entry', $screens());
+        $this->assertContains('invoice_entry', $screens());
+        $this->assertNotContains('inventory_entry', $screens());
+        $user->update(['page_permissions' => $pages + $lr + ['/warehouse/invoice' => ['view' => true, 'add' => true], '/warehouse/inventory-entry' => ['view' => true, 'add' => true]]]);
+        $this->assertContains('inventory_entry', $screens());
+        $user->update(['page_permissions' => $pages + $lr + ['/warehouse/direct-purchase' => ['view' => true, 'add' => true], '/warehouse/invoice' => ['view' => true, 'add' => true]]]);
 
         $user->update(['page_permissions' => $pages + ['/warehouse/direct-purchase' => ['view' => true], '/warehouse/invoice' => ['view' => true]]]);
         $this->assertNotContains('new_purchase', $screens());

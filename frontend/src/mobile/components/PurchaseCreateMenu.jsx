@@ -3,11 +3,11 @@ import { Box, Typography } from "@mui/material";
 import { Truck, FileText, PackagePlus, ShoppingCart, ScanLine, X } from "lucide-react";
 import { canOpenMobileScreen, useMobileAccess } from "../utils/mobileAccessContext";
 
-// The purchase entries, in the order the goods arrive. Entries without a screen yet are done on the web for now.
+// The purchase entries, in the order the goods arrive.
 const OPTIONS = [
-  { label: "LR Entry", text: "Record the transport lorry receipt.", icon: Truck },
-  { label: "Invoice Entry", text: "Enter the supplier's invoice.", icon: FileText },
-  { label: "Inventory Entry", text: "Receive the invoice's goods into stock.", icon: PackagePlus },
+  { label: "LR Entry", text: "Record the transport lorry receipt.", icon: Truck, screen: "lr_entry" },
+  { label: "Invoice Entry", text: "Enter the supplier's invoice for an LR.", icon: FileText, screen: "invoice_entry" },
+  { label: "Inventory Entry", text: "Receive an LR's goods into stock.", icon: PackagePlus, screen: "inventory_entry" },
   { label: "Direct Purchase", text: "Enter a purchase bill and its items.", icon: ShoppingCart, screen: "new_purchase" },
   { label: "Invoice AI", text: "Photograph a bill and let AI fill it in.", icon: ScanLine, screen: "scan_invoice" },
 ];
@@ -26,7 +26,7 @@ export default function PurchaseCreateMenu({ open, onClose, onNavigate }) {
         </Box>
         {OPTIONS.map(({ label, text, icon: Icon, screen }) => {
           const allowed = screen && canOpenMobileScreen(access?.screens, screen);
-          const note = !screen ? "Use the web app for this for now." : !allowed ? "Your access does not include this." : text;
+          const note = allowed ? text : "Your access does not include this.";
           return (
             <Box key={label} component="button" type="button" disabled={!allowed}
               onClick={() => { onClose(); onNavigate?.(screen); }}

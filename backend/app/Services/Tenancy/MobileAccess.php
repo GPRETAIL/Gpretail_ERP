@@ -28,6 +28,7 @@ class MobileAccess
         'report_gst' => '/analytical/dashboard', 'report_receivables' => '/finance/dashboard',
         'add_product' => '/masters/product', 'new_purchase' => '/warehouse/direct-purchase', 'scan_invoice' => '/warehouse/invoice',
         'business_profile' => '/settings/company', 'business_profile_edit' => '/settings/company',
+        'lr_entry' => '/warehouse/transport-entry', 'invoice_entry' => '/warehouse/invoice', 'inventory_entry' => '/warehouse/inventory-entry',
     ];
 
     /**
@@ -41,6 +42,9 @@ class MobileAccess
         'new_purchase' => ['add', ['/masters/supplier', '/masters/product'], 'purchases.post'],
         'scan_invoice' => ['add', ['/masters/supplier', '/masters/product'], 'purchases.post'],
         'business_profile_edit' => ['edit', [], 'settings.manage'],
+        'lr_entry' => ['add', ['/masters/supplier'], 'purchases.post'],
+        'invoice_entry' => ['add', ['/masters/supplier', '/warehouse/transport-entry'], 'purchases.post'],
+        'inventory_entry' => ['add', ['/warehouse/transport-entry', '/warehouse/invoice', '/masters/product'], 'purchases.post'],
     ];
 
     private const PAGES = [

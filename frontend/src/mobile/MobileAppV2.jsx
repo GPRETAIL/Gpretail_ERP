@@ -59,6 +59,9 @@ import ErrorBoundary from "@/shared/components/ErrorBoundary";
 import AddProductScreen from "./screens/AddProductScreen";
 import NewPurchaseScreen from "./screens/NewPurchaseScreen";
 import ScanInvoiceScreen from "./screens/ScanInvoiceScreen";
+import LrEntryScreen from "./screens/LrEntryScreen";
+import InvoiceEntryScreen from "./screens/InvoiceEntryScreen";
+import InventoryEntryScreen from "./screens/InventoryEntryScreen";
 import BusinessProfileScreen from "./screens/BusinessProfileScreen";
 
 // Screen title map
@@ -94,6 +97,9 @@ const TITLES = {
   add_product: "Add Product",
   new_purchase: "Direct Purchase",
   scan_invoice: "Invoice AI",
+  lr_entry: "LR Entry",
+  invoice_entry: "Invoice Entry",
+  inventory_entry: "Inventory Entry",
   business_profile: "Business Profile",
 };
 
@@ -443,6 +449,9 @@ function MobileWorkspace() {
         {visiblePage === "business_profile" && <RequireOneStore screen="business_profile"><BusinessProfileScreen /></RequireOneStore>}
 
         {visiblePage === "scan_invoice" && <RequireOneStore screen="scan_invoice"><ScanInvoiceScreen onDone={goBack} /></RequireOneStore>}
+        {visiblePage === "lr_entry" && <RequireOneStore screen="lr_entry"><LrEntryScreen onNavigate={navigateTo} /></RequireOneStore>}
+        {visiblePage === "invoice_entry" && <RequireOneStore screen="invoice_entry"><InvoiceEntryScreen key={record?.id || "new"} record={record} onNavigate={navigateTo} /></RequireOneStore>}
+        {visiblePage === "inventory_entry" && <RequireOneStore screen="inventory_entry"><InventoryEntryScreen key={record?.id || "new"} record={record} /></RequireOneStore>}
 
         {visiblePage === "sale_detail" && record?.type === "sale" && <SaleDetailScreen key={record.id} saleId={record.id} />}
 
