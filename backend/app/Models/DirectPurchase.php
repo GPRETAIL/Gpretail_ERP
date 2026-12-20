@@ -12,6 +12,9 @@ class DirectPurchase extends Model
     use HasFactory;
 
     protected $fillable = [
+        'payment_type',
+        'credit_days',
+        'due_date',
         'store_id',
         'company_id',
         'company_name',

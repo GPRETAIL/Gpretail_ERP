@@ -546,6 +546,13 @@ export default function BarcodeCustomisation() {
     }
     return String(authUser?.company_name || "").trim() || "Store";
   }, [companyId, companyOptions, authUser?.company_name]);
+  // The sample in the Store Name As Printed box: this store's own name, one line per word group.
+  const storeNamePlaceholder = useMemo(() => {
+    const words = (selectedStoreName === "Store" ? "Your Store Name" : selectedStoreName).toUpperCase().split(/\s+/).filter(Boolean);
+    const lines = Math.min(3, words.length);
+    const per = Math.ceil(words.length / lines);
+    return Array.from({ length: lines }, (_, i) => words.slice(i * per, (i + 1) * per).join(" ")).filter(Boolean).join("\n");
+  }, [selectedStoreName]);
 
   useEffect(() => {
     let cancelled = false;
@@ -935,18 +942,20 @@ export default function BarcodeCustomisation() {
                 </TextField>
               </Box>
               <Box sx={{ gridColumn: "1 / -1" }}>
-                <Typography component="label" htmlFor="warehouse-store-name-text" sx={settingsFieldLabelSx}>
-                  Store Name As Printed
-                </Typography>
+                <Box sx={{ display: "flex", alignItems: "center" }}>
+                  <Typography component="label" htmlFor="warehouse-store-name-text" sx={settingsFieldLabelSx}>
+                    Store Name As Printed
+                  </Typography>
+                  <InfoHint label="About Store Name As Printed">Optional. Type each line as it should print, up to 3 lines. Leave empty to let the name wrap by itself.</InfoHint>
+                </Box>
                 <TextField
                   id="warehouse-store-name-text"
                   multiline
                   minRows={2}
                   maxRows={3}
-                  placeholder={"SHREE\nVENKATESHWARA\nBIG BAZAR"}
+                  placeholder={storeNamePlaceholder}
                   value={settings.storeNameText || ""}
                   onChange={(event) => updateSetting({ storeNameText: event.target.value.split(/\r?\n/).slice(0, 3).join("\n") })}
-                  helperText="Optional. Type each line as it should print, up to 3 lines. Leave empty to let the name wrap by itself."
                   fullWidth
                   sx={mmFieldSx}
                 />

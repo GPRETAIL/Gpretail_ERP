@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\StockBatch;
 use App\Models\Store;
 use App\Models\Supplier;
+use App\Services\Accounting\SupplierPaymentWriter;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Inventory\DirectPurchaseStock;
 use App\Services\Inventory\PurchaseOrderReceipts;
@@ -191,7 +192,21 @@ class DirectPurchaseController extends Controller
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|exists:products,id',
             'items.*.qty' => 'required|numeric|min:0.001',
-        ]);
+            ...self::PAYMENT_RULES,
+            'paid_now' => 'required_if:payment_type,PART|nullable|numeric|min:0',
+            'paid_by' => 'required_if:payment_type,PART|nullable|in:'.implode(',', SupplierPaymentWriter::MODES),
+            'cheque_no' => 'nullable|string|max:100',
+            'cheque_date' => 'nullable|date',
+        ], self::PAYMENT_MESSAGES);
+        $validator->after(function ($validator) use ($data) {
+            $payment = $this->paymentNow($data);
+            if ($data['payment_type'] === 'PART' && ($payment['amount'] <= 0 || $payment['amount'] >= $data['total'])) {
+                $validator->errors()->add('paid_now', 'Enter the amount paid now: more than 0 and less than the bill total.');
+            }
+            if ($payment['amount'] > 0 && $payment['mode'] === 'CHEQUE' && ! $data['cheque_no']) {
+                $validator->errors()->add('cheque_no', 'Enter the cheque number.');
+            }
+        });
 
         if ($validator->fails()) {
             return response()->json([
@@ -249,6 +264,9 @@ class DirectPurchaseController extends Controller
                 'total_amount' => $data['total'],
                 'paid_amount' => 0,
                 'payment_status' => 'UNPAID',
+                'payment_type' => $data['payment_type'],
+                'credit_days' => $data['credit_days'],
+                'due_date' => $this->dueDate($data['payment_type'], $data['credit_days'], $data['invoice_date']),
                 'status' => 'COMPLETED',
                 'invoice_workflow_status' => $data['invoice_workflow_status'],
                 'created_by' => $user->id ?? 1,
@@ -295,6 +313,18 @@ class DirectPurchaseController extends Controller
                 );
             }
             $receipts->sync($order?->id);
+
+            // Paid now (cash, cheque, UPI, bank, or part of it): a supplier payment against this bill, as Finance > Supplier Payment records one.
+            $payment = $this->paymentNow($data);
+            if ($payment['amount'] > 0 && $purchase->supplier_id) {
+                app(SupplierPaymentWriter::class)->save($request, (int) $storeId, [
+                    'supplier_id' => (int) $purchase->supplier_id, 'amount' => $payment['amount'], 'payment_mode' => $payment['mode'],
+                    'payment_date' => $data['invoice_date'] ?: null, 'reference_no' => $data['cheque_no'], 'cheque_date' => $data['cheque_date'],
+                    'notes' => 'Paid with direct purchase '.$purchase->purchase_no,
+                    'allocations' => [['invoice_type' => 'direct', 'id' => $purchase->id, 'amount' => $payment['amount']]],
+                ]);
+                $purchase->refresh();
+            }
 
             return $purchase;
         });
@@ -355,11 +385,23 @@ class DirectPurchaseController extends Controller
             'pur_discount' => ['purDiscount', 'pur_discount'],
             'total' => ['total'],
             'invoice_workflow_status' => ['invoiceWorkflowStatus', 'invoice_workflow_status'],
+            'payment_type' => ['paymentType', 'payment_type'],
+            'credit_days' => ['creditDays', 'credit_days'],
         ];
         foreach ($fieldKeys as $column => $keys) {
             if ($hasAny($keys)) {
                 $updates[$column] = $data[$column];
             }
+        }
+        // Terms can change after saving; money paid later is recorded in Finance > Supplier Payment.
+        if ($hasAny(['paymentType', 'payment_type', 'creditDays', 'credit_days', 'invoiceDate', 'invoice_date'])) {
+            $terms = Validator::make($data, self::PAYMENT_RULES, self::PAYMENT_MESSAGES);
+            if ($terms->fails()) {
+                return response()->json(['success' => false, 'message' => $terms->errors()->first(), 'errors' => $terms->errors()], 422);
+            }
+            $type = $updates['payment_type'] ?? $purchase->payment_type;
+            $days = array_key_exists('credit_days', $updates) ? $updates['credit_days'] : $purchase->credit_days;
+            $updates['due_date'] = $this->dueDate($type, $days, $updates['invoice_date'] ?? $purchase->invoice_date);
         }
         if ($hasAny(['companyId', 'company_id'])) {
             $updates['company_id'] = $data['company_id'] ?: $purchase->company_id;
@@ -638,6 +680,40 @@ class DirectPurchaseController extends Controller
         ]);
     }
 
+    private const PAYMENT_TYPES = ['CREDIT', 'CASH', 'CHEQUE', 'UPI', 'BANK_TRANSFER', 'PART'];
+
+    private const PAYMENT_RULES = [
+        'payment_type' => 'required|in:CREDIT,CASH,CHEQUE,UPI,BANK_TRANSFER,PART',
+        'credit_days' => 'nullable|integer|min:0|max:365',
+    ];
+
+    private const PAYMENT_MESSAGES = [
+        'payment_type.in' => 'Choose how the bill is paid: Credit, Cash, Cheque, UPI, Bank transfer or Part paid.',
+        'credit_days.max' => 'Credit days can be at most 365.',
+        'paid_now.required_if' => 'Enter the amount paid now.',
+        'paid_by.required_if' => 'Choose how the part payment was made.',
+    ];
+
+    /** @return array{amount: float, mode: string} what is paid on saving: the whole bill, part of it, or nothing on credit */
+    private function paymentNow(array $data): array
+    {
+        return match ($data['payment_type']) {
+            'CREDIT' => ['amount' => 0.0, 'mode' => 'CASH'],
+            'PART' => ['amount' => round((float) $data['paid_now'], 2), 'mode' => in_array($data['paid_by'], SupplierPaymentWriter::MODES, true) ? $data['paid_by'] : 'CASH'],
+            default => ['amount' => round((float) $data['total'], 2), 'mode' => $data['payment_type']],
+        };
+    }
+
+    /** What is left on credit falls due credit days after the invoice date (today when none). */
+    private function dueDate(?string $type, ?int $days, $invoiceDate): ?string
+    {
+        if (! in_array($type ?: 'CREDIT', ['CREDIT', 'PART'], true) || $days === null) {
+            return null;
+        }
+
+        return Carbon::parse($invoiceDate ?: now())->addDays($days)->toDateString();
+    }
+
     private function normalizeInput(Request $request): array
     {
         $raw = $request->all();
@@ -729,6 +805,12 @@ class DirectPurchaseController extends Controller
             'pur_discount' => (float) ($raw['purDiscount'] ?? $raw['pur_discount'] ?? 0),
             'total' => (float) ($raw['total'] ?? 0),
             'invoice_workflow_status' => $raw['invoiceWorkflowStatus'] ?? $raw['invoice_workflow_status'] ?? 'invoice_completed',
+            'payment_type' => strtoupper((string) (($raw['paymentType'] ?? $raw['payment_type'] ?? null) ?: 'CREDIT')),
+            'credit_days' => ($days = $raw['creditDays'] ?? $raw['credit_days'] ?? null) === null || $days === '' ? null : (int) $days,
+            'paid_now' => (float) ($raw['paidNow'] ?? $raw['paid_now'] ?? 0),
+            'paid_by' => strtoupper((string) (($raw['paidBy'] ?? $raw['paid_by'] ?? null) ?: 'CASH')),
+            'cheque_no' => trim((string) ($raw['chequeNo'] ?? $raw['cheque_no'] ?? '')) ?: null,
+            'cheque_date' => ($raw['chequeDate'] ?? $raw['cheque_date'] ?? null) ?: null,
             'total_qty' => $totalQty,
             'items' => $items,
         ];

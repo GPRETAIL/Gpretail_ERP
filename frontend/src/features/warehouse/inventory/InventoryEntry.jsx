@@ -16,6 +16,9 @@ import { muiFieldSx, SEARCHABLE_TRIGGER_SX } from "@/shared/theme/formControlSiz
 
 // ─── Reusable sub-components (defined OUTSIDE to prevent focus loss) ────────
 
+// Stacked fields sit closer on laptop-height screens and get their room back on taller monitors.
+const STACKED_FIELD_SX = { mb: 1.5, "@media (max-height: 900px)": { mb: 0.75 } };
+
 const AttrSelect = ({
   label,
   name,
@@ -164,7 +167,7 @@ const AttrSelect = ({
 
   if (!searchable) {
     return (
-      <Box sx={stacked ? { mb: 1.5 } : { display: "flex", alignItems: "center", gap: 1, mb: 2 }}>
+      <Box sx={stacked ? STACKED_FIELD_SX : { display: "flex", alignItems: "center", gap: 1, mb: 2 }}>
         <Typography
           component="label"
           sx={stacked
@@ -197,7 +200,7 @@ const AttrSelect = ({
     <Box
       ref={containerRef}
       data-enter-ignore="true"
-      sx={stacked ? { mb: 1.5 } : { display: "flex", alignItems: "center", gap: 1, mb: 2 }}
+      sx={stacked ? STACKED_FIELD_SX : { display: "flex", alignItems: "center", gap: 1, mb: 2 }}
     >
       <Typography
         component="label"
@@ -293,7 +296,7 @@ const AttrText = ({
   required = false,
   stacked = false,
 }) => (
-  <Box sx={stacked ? { mb: 1.5 } : { display: "flex", alignItems: "center", gap: 1, mb: 2 }}>
+  <Box sx={stacked ? STACKED_FIELD_SX : { display: "flex", alignItems: "center", gap: 1, mb: 2 }}>
     <Typography
       component="label"
       sx={stacked
@@ -1727,7 +1730,7 @@ const InventoryEntry = () => {
       <Box sx={{ flex: 1, p: 2, overflowY: "auto" }}>
         <Stack direction="row" sx={{ bgcolor: "background.paper", borderRadius: "7px", border: "1px solid", borderColor: "divider", boxShadow: 1, minHeight: "calc(100vh - 120px)" }}>
           {/* LEFT SECTION: Product Attributes */}
-          <Box sx={{ width: 420, flexShrink: 0, p: 1.5, borderRight: 1, borderColor: "divider", overflowY: "auto" }}>
+          <Box sx={{ width: 420, flexShrink: 0, p: 1.5, borderRight: 1, borderColor: "divider", overflowY: "auto", "@media (max-height: 900px)": { p: 1.25, "& label": { mb: 0.25 }, "& h2": { pb: 0.5, mb: 1 }, "& hr": { my: 0.75 } } }}>
             <Typography component="h2" sx={{ fontSize: 12.25, fontWeight: 700, color: "text.primary", borderBottom: 1, borderColor: "divider", pb: 1, mb: 1.5, textTransform: "uppercase", letterSpacing: 0.5 }}>
               Product Attributes
             </Typography>

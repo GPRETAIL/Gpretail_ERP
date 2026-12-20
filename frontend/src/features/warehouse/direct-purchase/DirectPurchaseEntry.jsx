@@ -504,7 +504,32 @@ const createDefaultForm = (authUser = null) => ({
   purDiscount: "",
   total: "",
   invoiceWorkflowStatus: "invoice_completed",
+  paymentType: "CREDIT",
+  creditDays: "",
+  paidNow: "",
+  paidBy: "CASH",
+  chequeNo: "",
+  chequeDate: "",
 });
+
+// How the supplier's bill is paid. Anything paid now is recorded as a supplier payment against this bill.
+const PAYMENT_TYPE_OPTIONS = [
+  { value: "CREDIT", label: "Credit" },
+  { value: "CASH", label: "Cash" },
+  { value: "CHEQUE", label: "Cheque" },
+  { value: "UPI", label: "UPI" },
+  { value: "BANK_TRANSFER", label: "Bank transfer" },
+  { value: "PART", label: "Part paid" },
+];
+const PAID_BY_OPTIONS = PAYMENT_TYPE_OPTIONS.filter((option) => !["CREDIT", "PART"].includes(option.value));
+
+// The date the rest falls due: credit days after the invoice date (today when none).
+const paymentDueDate = (invoiceDate, creditDays) => {
+  if (creditDays === "" || creditDays == null || Number.isNaN(Number(creditDays))) return "";
+  const base = invoiceDate ? new Date(`${invoiceDate}T00:00:00`) : new Date();
+  base.setDate(base.getDate() + Number(creditDays));
+  return `${String(base.getDate()).padStart(2, "0")}-${String(base.getMonth() + 1).padStart(2, "0")}-${base.getFullYear()}`;
+};
 
 const createDefaultItem = (sNo = 1) => ({
   sNo,
@@ -1687,6 +1712,12 @@ const DirectPurchaseEntry = () => {
           purDiscount: entry.pur_discount || "",
           total: entry.total || "",
           invoiceWorkflowStatus: entry.invoice_workflow_status || "invoice_completed",
+          paymentType: entry.payment_type || "CREDIT",
+          creditDays: entry.credit_days != null ? String(entry.credit_days) : "",
+          paidNow: "",
+          paidBy: "CASH",
+          chequeNo: "",
+          chequeDate: "",
         });
 
         const entryTaxLines = Array.isArray(entry.tax_lines) && entry.tax_lines.length
@@ -1839,6 +1870,11 @@ const DirectPurchaseEntry = () => {
       [name]: type === "checkbox" ? checked : value,
       // A purchase order belongs to one supplier.
       ...(name === "supplierId" && String(value) !== String(prev.supplierId) && prev.purchaseOrderId ? { purchaseOrderId: "", poNo: "" } : {}),
+      // The supplier master's credit days fill in until the user types their own.
+      ...(name === "supplierId" && !prev.creditDays ? (() => {
+        const days = suppliers.find((supplier) => String(supplier.id) === String(value))?.payment_credit_days;
+        return days != null && days !== "" ? { creditDays: String(days) } : {};
+      })() : {}),
     }));
   };
 
@@ -2474,6 +2510,13 @@ const DirectPurchaseEntry = () => {
     if (!form.companyId) { showToast("error", "Company is required"); return; }
     if (!form.supplierId) { showToast("error", "Supplier is required"); return; }
     if (items.length === 0) { showToast("error", "Add at least one item"); return; }
+    if (!editId && form.paymentType === "PART") {
+      const paid = parseFloat(form.paidNow) || 0;
+      if (paid <= 0 || paid >= invoiceSummary.total) { showToast("error", "Enter the amount paid now: more than 0 and less than the total."); return; }
+    }
+    if (!editId && (form.paymentType === "CHEQUE" || (form.paymentType === "PART" && form.paidBy === "CHEQUE")) && !form.chequeNo.trim()) {
+      showToast("error", "Enter the cheque number."); return;
+    }
     const mismatchAmount = round2(Math.abs(invoiceSummary.total - round2(itemTotals.billValue)));
     if (forceMismatch !== true && mismatchAmount > 0.009) {
       setInvoiceMismatchConfirm({ open: true, difference: mismatchAmount, bill: invoiceSummary.total, items: round2(itemTotals.billValue) });
@@ -2524,6 +2567,15 @@ const DirectPurchaseEntry = () => {
         purDiscount: invoiceSummary.purDiscount,
         total: invoiceSummary.total,
         invoiceWorkflowStatus: form.invoiceWorkflowStatus,
+        paymentType: form.paymentType,
+        creditDays: ["CREDIT", "PART"].includes(form.paymentType) && form.creditDays !== "" ? Number(form.creditDays) : null,
+        // Money paid now goes with a new bill only; later payments are made in Finance > Supplier Payment.
+        ...(editId ? {} : {
+          paidNow: form.paymentType === "PART" ? parseFloat(form.paidNow) || 0 : 0,
+          paidBy: form.paidBy,
+          chequeNo: form.chequeNo.trim(),
+          chequeDate: form.chequeDate || null,
+        }),
         items: calculatedItems.map((item) => ({
           sNo: item.sNo,
           productId: item.productId,
@@ -2629,7 +2681,7 @@ const DirectPurchaseEntry = () => {
       {/* Main Content */}
       <Stack direction="row" sx={{ flex: 1, overflow: "hidden" }}>
         {/* LEFT PANEL */}
-        <Box sx={{ width: 380, flexShrink: 0, p: 2, borderRight: 1, borderColor: "divider", bgcolor: "background.paper", overflowY: "auto" }}>
+        <Box sx={{ width: 380, flexShrink: 0, p: 2, borderRight: 1, borderColor: "divider", bgcolor: "background.paper", overflowY: "auto", "@media (max-height: 900px)": { p: 1.25, "& > *:not(hr)": { mb: 0.75 }, "& > hr": { my: 0.75 }, "& label": { mb: 0.25 } } }}>
           <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
             <Box sx={{ flex: 1 }}>
               <Typography component="label" sx={{ fontSize: TYPE.label, fontWeight: 700, color: "error.dark" }}>Type</Typography>
@@ -2740,7 +2792,7 @@ const DirectPurchaseEntry = () => {
             <Typography component="h4" sx={{ fontSize: TYPE.small, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, color: "text.primary" }}>Tax Details</Typography>
           </Box>
 
-          <Box sx={{ display: "grid", gridTemplateColumns: "1.5fr 1fr 1fr 1fr auto", alignItems: "center", gap: 1, px: 0.5, fontSize: TYPE.small, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, color: "error.dark" }}>
+          <Box sx={{ display: "grid", gridTemplateColumns: "1.3fr 1.4fr 0.9fr 0.9fr 30px", alignItems: "center", gap: 0.75, px: 0.5, fontSize: TYPE.small, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, color: "error.dark" }}>
             <Box>Tax Type</Box>
             <Box>Value</Box>
             <Box>Discount</Box>
@@ -2748,7 +2800,7 @@ const DirectPurchaseEntry = () => {
             <Box></Box>
           </Box>
 
-          <Box sx={{ mt: 0.5, mb: 1.5, display: "grid", gridTemplateColumns: "1.5fr 1fr 1fr 1fr auto", alignItems: "center", gap: 1 }}>
+          <Box sx={{ mt: 0.5, mb: 1.5, display: "grid", gridTemplateColumns: "1.3fr 1.4fr 0.9fr 0.9fr 30px", alignItems: "center", gap: 0.75 }}>
             <AsyncSearchSelect
               name="taxTypeId"
               value={taxDraft.taxTypeId}
@@ -2790,7 +2842,7 @@ const DirectPurchaseEntry = () => {
               fullWidth
               sx={[muiFieldSx, { "& .MuiInputBase-root": { bgcolor: "action.hover" }, "& .MuiInputBase-input": { color: "text.secondary" } }]}
             />
-            <Button type="button" onClick={handleAddTaxLine} className="glass-btn glass-btn-primary" sx={{ p: 0.75 }} title="Add tax row">
+            <Button type="button" onClick={handleAddTaxLine} className="glass-btn glass-btn-primary" sx={{ minWidth: 0, width: 30, height: 30, p: 0 }} title="Add tax row" aria-label="Add tax row">
               <Plus size={14} />
             </Button>
           </Box>
@@ -2872,6 +2924,64 @@ const DirectPurchaseEntry = () => {
               <TextField type="text" value={invoiceSummary.total.toFixed(2)} slotProps={{ input: { readOnly: true } }} size="small" fullWidth sx={[muiFieldSx, { "& .MuiInputBase-root": { bgcolor: "action.hover" }, "& .MuiInputBase-input": { fontWeight: 700, color: "primary.main" } }]} />
             </Box>
           </Stack>
+
+          {/* Payment: how the bill is paid, credit days and what is paid now */}
+          <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
+            <Box sx={{ flex: 1 }}>
+              <Typography component="label" sx={{ fontSize: TYPE.label, fontWeight: 700, color: "error.dark" }}>Payment</Typography>
+              <TextField select name="paymentType" value={form.paymentType} onChange={handleFormChange} disabled={Boolean(editId)} size="small" fullWidth sx={muiFieldSx}
+                slotProps={{ htmlInput: { "aria-label": "Payment" } }}>
+                {PAYMENT_TYPE_OPTIONS.map((option) => <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>)}
+              </TextField>
+            </Box>
+            {["CREDIT", "PART"].includes(form.paymentType) && (
+              <>
+                <Box sx={{ flex: 1 }}>
+                  <Typography component="label" sx={{ fontSize: TYPE.label, fontWeight: 700, color: "error.dark" }}>Credit Days</Typography>
+                  <TextField type="number" name="creditDays" value={form.creditDays} onChange={handleFormChange} placeholder="days" size="small" fullWidth sx={muiFieldSx}
+                    slotProps={{ htmlInput: { min: 0, max: 365, "aria-label": "Credit Days" } }} />
+                </Box>
+                <Box sx={{ flex: 1 }}>
+                  <Typography component="label" sx={{ fontSize: TYPE.label, fontWeight: 700, color: "error.dark" }}>Due Date</Typography>
+                  <TextField type="text" value={paymentDueDate(form.invoiceDate, form.creditDays)} placeholder="—" slotProps={{ input: { readOnly: true } }} size="small" fullWidth sx={[muiFieldSx, { "& .MuiInputBase-root": { bgcolor: "action.hover" } }]} />
+                </Box>
+              </>
+            )}
+          </Stack>
+          {!editId && form.paymentType === "PART" && (
+            <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
+              <Box sx={{ flex: 1 }}>
+                <Typography component="label" sx={{ fontSize: TYPE.label, fontWeight: 700, color: "error.dark" }}>Paid Now</Typography>
+                <TextField type="number" name="paidNow" value={form.paidNow} onChange={handleFormChange} placeholder="amount" size="small" fullWidth sx={muiFieldSx}
+                  slotProps={{ htmlInput: { min: 0, "aria-label": "Paid Now" } }} />
+              </Box>
+              <Box sx={{ flex: 1 }}>
+                <Typography component="label" sx={{ fontSize: TYPE.label, fontWeight: 700, color: "error.dark" }}>Paid By</Typography>
+                <TextField select name="paidBy" value={form.paidBy} onChange={handleFormChange} size="small" fullWidth sx={muiFieldSx}>
+                  {PAID_BY_OPTIONS.map((option) => <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>)}
+                </TextField>
+              </Box>
+              <Box sx={{ flex: 1 }}>
+                <Typography component="label" sx={{ fontSize: TYPE.label, fontWeight: 700, color: "error.dark" }}>Balance</Typography>
+                <TextField type="text" value={Math.max(0, invoiceSummary.total - (parseFloat(form.paidNow) || 0)).toFixed(2)} slotProps={{ input: { readOnly: true } }} size="small" fullWidth sx={[muiFieldSx, { "& .MuiInputBase-root": { bgcolor: "action.hover" } }]} />
+              </Box>
+            </Stack>
+          )}
+          {!editId && (form.paymentType === "CHEQUE" || (form.paymentType === "PART" && form.paidBy === "CHEQUE")) && (
+            <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
+              <Box sx={{ flex: 1 }}>
+                <Typography component="label" sx={{ fontSize: TYPE.label, fontWeight: 700, color: "error.dark" }}>Cheque No</Typography>
+                <TextField type="text" name="chequeNo" value={form.chequeNo} onChange={handleFormChange} size="small" fullWidth sx={muiFieldSx} slotProps={{ htmlInput: { "aria-label": "Cheque No" } }} />
+              </Box>
+              <Box sx={{ flex: 1 }}>
+                <Typography component="label" sx={{ fontSize: TYPE.label, fontWeight: 700, color: "error.dark" }}>Cheque Date</Typography>
+                <TextField type="date" name="chequeDate" value={form.chequeDate} onChange={handleFormChange} size="small" fullWidth sx={muiFieldSx} />
+              </Box>
+            </Stack>
+          )}
+          {editId && (
+            <Typography sx={{ fontSize: TYPE.small, color: "text.secondary" }}>Record payments for a saved bill in Finance &gt; Supplier Payment.</Typography>
+          )}
         </Box>
 
         {/* RIGHT PANEL */}
