@@ -188,11 +188,6 @@ const UserAccess = () => {
     [selectableCompanies]
   );
 
-  const storeGroupOptions = useMemo(
-    () => storeGroups.map((group) => ({ value: String(group.id), label: group.name })),
-    [storeGroups]
-  );
-
   // The module ceiling for the store(s) this user is being assigned to. Null = unrestricted (no store
   // selected yet, or every selected store is unrestricted) => the matrix shows the full catalog.
   const selectedStoreEntitlements = useMemo(() => {
@@ -488,7 +483,8 @@ const UserAccess = () => {
       store_id: Number(companyIds[0]),
       is_active: userForm.isActive === "active",
       accessGroupId: null,
-      storeGroupId: userForm.storeGroupId ? Number(userForm.storeGroupId) : null,
+      // Stores come from Company / Stores above; the server refuses a store group.
+      storeGroupId: null,
       pagePermissions: normalizePagePermissions(displayedUserPermissions),
       isActive: userForm.isActive,
     };
@@ -853,17 +849,6 @@ const UserAccess = () => {
                             ...accessGroupOptions,
                           ]}
                         />
-                        {isSuperAdmin ? (
-                          <SelectInput
-                            label="Store Group (which stores)"
-                            value={userForm.storeGroupId}
-                            onChange={(event) => setUserForm((prev) => ({ ...prev, storeGroupId: event.target.value }))}
-                            options={[
-                              { value: "", label: "— None —" },
-                              ...storeGroupOptions,
-                            ]}
-                          />
-                        ) : null}
                       </>
                     )}
                     <SelectInput

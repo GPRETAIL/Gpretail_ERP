@@ -180,13 +180,13 @@ describe("UserAccess store groups", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /New Store Group/i })).toBeInTheDocument());
   });
 
-  it("labels the Store Group dropdown distinctly from the Access Group dropdown on the create-user form", async () => {
+  it("offers no Store Group on the user form, since the stores are chosen in Company / Stores", async () => {
     renderUserAccess();
     await screen.findByText("Users");
 
     fireEvent.click(screen.getByRole("button", { name: "New" }));
 
     expect(await screen.findByText("Access Group (what they can do)")).toBeInTheDocument();
-    expect(screen.getByText("Store Group (which stores)")).toBeInTheDocument();
+    expect(screen.queryByText("Store Group (which stores)")).toBeNull();
   });
 });
