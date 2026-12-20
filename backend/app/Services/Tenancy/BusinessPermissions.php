@@ -61,6 +61,9 @@ class BusinessPermissions
         if ($controller === 'UserAccessController' && in_array($action, ['getTablePreferences', 'updateTablePreferences'], true)) {
             return 'personal';
         }
+        if ($controller === 'UserAccessController' && $action === 'names') {
+            return 'read'; // names only, for printer routing; the page check still applies
+        }
         if ($this->isLookupRead($request)) {
             return 'read';
         }

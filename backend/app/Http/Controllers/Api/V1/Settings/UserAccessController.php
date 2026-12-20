@@ -84,6 +84,16 @@ class UserAccessController extends Controller
         ]]);
     }
 
+    /** Active users' names only, for choosing a user on Printing Configuration (no admin access needed). */
+    public function names()
+    {
+        $users = $this->scopedUsers()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'email']);
+
+        return response()->json(['success' => true, 'data' => $users->map(fn (User $user) => [
+            'id' => $user->id, 'name' => $user->name ?: $user->email,
+        ])->values()]);
+    }
+
     public function index(Request $request)
     {
         $query = $this->scopedUsers()->with(['store', 'assignedStores:id']);

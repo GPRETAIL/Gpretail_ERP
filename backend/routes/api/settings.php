@@ -79,6 +79,7 @@ Route::post('user-access/store-groups', [UserAccessController::class, 'storeGrou
 Route::put('user-access/store-groups/{id}', [UserAccessController::class, 'storeGroupsUpdate']);
 Route::delete('user-access/store-groups/{id}', [UserAccessController::class, 'storeGroupsDestroy']);
 Route::post('user-access/{id}/force-logout', [UserAccessController::class, 'forceLogout']);
+Route::get('user-access/names', [UserAccessController::class, 'names']);
 Route::get('user-access', [UserAccessController::class, 'index']);
 Route::post('user-access', [UserAccessController::class, 'store']);
 Route::get('user-access/{id}', [UserAccessController::class, 'show']);

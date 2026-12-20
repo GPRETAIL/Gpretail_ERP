@@ -231,12 +231,14 @@ class MobileAccess
         'localPrinterInstaller' => '/settings/printing-configuration', 'localPrinterMeta' => '/settings/printing-configuration',
         'printerConfigsResolve' => '/settings/printing-configuration', 'salesCustomization' => '/sales/customisation',
         'show' => '/hrms/payroll-settings', 'update' => '/hrms/payroll-settings',
+    ], 'UserAccessController' => [
+        'names' => '/settings/printing-configuration', // picking a user for printer routing
     ], 'TaxDeclarationController' => [
         'index' => '/hrms/income-tax', 'show' => '/hrms/income-tax', 'saveFor' => '/hrms/income-tax', 'verify' => '/hrms/income-tax', 'lock' => '/hrms/income-tax',
     ]];
 
     /** Where a controller in ACTION_PAGES sends the actions it does not list (the employee's own page). */
-    private const OWN_PAGES = ['SettingsController' => '/settings/application-settings', 'PosOfflineController' => '/sales/pos-sales', 'StaffMoneyController' => '/hrms/my-claims', 'SeparationController' => '/hrms/my-resignation', 'TaxDeclarationController' => '/hrms/my-tax'];
+    private const OWN_PAGES = ['SettingsController' => '/settings/application-settings', 'UserAccessController' => '/settings/company', 'PosOfflineController' => '/sales/pos-sales', 'StaffMoneyController' => '/hrms/my-claims', 'SeparationController' => '/hrms/my-resignation', 'TaxDeclarationController' => '/hrms/my-tax'];
 
     public function page(Request $request): ?string
     {

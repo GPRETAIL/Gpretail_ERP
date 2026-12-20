@@ -112,9 +112,11 @@ export default function PrintingConfiguration() {
     let cancelled = false;
     const loadUsers = async () => {
       try {
-        const res = await api.get("/user-access");
+        // The user list comes back as data itself (data.users never existed, so the list was always empty).
+        const res = await api.get("/user-access/names");
         if (cancelled) return;
-        setUsers(Array.isArray(res.data?.data?.users) ? res.data.data.users : []);
+        const rows = res.data?.data;
+        setUsers(Array.isArray(rows) ? rows : Array.isArray(rows?.users) ? rows.users : []);
       } catch {
         if (!cancelled) setUsers([]);
       }
@@ -532,7 +534,8 @@ export default function PrintingConfiguration() {
                       <TextField
                         select
                         size="small"
-                        value={route?.user_id || ""}
+                        value={users.some((user) => String(user.id) === String(route?.user_id)) ? route.user_id : ""}
+                        slotProps={{ select: { displayEmpty: true } }}
                         onChange={(event) => {
                           const selectedUser = users.find(
                             (user) => String(user.id) === String(event.target.value || "")

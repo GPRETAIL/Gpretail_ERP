@@ -55,4 +55,17 @@ class SettingsPageAccessTest extends TestCase
         $this->actAs(['/settings/application-settings']);
         $this->getJson('/api/payroll/settings')->assertForbidden();
     }
+
+    public function test_printer_routing_lists_user_names_for_anyone_with_the_printing_page(): void
+    {
+        $this->actAs(['/settings/printing-configuration']);
+        $names = $this->getJson('/api/user-access/names')->assertOk()->json('data');
+        $this->assertNotEmpty($names);
+        $this->assertSame(['id', 'name'], array_keys($names[0]));
+        // The full user admin list stays admin-only.
+        $this->getJson('/api/user-access')->assertForbidden();
+
+        $this->actAs(['/sales/pos-sales']);
+        $this->getJson('/api/user-access/names')->assertForbidden();
+    }
 }
