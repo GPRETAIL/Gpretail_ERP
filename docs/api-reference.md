@@ -1,6 +1,6 @@
 # API reference
 
-Every endpoint under `/api`, grouped by module (784 endpoints). Generated from
+Every endpoint under `/api`, grouped by module (788 endpoints). Generated from
 `php artisan route:list --sort=definition --json`; regenerate it after changing routes.
 
 - Each signed-in endpoint is also served under `/api/v1/...` with the same behaviour.
@@ -18,7 +18,7 @@ Every endpoint under `/api`, grouped by module (784 endpoints). Generated from
 - [Dashboards](#dashboards) (26)
 - [Finance](#finance) (33)
 - [Hr](#hr) (185)
-- [Masters](#masters) (120)
+- [Masters](#masters) (124)
 - [Notifications](#notifications) (11)
 - [Other](#other) (1)
 - [Platform](#platform) (29)
@@ -415,6 +415,10 @@ Every endpoint under `/api`, grouped by module (784 endpoints). Generated from
 | GET | `/api/items/{item}` | ItemController@show | yes |
 | PUT|PATCH | `/api/items/{item}` | ItemController@update | yes |
 | DELETE | `/api/items/{item}` | ItemController@destroy | yes |
+| GET | `/api/services` | ServiceController@index | yes |
+| POST | `/api/services` | ServiceController@store | yes |
+| PUT|PATCH | `/api/services/{service}` | ServiceController@update | yes |
+| DELETE | `/api/services/{service}` | ServiceController@destroy | yes |
 | GET | `/api/products/dashboard-summary` | ProductController@dashboardSummary | yes |
 | GET | `/api/products/barcode/{barcode}` | ProductController@findByBarcode | yes |
 | GET | `/api/products/grouped` | ProductController@groupedSummary | yes |

@@ -80,6 +80,18 @@ class MobileAccessTest extends TestCase
         $this->assertSame(201, $response->status(), $response->getContent());
     }
 
+    public function test_mobile_billing_reaches_services_and_customer_special_prices(): void
+    {
+        [$user, $store, $claims] = $this->fixture();
+        $store->update(['platform_licence_token' => $this->sign(array_replace($claims, ['entitlements' => ['channels' => ['mobile' => true],
+            'sections' => ['masters' => 'all', 'sales' => 'all', 'crm' => 'all']]]))]);
+        $user->update(['module_permissions' => ['masters' => ['view' => true], 'crm' => ['view' => true]]]);
+        $this->clientSession($user->fresh());
+        $this->getJson('/api/services')->assertOk();
+        // Reaches the controller (no such customer) instead of "not available to mobile sessions".
+        $this->getJson('/api/customers/999999/prices')->assertNotFound();
+    }
+
     public function test_me_reports_which_kind_of_session_it_is(): void
     {
         [$user] = $this->fixture();

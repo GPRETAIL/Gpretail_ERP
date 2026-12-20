@@ -10,6 +10,7 @@ use App\Models\PosReturn;
 use App\Models\PosReturnItem;
 use App\Models\PosSale;
 use App\Models\PosSaleItem;
+use App\Models\Product;
 use App\Services\Approvals\ApprovalService;
 use App\Services\Crm\LoyaltyLedger;
 use App\Services\Documents\DocumentNumberService;
@@ -135,6 +136,8 @@ class PosReturnWriter
             ]);
             $approval?->forceFill(['status' => 'used', 'used_at' => now(), 'pos_return_id' => $posReturn->id])->save();
 
+            $services = Product::whereIn('id', array_map(fn ($line) => (int) $line[0]['productId'], $refundLines))
+                ->where('is_service', true)->pluck('id')->flip();
             foreach ($refundLines as [$item, $qty, $price, $taxRate, $discount, $taxAmount, $paid]) {
                 $barcodeId = isset($item['barcodeId']) ? (int) $item['barcodeId'] : null;
 
@@ -152,6 +155,10 @@ class PosReturnWriter
                     'discount' => $discount,
                 ]);
 
+                // A refunded service (stitching, alteration) puts nothing back on the shelf.
+                if ($services->has((int) $item['productId'])) {
+                    continue;
+                }
                 // Locked, audited increment that also keeps available_quantity in sync.
                 $this->stockService->adjust(
                     storeId: $storeId,

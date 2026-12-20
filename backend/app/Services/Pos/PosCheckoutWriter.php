@@ -52,7 +52,7 @@ class PosCheckoutWriter
             // Selling an item this store never stocked: open its stock row at zero so it can go negative.
             foreach ($items as $item) {
                 $key = $item['productId'].':'.(($item['variantId'] ?? null) ?: 0);
-                if (! $stocks->has($key)) {
+                if (! $stocks->has($key) && ! $products->get($item['productId'])?->is_service) {
                     $stocks->put($key, Stock::create(['store_id' => $sale->store_id, 'product_id' => $item['productId'], 'variant_id' => ($item['variantId'] ?? null) ?: null,
                         'quantity' => 0, 'allocated_quantity' => 0, 'available_quantity' => 0]));
                 }
@@ -61,8 +61,10 @@ class PosCheckoutWriter
         $batches = $variantIds ? StockBatch::where('store_id', $sale->store_id)->whereIn('variant_id', $variantIds)
             ->where('remaining_qty', '>', 0)->orderBy('received_at')->orderBy('id')->lockForUpdate()->get()->groupBy('variant_id') : collect();
         $timestamp = now()->toDateTimeString();
-        $lines = $movements = $allocations = $changedStocks = $changedBatches = $shortages = [];
+        $lines = $movements = $allocations = $changedStocks = $changedBatches = $shortages = $movementOf = [];
         foreach ($items as $index => $item) {
+            // A service (stitching, alteration) has no stock: the bill line is written, stock is not touched.
+            $service = (bool) $products->get($item['productId'])?->is_service;
             $qty = (float) $item['qty'];
             $price = (float) $item['price'];
             $discount = (float) ($item['discount'] ?? 0);
@@ -72,7 +74,7 @@ class PosCheckoutWriter
             $stock = $stocks->get($item['productId'].':'.(($item['variantId'] ?? null) ?: 0));
             $before = (float) ($stock->quantity ?? 0);
             $after = $before - $qty;
-            if (! $allowNegative && (! $stock || $after < -0.0005)) {
+            if (! $service && ! $allowNegative && (! $stock || $after < -0.0005)) {
                 if (! $acceptShortage) {
                     throw new InsufficientStockException((int) $item['productId'], $before, $qty);
                 }
@@ -80,7 +82,7 @@ class PosCheckoutWriter
                     'barcode' => $item['barcode'] ?? null, 'qty' => $qty, 'in_stock' => $before,
                     'message' => 'Sold '.round($qty, 3).' but stock showed '.round(max(0, $before), 3).'. Recount this item.'];
             }
-            if ($stock) {
+            if ($stock && ! $service) {
                 // Without the sell-without-stock switch stock never goes below zero; a shortfall is listed for a recount instead.
                 $stock->quantity = $allowNegative ? $after : max(0, $after);
                 $changedStocks[$stock->id] = ['quantity' => $stock->quantity, 'available_quantity' => (float) $stock->quantity - (float) $stock->allocated_quantity];
@@ -92,10 +94,14 @@ class PosCheckoutWriter
                 'subtotal' => ! empty($item['taxInclusive']) ? $lineSub : $lineSub + $lineTax, 'tax_name' => $item['taxName'] ?? null, 'tax_type' => $item['taxType'] ?? null,
                 'cost_price' => $item['cost'] ?? null, 'sales_man_id' => isset($salespeople[(int) ($item['salesManId'] ?? 0)]) ? (int) $item['salesManId'] : null,
                 'sales_man_name' => ($item['salesManName'] ?? null) ?: null,
-                'short_qty' => $allowNegative ? StockRules::shortQty($qty, $after) : 0,
+                'short_qty' => $allowNegative && ! $service ? StockRules::shortQty($qty, $after) : 0,
                 'is_gift' => ! empty($item['isGift']),
                 'created_at' => $timestamp, 'updated_at' => $timestamp,
             ];
+            if ($service) {
+                continue;
+            }
+            $movementOf[$index] = count($movements);
             $movements[] = [
                 'store_id' => $sale->store_id, 'product_id' => $item['productId'], 'variant_id' => $item['variantId'] ?? null,
                 'reference_type' => 'POS_SALE', 'reference_id' => $sale->id, 'type' => 'OUT', 'quantity' => $qty,
@@ -136,7 +142,7 @@ class PosCheckoutWriter
             throw new \LogicException('POS stock audit rows could not be reconciled.');
         }
         foreach ($allocations as &$allocation) {
-            $allocation['stock_transaction_id'] = $ids[$allocation['line']];
+            $allocation['stock_transaction_id'] = $ids[$movementOf[$allocation['line']]];
             unset($allocation['line']);
         }
         unset($allocation);

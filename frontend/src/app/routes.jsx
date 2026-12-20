@@ -23,6 +23,7 @@ const Brand = lazy(() => import("@/features/masters/Brand"));
 const Tax = lazy(() => import("@/features/masters/Tax"));
 const TaxForm = lazy(() => import("@/features/masters/TaxForm"));
 const Transport = lazy(() => import("@/features/masters/Transport"));
+const Services = lazy(() => import("@/features/masters/Services"));
 const TransportForm = lazy(() => import("@/features/masters/TransportForm"));
 const Supplier = lazy(() => import("@/features/masters/Supplier"));
 const Agent = lazy(() => import("@/features/masters/Agent"));
@@ -216,6 +217,8 @@ export const protectedLayoutRoutes = [
   { path: "/masters/hr-configuration/new", render: () => <RedirectPreservingQuery to="/hrms/hr-configuration/new" /> },
   { path: "/masters/product", render: () => <Product /> },
   { path: "/masters/product/new", render: () => <ProductForm /> },
+  // Under Product, so whoever may open Product may open Services (the API maps both to /masters/product).
+  { path: "/masters/product/services", render: () => <Services /> },
   { path: "/masters/product/:code", render: () => <ProductForm /> },
   { path: "/masters/item", render: () => <Item /> },
   { path: "/masters/product-attributes", render: () => <ProductAttributes /> },

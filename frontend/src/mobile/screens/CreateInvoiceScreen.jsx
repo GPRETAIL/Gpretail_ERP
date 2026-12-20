@@ -97,9 +97,11 @@ export default function CreateInvoiceScreen({ onBack }) {
     const controller = new AbortController();
     (async () => {
       try {
-        const [custRes, prodRes] = await Promise.all([
+        const [custRes, prodRes, serviceRes] = await Promise.all([
           api.get("/customers", { params: { limit: 300 }, signal: controller.signal }),
           api.get("/products", { params: { limit: 500 }, signal: controller.signal }),
+          // Services (stitching, alteration) are billed like products; they have no stock.
+          api.get("/services", { signal: controller.signal }).catch(() => ({ data: { data: [] } })),
         ]);
         if (controller.signal.aborted) return;
 
@@ -107,7 +109,11 @@ export default function CreateInvoiceScreen({ onBack }) {
         setCustomers(custList);
         setCachedData("customers_list", custList);
 
-        const prodList = prodRes.data?.data || prodRes.data?.items || [];
+        const services = (serviceRes.data?.data || []).map((service) => ({
+          id: service.id, name: service.name, productCode: service.code, selling_price: service.selling_price,
+          tax: { rate: service.tax_rate }, hsn_code: service.hsn_code, is_service: true,
+        }));
+        const prodList = [...(prodRes.data?.data || prodRes.data?.items || []), ...services];
         setCatalog(prodList);
         setCachedData("products_catalog", prodList);
       } catch {

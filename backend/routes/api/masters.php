@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\Hr\EmployeeController;
 use App\Http\Controllers\Api\V1\Masters\AgentController;
+use App\Http\Controllers\Api\V1\Masters\ServiceController;
 use App\Http\Controllers\Api\V1\Masters\BrandController;
 use App\Http\Controllers\Api\V1\Masters\CategoryController;
 use App\Http\Controllers\Api\V1\Masters\ConfigurationController;
@@ -60,6 +61,7 @@ Route::get('items/grouped', [ItemController::class, 'groupedSummary']);
 Route::apiResource('items', ItemController::class);
 
 // Products Dashboard Summary & Barcode Search
+Route::apiResource('services', ServiceController::class)->except('show')->whereNumber('service');
 Route::get('products/dashboard-summary', [ProductController::class, 'dashboardSummary']);
 Route::get('products/barcode/{barcode}', [ProductController::class, 'findByBarcode']);
 Route::get('products/grouped', [ProductController::class, 'groupedSummary']);

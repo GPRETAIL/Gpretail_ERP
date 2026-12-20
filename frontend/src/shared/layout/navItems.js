@@ -558,6 +558,7 @@ export const navItems = [
     icon: CommandLineIcon,
     subItems: [
       { name: "Product", path: "/masters/product", icon: DocumentTextIcon },
+      { name: "Services", path: "/masters/product/services", icon: DocumentTextIcon },
       { name: "Brand", path: "/masters/brand", icon: StarIcon },
       { name: "Tax", path: "/masters/tax", icon: CreditCardIcon },
       { name: "Transport", path: "/masters/transport", icon: TruckIcon },

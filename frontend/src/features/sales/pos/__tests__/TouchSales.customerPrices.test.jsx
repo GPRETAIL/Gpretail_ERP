@@ -19,6 +19,7 @@ beforeEach(() => {
     url === "/barcodes/physical-stock" ? [{ id: 11, product_id: 2, variant_id: 1, barcode: "SHIRT-1", product_name: "Cotton Shirt", qty: "4", selling_price: "1000.00" }]
       : url === "/customers" ? [{ id: 9, name: "Meena", phone: "9876543210" }]
         : url === "/customers/9/prices" ? [{ product_id: 2, variant_id: null, price: 850 }]
+          : url === "/services" ? [{ id: 30, code: "SRV-0001", name: "Shirt alteration", selling_price: 150, tax_rate: 0 }]
           : url === "/touch-sales/next-bill-no" ? { bill_no: "261220-0001" }
             : [] } }));
   mocks.post.mockResolvedValue({ data: { data: { id: 1, bill_no: "261220-0001" } } });
@@ -54,5 +55,18 @@ it("puts the normal price back when the customer number is cleared", async () =>
   fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
   await waitFor(() => expect(mocks.post).toHaveBeenCalledWith("/pos-sales", expect.objectContaining({
     items: [expect.objectContaining({ productId: 2, price: 1000 })],
+  })));
+});
+
+it("sells a service with no stock and no barcode label", async () => {
+  render(<MemoryRouter><TransferActivityProvider><TouchSales /></TransferActivityProvider></MemoryRouter>);
+  const search = await screen.findByPlaceholderText(/Search product, barcode/);
+  await waitFor(() => expect(mocks.get).toHaveBeenCalledWith("/services"));
+  fireEvent.change(search, { target: { value: "alteration" } });
+  expect(await screen.findByText(/\| Service$/)).toBeInTheDocument();
+  fireEvent.click((await screen.findAllByRole("button", { name: "Add To Cart" }))[0]);
+  fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
+  await waitFor(() => expect(mocks.post).toHaveBeenCalledWith("/pos-sales", expect.objectContaining({
+    items: [expect.objectContaining({ productId: 30, barcodeId: null, price: 150 })],
   })));
 });

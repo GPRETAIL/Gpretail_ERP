@@ -52,6 +52,7 @@ import { Box, Stack, Typography, IconButton, Button, Checkbox, Table, TableHead,
 
 import productTaxRate from "@/features/sales/pos/utils/productTaxRate";
 import { repriceLines, specialPrice, useCustomerPrices } from "./utils/customerPrices";
+import { fetchServiceRows } from "./utils/serviceItems";
 
 // A touch sale is stored as a POS sale (the backend delegates both create and bulk import to
 // PosSaleService), so the import columns are deliberately identical to POS Sale's.
@@ -154,11 +155,12 @@ const TouchSales = () => {
 
   const loadMasterData = useCallback(async () => {
     try {
-      const [barcodesRes, productsRes, customersRes] = await Promise.all([
+      const [barcodesRes, productsRes, customersRes, serviceRows] = await Promise.all([
         // Labels with their real stock: plain /barcodes has no qty, which left this screen with no products.
         api.get("/barcodes/physical-stock", { params: { all: true } }).catch(() => ({ data: { data: [] } })),
         api.get("/products", { params: { limit: 500 } }).catch(() => ({ data: { data: [] } })),
         api.get("/customers", { params: { limit: 300 } }).catch(() => ({ data: { data: [] } })),
+        fetchServiceRows(),
       ]);
 
       const products = productsRes.data?.data || [];
@@ -196,7 +198,7 @@ const TouchSales = () => {
         })
         .filter((row) => row.qty > 0 && row.barcode);
 
-      setStockRows(stock);
+      setStockRows([...stock, ...serviceRows]);
       setCustomers(customersRes.data?.data || []);
     } catch {
       toast.error("Failed to load touch sales data");
@@ -718,6 +720,7 @@ const TouchSales = () => {
       items: cart.map((line) => ({
         productId: line.productId,
         variantId: line.variantId ?? null,
+        // A service line has no barcode label (its stockId is "service:<id>").
         barcodeId: Number(line.stockId) || null,
         barcode: line.barcode,
         productName: line.productName,
@@ -870,7 +873,7 @@ const TouchSales = () => {
                         <Typography sx={{ fontWeight: 600, fontSize: 12.25 }}>{row.productName}</Typography>
                         <Typography sx={{ fontSize: TYPE.small, color: "text.secondary", fontFamily: "monospace" }}>{row.barcode}</Typography>
                         <Typography sx={{ fontSize: TYPE.small, color: "text.secondary", mt: 0.5 }}>
-                          Selling Price: <Box component="b">{formatMoney(row.price)}</Box> | Stock: <Box component="b">{remaining}</Box>
+                          Selling Price: <Box component="b">{formatMoney(row.price)}</Box> | {row.isService ? "Service" : <>Stock: <Box component="b">{remaining}</Box></>}
                         </Typography>
                       </Box>
 

@@ -48,7 +48,8 @@ class ProductController extends Controller
      */
     private function filteredQuery(Request $request)
     {
-        $query = Product::query();
+        // Services have their own list (ServiceController): they have no stock, variants or attributes.
+        $query = Product::query()->where('is_service', false);
 
         // High-Performance FULLTEXT / Indexed Search
         if ($request->filled('search')) {
@@ -124,6 +125,7 @@ class ProductController extends Controller
         if ($request->boolean('dropdown') || $request->input('mode') === 'dropdown') {
             $cap = (int) ($request->input('limit') ?? ($request->boolean('all') ? 25000 : 100));
             $items = StoreQuery::table('products')
+                ->where('products.is_service', false)
                 ->leftJoin('taxes', 'products.tax_id', '=', 'taxes.id')
                 ->leftJoin('brands', 'products.brand_id', '=', 'brands.id')
                 ->leftJoin('categories', 'products.category_id', '=', 'categories.id')

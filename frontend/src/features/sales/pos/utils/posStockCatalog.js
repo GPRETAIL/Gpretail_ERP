@@ -12,8 +12,10 @@ export function mapPosStockRow(row) {
     tax: Number(row.tax ?? row.tax_rate ?? 0), taxName: row.taxName || "", taxType: row.taxType || "",
     requiresQuantityPrompt: Boolean(row.requiresQuantityPrompt),
     hsnCode: row.hsnCode || row.product?.hsn_code || "",
+    // A service (stitching, alteration) has no stock; the server lists it as always available.
+    isService: Boolean(row.isService),
   };
 }
 
-export const posStockOptions = rows => rows.map(row => ({ value: row.id, label: `${row.productName}${row.barcode ? ` · ${row.barcode}` : ""} (Stock: ${row.qty})` }));
+export const posStockOptions = rows => rows.map(row => ({ value: row.id, label: `${row.productName}${row.barcode ? ` · ${row.barcode}` : ""} ${row.isService ? "(Service)" : `(Stock: ${row.qty})`}` }));
 export const mergePosStockRows = (previous, incoming) => Array.from(new Map([...previous, ...incoming].map(row => [row.id, row])).values());

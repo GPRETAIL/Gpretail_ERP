@@ -22,6 +22,9 @@ class Product extends Model
 
     use HasMasterDetails;
 
+    /** The stock billing screens show for a service: always enough, since a service has no stock. */
+    public const SERVICE_STOCK = 999999;
+
     protected $fillable = [
         'store_id',
         'company_id',
@@ -70,6 +73,7 @@ class Product extends Model
         'description',
         'image',
         'is_active',
+        'is_service',
         'created_by',
         'updated_by',
         'parent_product_id',
@@ -88,6 +92,7 @@ class Product extends Model
             'min_stock' => 'integer',
             'max_stock' => 'integer',
             'is_active' => 'boolean',
+            'is_service' => 'boolean',
             'dumping' => 'boolean',
             'cess' => 'boolean',
             'daily_price' => 'boolean',

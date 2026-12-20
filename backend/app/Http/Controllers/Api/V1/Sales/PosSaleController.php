@@ -168,7 +168,8 @@ class PosSaleController extends Controller
                 'selling_price' => (float) $product->selling_price,
                 'mrp' => (float) $product->mrp,
                 'tax_rate' => $product->tax ? $product->tax->rateForPrice((float) $product->selling_price) : 0.00,
-                'stock_qty' => (float) ($product->stocks->sum('quantity') ?? 0),
+                'stock_qty' => $product->is_service ? Product::SERVICE_STOCK : (float) ($product->stocks->sum('quantity') ?? 0),
+                'isService' => (bool) $product->is_service,
                 'product' => $product,
             ],
         ]);
@@ -189,7 +190,7 @@ class PosSaleController extends Controller
             }
         };
         $query = Stock::with(['product.brand', 'product.category', 'product.tax', 'variant:id,barcode'])
-            ->where('store_id', $storeId)
+            ->where('store_id', $storeId)->whereHas('product', fn ($q) => $q->where('is_service', false))
             ->when(! $allowWithoutStock, fn ($q) => $q->where('quantity', '>', 0))
             ->whereHas('product', $matchSearch);
 
@@ -216,7 +217,7 @@ class PosSaleController extends Controller
                     ->setRelation('product', $variant->product)->setRelation('variant', $variant));
             }
             if ($stocks->count() < $limit) {
-                $products = Product::with(['brand', 'category', 'tax'])->where($matchProduct)
+                $products = Product::with(['brand', 'category', 'tax'])->where($matchProduct)->where('is_service', false)
                     ->whereDoesntHave('variants')->whereDoesntHave('stocks', fn ($q) => $q->where('store_id', $storeId))
                     ->orderBy('id')->limit($limit - $stocks->count())->get();
                 foreach ($products as $product) {
@@ -224,6 +225,14 @@ class PosSaleController extends Controller
                         ->setRelation('product', $product)->setRelation('variant', null));
                 }
             }
+        }
+
+        // Services (stitching, alteration) are always sellable: shown with SERVICE_STOCK, never take stock out.
+        $services = Product::with(['tax'])->where('company_id', $storeId)->where('is_service', true)->where($matchSearch)
+            ->orderBy('name')->limit($limit)->get();
+        foreach ($services as $service) {
+            $stocks->push((new Stock(['product_id' => $service->id, 'quantity' => Product::SERVICE_STOCK]))
+                ->setRelation('product', $service)->setRelation('variant', null));
         }
 
         $data = $stocks->map(function ($s) {
@@ -248,6 +257,8 @@ class PosSaleController extends Controller
                 'taxType' => $s->product?->tax?->type,
                 'brandId' => $s->product?->brand_id,
                 'brandName' => $s->product?->brand?->name,
+                'hsnCode' => $s->product?->hsn_code,
+                'isService' => (bool) $s->product?->is_service,
             ];
         });
 

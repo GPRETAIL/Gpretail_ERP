@@ -257,7 +257,10 @@ const LegacyPos = () => {
       const stock = (stockProductsRes.data?.data || [])
         .map((row) => ({
           id: String(row.id),
+          productId: row.productId ?? row.id,
           variantId: row.variantId ?? null,
+          isService: Boolean(row.isService),
+          hsnCode: row.hsnCode || "",
           sellingMode: row.sellingMode || "PIECE",
           requiresQuantityPrompt: !!row.requiresQuantityPrompt,
           barcode: row.barcode || "",
