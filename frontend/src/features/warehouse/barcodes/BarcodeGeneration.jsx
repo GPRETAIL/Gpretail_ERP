@@ -365,6 +365,28 @@ const BARCODE_SHEET_ROW_GAP_MM = 1;
 // which stays crisp with NearestNeighbor.
 const BARCODE_RENDER_SCALE = 4;
 
+// Chrome often draws a picture nested inside an SVG image as blank when that SVG goes onto a
+// canvas, so the label-printer image draws the QR and barcode as plain shapes instead.
+const buildQrSvgNode = (value, x, y, size) => {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  const qr = QRCode.create(text, { errorCorrectionLevel: "M" });
+  const count = qr.modules.size;
+  const total = count + 2; // one module of white margin each side, as toDataURL's margin: 1
+  const cell = size / total;
+  let path = "";
+  for (let row = 0; row < count; row += 1) {
+    for (let col = 0; col < count; col += 1) {
+      if (qr.modules.data[row * count + col]) path += `M${col + 1} ${row + 1}h1v1h-1z`;
+    }
+  }
+  return `<g transform="translate(${x} ${y}) scale(${cell})"><rect width="${total}" height="${total}" fill="#ffffff" /><path d="${path}" fill="#000000" shape-rendering="crispEdges" /></g>`;
+};
+
+const inlineSvgNode = (svgMarkup, x, y, width, height) =>
+  String(svgMarkup || "").trim().replace(/^<svg\b([^>]*)>/, (match, attrs) => `<svg${attrs
+    .replace(/\s(?:x|y|width|height|preserveAspectRatio|xmlns)="[^"]*"/g, "")} x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="none">`);
+
 const svgToDataUrl = (svgMarkup) =>
   `data:image/svg+xml;charset=utf-8,${encodeURIComponent(String(svgMarkup || "").trim())}`;
 
@@ -669,7 +691,6 @@ const buildBarcodeSheetSvgMarkup = (markup) => {
   const textStyle = metrics.textStyle;
   const labels = Array.isArray(markup.labels) ? markup.labels : [];
   const customization = markup.customization || {};
-  const qrSources = markup.qrSources || {};
   const storeName = String(markup.storeName || "").trim();
   const labelsPerRow = Math.max(1, Number(metrics.labelsPerRow || 1) || 1);
   const rowGapMm = BARCODE_SHEET_ROW_GAP_MM;
@@ -945,7 +966,7 @@ const buildBarcodeSheetSvgMarkup = (markup) => {
       }
       const barX = stripLeftPx + ((stripWidthPx - barWidthPx) / 2);
       const barY = cursorY;
-      nodes.push(`<image x="${barX}" y="${barY}" width="${barWidthPx}" height="${barHeightPx}" href="${svgToDataUrl(barcodeMarkup)}" preserveAspectRatio="none" />`);
+      nodes.push(inlineSvgNode(barcodeMarkup, barX, barY, barWidthPx, barHeightPx));
       cursorY = barY + barHeightPx + codeTextMarginTopPx;
 
       const codeTextFontSizePx = mmToPx(metrics.codeTextFontMm);
@@ -1000,12 +1021,11 @@ const buildBarcodeSheetSvgMarkup = (markup) => {
         ? labelWidthPx - bodyPadXPx - codeColumnPx
         : bodyPadXPx;
     const codeCenterX = codeX + (codeColumnPx / 2);
-    const qrHref = qrSources[label.key] || "";
 
     // Only QR ("code") labels reach here - Code39 ("barcode") labels return early above via their
     // own full-width strip layout.
     const codeGroup = `
-      <image x="${codeCenterX - (qrSizePx / 2)}" y="${centerY - (qrSizePx / 2)}" width="${qrSizePx}" height="${qrSizePx}" href="${qrHref}" preserveAspectRatio="xMidYMid meet" />
+      ${buildQrSvgNode(label.codeValue, codeCenterX - (qrSizePx / 2), centerY - (qrSizePx / 2), qrSizePx)}
       ${buildTextNode({
         text: label.codeValue,
         x: codeCenterX,
@@ -1320,7 +1340,14 @@ export const printWarehouseBarcodeLabels = async ({ labels, qrSources, customiza
   previewWindow.document.write(buildBarcodeSheetDocumentHtml(sheetMarkup));
   previewWindow.document.close();
   // Printed from here rather than by a script inside the popup: the popup inherits the app CSP, which blocks inline scripts.
-  const printSheet = () => { previewWindow.focus(); previewWindow.print(); };
+  // Chrome prints a picture it has not drawn yet as an empty box, so wait for the QR pictures first.
+  const printSheet = async () => {
+    const images = [...previewWindow.document.images];
+    await Promise.all(images.map((img) => (img.decode ? img.decode().catch(() => {}) : Promise.resolve())));
+    await new Promise((resolve) => previewWindow.setTimeout(resolve, 300));
+    previewWindow.focus();
+    previewWindow.print();
+  };
   if (previewWindow.document.readyState === "complete") printSheet();
   else previewWindow.addEventListener("load", printSheet, { once: true });
   return { ok: true, message: null };
