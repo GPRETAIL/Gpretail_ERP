@@ -3198,7 +3198,7 @@ const DirectPurchaseEntry = () => {
           {/* Bottom Totals Bar */}
           <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", px: 3, py: 1.5, bgcolor: "background.paper", borderTop: 1, borderColor: "divider", fontSize: 12.25, fontWeight: 700 }}>
             <Typography sx={{ color: "text.primary", fontSize: 14 }}>TOTAL</Typography>
-            <Stack direction="row" spacing={3} sx={{ alignItems: "center" }}>
+            <Stack direction="row" sx={{ alignItems: "center", whiteSpace: "nowrap", flexWrap: "wrap", columnGap: 3, rowGap: 0.5 }}>
               <Box component="span" sx={{ color: "text.primary" }}>Qty <Box component="span" sx={{ color: "error.main", ml: 0.5 }}>{itemTotals.qty}</Box></Box>
               <Box component="span" sx={{ color: "text.primary" }}>Gross <Box component="span" sx={{ color: "error.main", ml: 0.5 }}>{itemTotals.gross.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}</Box></Box>
               <Box component="span" sx={{ color: "text.primary" }}>Discount <Box component="span" sx={{ color: "error.main", ml: 0.5 }}>{itemTotals.discount.toFixed(2)}</Box></Box>
@@ -3208,16 +3208,15 @@ const DirectPurchaseEntry = () => {
                 // The supplier's bill against the items at cost with purchase tax (no margin), so the invoice can be checked before saving.
                 const atCost = round2(itemTotals.billValue);
                 const bill = round2(invoiceSummary.total);
-                const matches = Math.abs(atCost - bill) <= 0.009;
+                const gap = round2(bill - atCost);
+                const matches = Math.abs(gap) <= 0.009;
                 const fmt = (value) => value.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+                // Below the bill usually means a product line is still missing; above it means extra or wrong rows.
+                const status = matches ? "Matches" : gap > 0 ? `${fmt(gap)} still to add` : `Over by ${fmt(-gap)}`;
                 return (
-                  <Box component="span" data-testid="bill-check" sx={{ color: "text.primary", borderLeft: 1, borderColor: "divider", pl: 1.5 }}>
-                    At cost <Box component="span" sx={{ ml: 0.5 }}>{fmt(atCost)}</Box>
-                    <Box component="span" sx={{ mx: 0.75, color: "text.secondary" }}>|</Box>
-                    Bill <Box component="span" sx={{ ml: 0.5 }}>{fmt(bill)}</Box>
-                    <Box component="span" sx={{ ml: 0.75, color: matches ? "success.main" : "error.main" }}>
-                      {matches ? "Matches" : `Differs by ${fmt(Math.abs(atCost - bill))}`}
-                    </Box>
+                  <Box component="span" data-testid="bill-check" sx={{ color: "text.primary", whiteSpace: "nowrap", borderLeft: 1, borderColor: "divider", pl: 1.5 }}>
+                    Bill <Box component="span" sx={{ color: "primary.main", fontSize: 14, ml: 0.5 }}>{fmt(bill)}</Box>
+                    <Box component="span" sx={{ ml: 1, color: matches ? "success.main" : gap > 0 ? "warning.main" : "error.main" }}>{status}</Box>
                   </Box>
                 );
               })()}
