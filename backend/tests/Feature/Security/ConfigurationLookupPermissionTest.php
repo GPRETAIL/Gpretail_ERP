@@ -27,7 +27,10 @@ class ConfigurationLookupPermissionTest extends TestCase
             $this->getJson('/api/configurations/card_types')->assertJsonPath('data.0.name', 'Visa');
             $this->getJson('/api/configurations/rustdesk_server_key')->assertForbidden();
             $this->getJson('/api/configurations')->assertForbidden();
-            $this->postJson('/api/configurations/card_types', ['name' => 'Amex'])->assertForbidden();
+            // Configuration lists are master data: a manager may add to them like brands; cashier and supervisor may not.
+            $add = $this->postJson('/api/configurations/card_types', ['name' => "Amex {$role}"]);
+            $role === 'manager' ? $add->assertSuccessful() : $add->assertForbidden();
+            $this->postJson('/api/configurations/openai_api_key', ['name' => 'x'])->assertForbidden();
         }
     }
 

@@ -14,6 +14,11 @@ class BusinessPermissions
     private const ADMINISTRATION = ['ThemeWorkspaceController', 'BackupController', 'SettingsController', 'ConfigurationController', 'CompanyController', 'StoreController', 'UserAccessController', 'StoreActivationController', 'SyncController', 'LoginSessionController', 'MessagingSettingsController', 'ReportScheduleController'];
 
     /** Dropdown lists the counter, CRM and HR screens load; every other configuration key (remote support, AI keys) stays admin-only. */
+    private const MASTER_LIST_ACTIONS = ['storeType', 'showType', 'updateType', 'destroyType', 'bulkImport'];
+
+    /** The lists on Masters > Configuration (not its Settings or Offline Client entries); anything else saved there, such as keys, stays admin-only. */
+    private const MASTER_LISTS = ['additional_charges', 'address_type', 'agent_type', 'area_group_1', 'area_group_2', 'asset_types', 'auto_number', 'bank', 'bundle_rack', 'buyer_group', 'card_types', 'city', 'counter', 'country', 'courier_type', 'crm_sources', 'crm_visiting', 'customer_category', 'customer_group', 'delivery_location', 'discount_remark', 'district', 'document_import', 'document_type', 'expenses_type', 'food_counter', 'job_work_charge', 'lead_event', 'lead_priority', 'lead_status', 'loan_provider', 'location', 'po_type', 'prf_reason', 'priority', 'purchase_type', 'return_reason', 'sale_area', 'sale_reason', 'seasons', 'state', 'supplier_group', 'swipping_machine', 'tailoring_charge', 'tailoring_unit', 'tds_group', 'upi_provider', 'vendor', 'voucher_type'];
+
     public const LOOKUP_CONFIGURATIONS = ['city', 'state', 'country', 'location', 'bank', 'card_types', 'upi_provider', 'customer_category', 'sale_area', 'return_reason', 'vendor', 'agent_type', 'additional_charges', 'bundle_rack'];
 
     /** HRMS actions on the signed-in user's own record: their check-in and their leave (always allowed, like notifications). */
@@ -66,6 +71,9 @@ class BusinessPermissions
         }
         if ($this->isLookupRead($request)) {
             return 'read';
+        }
+        if ($this->isMasterListEdit($request)) {
+            return $read ? 'read' : 'masters.write'; // Masters > Configuration lists (counter, location, floor and so on)
         }
         // Warehouse Customisation (label layout, print mode, sell-without-stock) is a store setting.
         if (! $read && $controller === 'WarehouseReportController' && $action === 'warehouseCustomization') {
@@ -164,6 +172,31 @@ class BusinessPermissions
     public function isHrSelfService(Request $request): bool
     {
         return in_array($request->route()?->getActionMethod(), self::HR_SELF_SERVICE[class_basename($request->route()?->getControllerClass() ?? '')] ?? [], true);
+    }
+
+    /** The Masters > Configuration screen's own lists; app settings and AI keys saved by key stay admin-only. */
+    public function isMasterListEdit(Request $request): bool
+    {
+        return class_basename($request->route()?->getControllerClass() ?? '') === 'ConfigurationController'
+            && in_array($request->route()?->getActionMethod(), self::MASTER_LIST_ACTIONS, true)
+            && in_array(strtolower(str_replace('-', '_', (string) $request->route('type'))), self::MASTER_LISTS, true);
+    }
+
+    /**
+     * Settings work a page tick never unlocks, only an admin role: giving permissions (users, approval limits),
+     * restoring or taking out the whole database, and anything holding keys or passwords.
+     */
+    public function isAdminOnly(Request $request): bool
+    {
+        $action = $request->route()?->getActionMethod() ?? '';
+
+        return match (class_basename($request->route()?->getControllerClass() ?? '')) {
+            'UserAccessController', 'ConfigurationController', 'InvoiceAiController', 'MessagingSettingsController' => true,
+            'ApprovalController' => $action === 'updateLimits',
+            'AuthController' => str_starts_with($action, 'localServer'),
+            'BackupController' => in_array($action, ['restore', 'import', 'download', 'settings', 'cloudTest'], true),
+            default => false,
+        };
     }
 
     public function isLookupRead(Request $request): bool

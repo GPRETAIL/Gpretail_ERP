@@ -68,4 +68,32 @@ class SettingsPageAccessTest extends TestCase
         $this->actAs(['/sales/pos-sales']);
         $this->getJson('/api/user-access/names')->assertForbidden();
     }
+
+    public function test_masters_configuration_lists_save_with_the_page_tick_but_secrets_stay_admin_only(): void
+    {
+        $this->actAs(['/masters/configuration']);
+        $id = $this->postJson('/api/configurations/counter', ['name' => 'SALES', 'code' => '1', 'is_active' => true])
+            ->assertSuccessful()->json('data.id');
+        $this->putJson("/api/configurations/counter/{$id}", ['name' => 'SALES 2', 'code' => '1'])->assertSuccessful();
+        $this->postJson('/api/configurations/openai_api_key', ['name' => 'x'])->assertForbidden();
+
+        $this->actAs(['/sales/pos-sales']);
+        $this->putJson("/api/configurations/counter/{$id}", ['name' => 'SALES 3', 'code' => '1'])->assertForbidden();
+    }
+
+    public function test_a_ticked_settings_page_works_for_any_role_except_admin_only_work(): void
+    {
+        // Report scheduler follows its tick: the request reaches the form check (422), not a role refusal (403).
+        $this->actAs(['/settings/scheduler']);
+        $this->postJson('/api/report-schedules', [])->assertUnprocessable();
+
+        // Ticked or not, these stay with admins: users, backup restore, and pages holding keys.
+        $this->actAs(['/settings/company', '/settings/backup', '/settings/messaging']);
+        $this->postJson('/api/user-access', ['name' => 'x'])->assertForbidden();
+        $this->postJson('/api/backups/1/restore')->assertForbidden();
+        $this->putJson('/api/messaging-settings/sms', [])->assertForbidden();
+
+        $this->actAs(['/sales/pos-sales']);
+        $this->postJson('/api/report-schedules', [])->assertForbidden();
+    }
 }

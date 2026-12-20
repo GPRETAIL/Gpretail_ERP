@@ -21,7 +21,9 @@ class AuthorizeBusinessAction
             $permissions = app(BusinessPermissions::class);
             $ability = $permissions->ability($request);
             $explicitGrant = $user->is_active && ($user->module_permissions !== null || $user->page_permissions !== null) && $access->page($request)
-                && in_array($ability, ['read', 'costs.view', 'hr.view', 'hr.manage', 'payroll.view', 'payroll.manage', 'masters.write', 'sales.post', 'purchases.post', 'transactions.delete', 'transactions.approve', 'reports.export'], true);
+                && (in_array($ability, ['read', 'costs.view', 'hr.view', 'hr.manage', 'payroll.view', 'payroll.manage', 'masters.write', 'sales.post', 'purchases.post', 'transactions.delete', 'transactions.approve', 'reports.export'], true)
+                    // A ticked Settings page works for any role, except the admin-only work listed in isAdminOnly.
+                    || ($ability === 'settings.manage' && ! $permissions->isAdminOnly($request)));
             if (! $explicitGrant && ! $permissions->allows($user, $ability, $request->attributes->get('authenticated_sync_replay', false))) {
                 return response()->json(['success' => false, 'code' => 'PERMISSION_DENIED', 'message' => 'Your role does not permit this action.', 'required_permission' => $ability], 403);
             }
