@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\V1\Settings;
 use App\Http\Controllers\Controller;
 use App\Models\PlatformActivation;
 use App\Models\Store;
+use App\Models\User;
+use App\Services\Auth\LoginSessions;
 use App\Services\Platform\StoreLicenceVerifier;
 use App\Services\Tenancy\StoreContext;
 use Carbon\Carbon;
@@ -79,7 +81,14 @@ class StoreController extends Controller
         $limit = $request->integer('limit', 500);
         $stores = $query->orderBy('id')->limit($limit)->get();
 
-        $formatted = $stores->map(fn ($store) => $this->formatStore($store));
+        // Each store's own administrator and whether they are signed in, for the Company list's Logged column.
+        $admins = User::whereIn('store_id', $stores->pluck('id'))->where('role', 'admin')->orderBy('id')
+            ->get(['id', 'name', 'email', 'store_id'])->unique('store_id')->keyBy('store_id');
+        $signedIn = LoginSessions::signedInUserIds($admins->pluck('id')->all());
+        $formatted = $stores->map(fn ($store) => $this->formatStore($store) + ['admin_user' => ($admin = $admins->get($store->id)) ? [
+            'id' => $admin->id, 'name' => $admin->name, 'email' => $admin->email,
+            'login_status' => isset($signedIn[$admin->id]) ? 'logged_in' : 'logged_out',
+        ] : null]);
 
         return response()->json([
             'success' => true,

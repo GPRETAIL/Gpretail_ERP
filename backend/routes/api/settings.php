@@ -4,8 +4,8 @@ use App\Http\Controllers\Api\V1\Platform\StoreActivationController;
 use App\Http\Controllers\Api\V1\Settings\BackupController;
 use App\Http\Controllers\Api\V1\Settings\LoginSessionController;
 use App\Http\Controllers\Api\V1\Settings\MessagingSettingsController;
-use App\Http\Controllers\Api\V1\Settings\ReportScheduleController;
 use App\Http\Controllers\Api\V1\Settings\RemoteSupportController;
+use App\Http\Controllers\Api\V1\Settings\ReportScheduleController;
 use App\Http\Controllers\Api\V1\Settings\SettingsController;
 use App\Http\Controllers\Api\V1\Settings\StoreController;
 use App\Http\Controllers\Api\V1\Settings\ThemeWorkspaceController;
@@ -39,7 +39,7 @@ Route::get('companies/{id}/theme-presets', [SettingsController::class, 'listThem
 Route::post('companies/{id}/theme-presets', [SettingsController::class, 'saveThemePreset']);
 Route::post('companies/{id}/theme-presets/{presetId}/apply', [SettingsController::class, 'applyThemePreset']);
 Route::delete('companies/{id}/theme-presets/{presetId}', [SettingsController::class, 'deleteThemePreset']);
-Route::post('companies/{id}/force-logout', [UserAccessController::class, 'forceLogout']);
+Route::post('companies/{id}/force-logout', [UserAccessController::class, 'forceLogoutStoreAdmin']);
 Route::get('companies/{id}', [StoreController::class, 'show']);
 Route::put('companies/{id}', [StoreController::class, 'update']);
 Route::delete('companies/{id}', [StoreController::class, 'destroy']);
