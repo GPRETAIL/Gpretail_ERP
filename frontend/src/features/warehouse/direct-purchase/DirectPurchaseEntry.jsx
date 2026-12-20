@@ -405,6 +405,18 @@ const aggregateJumpDetails = (details = []) => {
   };
 };
 
+// What the supplier bills for a line: cost x qty, less discount, plus purchase tax. The Amount
+// column is the selling value (cost plus margin), which the supplier's bill never includes.
+// eslint-disable-next-line react-refresh/only-export-components -- tested directly
+export const supplierBillValue = (item) => {
+  const details = Array.isArray(item?.jumpDetails) ? item.jumpDetails : [];
+  if (details.length > 0) {
+    return details.reduce((sum, detail) => sum + (detail.cost * detail.qty * (1 + (detail.purchaseTaxPerc || 0) / 100)), 0);
+  }
+  const taxable = Math.max(0, (Number(item?.cost) || 0) * (Number(item?.qty) || 0) - (Number(item?.discount) || 0));
+  return taxable * (1 + (Number(item?.purchaseTaxPerc) || 0) / 100);
+};
+
 const computeDirectPurchaseItem = (item, productsById) => {
   const jumpDetails = normalizeJumpDetails(item?.jumpDetails ?? item?.jumpSizes, {
     cost: item?.cost,
@@ -2279,8 +2291,9 @@ const DirectPurchaseEntry = () => {
           discount: acc.discount + item.discount,
           tax: acc.tax + item.taxAmount,
           net: acc.net + item.amount,
+          billValue: acc.billValue + supplierBillValue(item),
         }),
-        { qty: 0, gross: 0, discount: 0, tax: 0, net: 0 }
+        { qty: 0, gross: 0, discount: 0, tax: 0, net: 0, billValue: 0 }
       ),
     [calculatedItems]
   );
@@ -2461,9 +2474,9 @@ const DirectPurchaseEntry = () => {
     if (!form.companyId) { showToast("error", "Company is required"); return; }
     if (!form.supplierId) { showToast("error", "Supplier is required"); return; }
     if (items.length === 0) { showToast("error", "Add at least one item"); return; }
-    const mismatchAmount = round2(Math.abs(invoiceSummary.total - itemTotals.net));
+    const mismatchAmount = round2(Math.abs(invoiceSummary.total - round2(itemTotals.billValue)));
     if (forceMismatch !== true && mismatchAmount > 0.009) {
-      setInvoiceMismatchConfirm({ open: true, difference: mismatchAmount });
+      setInvoiceMismatchConfirm({ open: true, difference: mismatchAmount, bill: invoiceSummary.total, items: round2(itemTotals.billValue) });
       return;
     }
 
@@ -3191,6 +3204,23 @@ const DirectPurchaseEntry = () => {
               <Box component="span" sx={{ color: "text.primary" }}>Discount <Box component="span" sx={{ color: "error.main", ml: 0.5 }}>{itemTotals.discount.toFixed(2)}</Box></Box>
               <Box component="span" sx={{ color: "text.primary" }}>Tax <Box component="span" sx={{ color: "error.main", ml: 0.5 }}>{itemTotals.tax.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}</Box></Box>
               <Box component="span" sx={{ color: "text.primary" }}>Net <Box component="span" sx={{ color: "primary.main", fontSize: 14, ml: 0.5 }}>{itemTotals.net.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}</Box></Box>
+              {(() => {
+                // The supplier's bill against the items at cost with purchase tax (no margin), so the invoice can be checked before saving.
+                const atCost = round2(itemTotals.billValue);
+                const bill = round2(invoiceSummary.total);
+                const matches = Math.abs(atCost - bill) <= 0.009;
+                const fmt = (value) => value.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+                return (
+                  <Box component="span" data-testid="bill-check" sx={{ color: "text.primary", borderLeft: 1, borderColor: "divider", pl: 1.5 }}>
+                    At cost <Box component="span" sx={{ ml: 0.5 }}>{fmt(atCost)}</Box>
+                    <Box component="span" sx={{ mx: 0.75, color: "text.secondary" }}>|</Box>
+                    Bill <Box component="span" sx={{ ml: 0.5 }}>{fmt(bill)}</Box>
+                    <Box component="span" sx={{ ml: 0.75, color: matches ? "success.main" : "error.main" }}>
+                      {matches ? "Matches" : `Differs by ${fmt(Math.abs(atCost - bill))}`}
+                    </Box>
+                  </Box>
+                );
+              })()}
             </Stack>
             <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
               <TextField
@@ -3279,7 +3309,7 @@ const DirectPurchaseEntry = () => {
       <ConfirmDialog
         open={invoiceMismatchConfirm.open}
         title="Invoice Value Mismatch"
-        message={`${invoiceMismatchConfirm.difference.toFixed(2)} amount different in invoice amount do you want to continue`}
+        message={`The supplier bill is ${Number(invoiceMismatchConfirm.bill || 0).toFixed(2)}, but the items add up to ${Number(invoiceMismatchConfirm.items || 0).toFixed(2)} at cost with each product's purchase tax (${invoiceMismatchConfirm.difference.toFixed(2)} apart). Margin is not counted. Save anyway?`}
         confirmLabel="OK"
         danger={false}
         onConfirm={() => {

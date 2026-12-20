@@ -8,10 +8,10 @@ use App\Models\Brand;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\Tax;
-use App\Support\GroupAggregationService;
-use App\Support\PaginationService;
 use App\Services\Forms\ProductFormData;
 use App\Services\Tenancy\StoreQuery;
+use App\Support\GroupAggregationService;
+use App\Support\PaginationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -127,6 +127,9 @@ class ProductController extends Controller
             $items = StoreQuery::table('products')
                 ->where('products.is_service', false)
                 ->leftJoin('taxes', 'products.tax_id', '=', 'taxes.id')
+                // Purchase and sales tax are separate choices on the product (5% bought, 1% TCS sold, say).
+                ->leftJoin('taxes as purchase_taxes', 'products.purchase_tax_id', '=', 'purchase_taxes.id')
+                ->leftJoin('taxes as sales_taxes', 'products.sales_tax_id', '=', 'sales_taxes.id')
                 ->leftJoin('brands', 'products.brand_id', '=', 'brands.id')
                 ->leftJoin('categories', 'products.category_id', '=', 'categories.id')
                 ->select([
@@ -149,6 +152,12 @@ class ProductController extends Controller
                     'categories.name as category_name',
                     'taxes.name as tax_name',
                     'taxes.rate as tax_rate',
+                    'products.purchase_tax_id',
+                    'products.sales_tax_id',
+                    'purchase_taxes.name as purchase_tax_name',
+                    'purchase_taxes.rate as purchase_tax_rate',
+                    'sales_taxes.name as sales_tax_name',
+                    'sales_taxes.rate as sales_tax_rate',
                 ])
                 ->when($request->filled('search'), function ($q) use ($request) {
                     $s = trim($request->input('search'));
@@ -171,8 +180,11 @@ class ProductController extends Controller
                     $p->brand = ['id' => $p->brand_id, 'name' => $p->brand_name];
                     $p->category = ['id' => $p->category_id, 'name' => $p->category_name];
                     $p->tax = ['id' => $p->tax_id, 'name' => $p->tax_name, 'rate' => $taxRate, 'tax_percentage' => $taxRate];
-                    $p->purchaseTax = ['id' => $p->tax_id, 'name' => $p->tax_name, 'rate' => $taxRate, 'tax_percentage' => $taxRate];
-                    $p->salesTax = ['id' => $p->tax_id, 'name' => $p->tax_name, 'rate' => $taxRate, 'tax_percentage' => $taxRate];
+                    $taxOf = fn ($id, $name, $rate) => $id
+                        ? ['id' => $id, 'name' => $name, 'rate' => (float) $rate, 'tax_percentage' => (float) $rate]
+                        : $p->tax; // older products only have the single tax
+                    $p->purchaseTax = $taxOf($p->purchase_tax_id, $p->purchase_tax_name, $p->purchase_tax_rate);
+                    $p->salesTax = $taxOf($p->sales_tax_id, $p->sales_tax_name, $p->sales_tax_rate);
 
                     return $p;
                 });
