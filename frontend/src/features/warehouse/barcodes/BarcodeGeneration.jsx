@@ -503,7 +503,7 @@ const buildBarcodeSheetMarkup = ({
       `;
     }).join("");
 
-  const cardsHtml = labels.map((label) => {
+  const cardList = labels.map((label) => {
     // A linear (Code39) barcode is naturally wide/short, unlike a QR's square footprint - forcing
     // it into the same narrow side-column sized for a QR shrinks it in BOTH dimensions to preserve
     // its aspect ratio, collapsing every bar to a fraction of a millimetre and making it unscannable
@@ -616,7 +616,8 @@ const buildBarcodeSheetMarkup = ({
         </div>
       </div>
     `;
-  }).join("");
+  });
+  const cardsHtml = cardList.join("");
 
   const styleMarkup = `
     * { box-sizing: border-box; }
@@ -659,6 +660,7 @@ const buildBarcodeSheetMarkup = ({
   return {
     styleMarkup,
     cardsHtml,
+    cardList,
     metrics,
     sheetWidthMm,
     sheetHeightMm,
@@ -669,22 +671,34 @@ const buildBarcodeSheetMarkup = ({
   };
 };
 
-const buildBarcodeSheetDocumentHtml = (markup) => `
+// A label printer feeds one row of labels at a time, so each row prints as its own page exactly
+// one label tall. One tall page made the printer shrink the whole sheet onto its own paper size.
+const buildBarcodeSheetDocumentHtml = (markup) => {
+  const perRow = Math.max(1, Number(markup.metrics?.labelsPerRow || 1) || 1);
+  const cards = Array.isArray(markup.cardList) ? markup.cardList : [markup.cardsHtml];
+  const rows = [];
+  for (let i = 0; i < cards.length; i += perRow) rows.push(cards.slice(i, i + perRow).join(""));
+  const pageHeightMm = markup.metrics?.labelHeightMm || markup.sheetHeightMm;
+  return `
   <!DOCTYPE html>
   <html>
     <head>
       <title>Barcode Sticker Preview</title>
       <style>
-        @page { margin: 0; size: ${markup.sheetWidthMm}mm ${markup.sheetHeightMm}mm; }
-        html, body { width: ${markup.sheetWidthMm}mm; min-height: ${markup.sheetHeightMm}mm; }
+        @page { margin: 0; size: ${markup.sheetWidthMm}mm ${pageHeightMm}mm; }
+        html, body { width: ${markup.sheetWidthMm}mm; }
         ${markup.styleMarkup}
+        .sheet { height: ${pageHeightMm}mm; overflow: hidden; break-after: page; page-break-after: always; }
+        .sheet:last-child { break-after: auto; page-break-after: auto; }
+        @media screen { .sheet { margin-bottom: ${BARCODE_SHEET_ROW_GAP_MM}mm; } }
       </style>
     </head>
     <body>
-      <div class="sheet">${markup.cardsHtml}</div>
+      ${rows.map((row) => `<div class="sheet">${row}</div>`).join("")}
     </body>
   </html>
 `;
+};
 
 const buildBarcodeSheetSvgMarkup = (markup) => {
   const metrics = markup.metrics;
