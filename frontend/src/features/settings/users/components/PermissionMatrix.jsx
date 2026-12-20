@@ -7,6 +7,7 @@ import {
   PERMISSION_ACTIONS,
 } from "@/features/auth/utils/pagePermissionCatalog";
 import { buildSectionActionState } from "@/features/settings/users/utils/permissionMatrixActions";
+import InfoHint from "@/shared/components/InfoHint";
 
 // Shared Page Access permission matrix. Extracted from settings/UserAccess so the
 // same section/page × view/add/edit/delete grid can be reused by the owner/admin
@@ -118,8 +119,10 @@ const PermissionMatrix = ({ permissions, disabled = false, entitlements = null, 
     <Box sx={{ display: "flex", height: "100%", minHeight: 0, flexDirection: "column", borderRadius: "3.5px", border: "1px solid", borderColor: "divider", bgcolor: "background.paper" }}>
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: 1, borderColor: "divider", px: 1.5, py: 1 }}>
         <Box>
-          <Typography component="h2" sx={{ fontSize: 16, fontWeight: 700, color: "text.primary" }}>Page Access</Typography>
-          <Typography sx={{ fontSize: 12, color: "text.secondary" }}>Select permissions by section and page.</Typography>
+          <Box sx={{ display: "flex", alignItems: "center" }}>
+            <Typography component="h2" sx={{ fontSize: 16, fontWeight: 700, color: "text.primary" }}>Page Access</Typography>
+            <InfoHint label="About Page Access">Select permissions by section and page.</InfoHint>
+          </Box>
         </Box>
         {disabled ? <Typography sx={{ fontSize: 12, fontWeight: 600, color: "warning.dark" }}>Using selected access group</Typography> : null}
       </Box>

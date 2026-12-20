@@ -644,10 +644,10 @@ export default function BarcodeCustomisation() {
           <Box sx={{ position: "sticky", top: 0, zIndex: 20, borderRadius: "10.5px", border: "1px solid", borderColor: "divider", bgcolor: (theme) => alpha(theme.palette.background.paper, 0.95), px: 2.5, py: 2.5, boxShadow: 1, backdropFilter: "blur(8px)" }}>
             <Stack direction="row" spacing={2} sx={{ flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between" }}>
               <Box>
-                <Typography sx={{ fontSize: 17.5, fontWeight: 600, color: "text.primary" }}>Warehouse Customisation</Typography>
-                <Typography sx={{ mt: 0.5, maxWidth: 640, fontSize: 12.25, lineHeight: 1.6, color: "text.secondary" }}>
-                  Control barcode sticker layout for warehouse label preview and print.
-                </Typography>
+                <Box sx={{ display: "flex", alignItems: "center" }}>
+                  <Typography sx={{ fontSize: 17.5, fontWeight: 600, color: "text.primary" }}>Warehouse Customisation</Typography>
+                  <InfoHint label="About Warehouse Customisation">Control barcode sticker layout for warehouse label preview and print.</InfoHint>
+                </Box>
               </Box>
               <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", alignItems: "center" }}>
                 {companyOptions && companyOptions.length > 1 && (

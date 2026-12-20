@@ -17,6 +17,7 @@ import { buildBarcodeSheetPreviewHtml, buildLabelQrSources, printWarehouseBarcod
 import { employeeStickerLabels } from "@/features/sales/employee-sticker/utils/employeeStickerLabels";
 import { applyEmployeeStickerSize, effectiveEmployeeStickerSize, formatEmployeeStickerSize } from "@/features/sales/employee-sticker/utils/employeeStickerSize";
 import EmployeeStickerSizeDialog from "@/features/sales/employee-sticker/components/EmployeeStickerSizeDialog";
+import InfoHint from "@/shared/components/InfoHint";
 
 /**
  * Sales > Employee Sticker: a QR or barcode sticker per salesperson. At the POS the Salesperson field reads it, so each
@@ -120,7 +121,7 @@ export default function EmployeeSticker() {
     <Box sx={{ height: "100%", display: "flex", flexDirection: "column", bgcolor: "background.default", color: "text.primary" }}>
       <PageHeader
         onBack={() => navigate("/sales")}
-        title={<Breadcrumbs items={[{ label: "Sales", onClick: () => navigate("/sales") }, { label: "Employee Sticker" }]} />}
+        title={<Box sx={{ display: "flex", alignItems: "center" }}><Breadcrumbs items={[{ label: "Sales", onClick: () => navigate("/sales") }, { label: "Employee Sticker" }]} /><InfoHint label="About Employee Sticker">Tick the salespeople and print their stickers. At the POS, scan the sticker in the Salesperson field after each item (switch it on in Sales Customisation) to credit the sale for incentives.</InfoHint></Box>}
         actions={(
           <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
             <ToggleButtonGroup size="small" exclusive value={printAs} onChange={(_e, value) => value && setCodeType(value)} aria-label="Print as">
@@ -139,10 +140,6 @@ export default function EmployeeSticker() {
       />
 
       <Box sx={{ ...masterSearchAreaSx, display: "flex", flexDirection: "column", gap: 1 }}>
-        <Alert severity="info" sx={{ py: 0 }}>
-          Tick the salespeople and print their stickers. At the POS, scan the sticker in the Salesperson field after each item
-          (switch it on in Sales Customisation) to credit the sale for incentives.
-        </Alert>
         <SearchGridPanel>
           <FilterableDataTable
             rows={grid.rows}

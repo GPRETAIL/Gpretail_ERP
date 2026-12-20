@@ -11,6 +11,7 @@ import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import SearchGridPanel from "@/shared/components/SearchGridPanel";
 import useSearchGrid from "@/shared/hooks/useSearchGrid";
 import { qty } from "@/features/store/utils/purchaseOrderPrint";
+import InfoHint from "@/shared/components/InfoHint";
 
 /**
  * Analytical > Reorder Status: items at or below their reorder level in the selected store, what is
@@ -70,14 +71,13 @@ export default function ReorderStatus() {
 
   return (
     <Box sx={{ p: 1, display: "flex", flexDirection: "column", gap: 1.5, height: "100%", minHeight: 0 }}>
-      <PageHeader onBack={() => navigate("/analytical")} title={<Breadcrumbs items={[{ label: "Analytical", onClick: () => navigate("/analytical") }, { label: "Reorder Status" }]} />}
+      <PageHeader onBack={() => navigate("/analytical")} title={<Box sx={{ display: "flex", alignItems: "center" }}><Breadcrumbs items={[{ label: "Analytical", onClick: () => navigate("/analytical") }, { label: "Reorder Status" }]} /><InfoHint label="About Reorder Status">Items whose stock is at or below their <b>Auto PO Min</b> (else Re-Order Min) on the item master. Quantities on draft or approved purchase orders are already counted, so nothing is ordered twice.</InfoHint></Box>}
         actions={<Stack direction="row" spacing={1}>
           <Button size="small" startIcon={<RefreshCw size={14} />} onClick={() => { setLoading(true); void load(); }}>Refresh</Button>
           <Button size="small" variant="contained" startIcon={<Sparkles size={14} />} disabled={generating || rows.length === 0} onClick={generate}>{generating ? "Preparing…" : "Generate draft POs"}</Button>
         </Stack>} />
-      {!storeId ? <Alert severity="info">Select a store at the top; reorder levels are checked one store at a time.</Alert> : (
-        <Alert severity="info">Items whose stock is at or below their <b>Auto PO Min</b> (else Re-Order Min) on the item master. Quantities on draft or approved purchase orders are already counted, so nothing is ordered twice.</Alert>
-      )}
+
+      {!storeId && <Alert severity="info">Select a store at the top; reorder levels are checked one store at a time.</Alert>}
       <SearchGridPanel>
         <FilterableDataTable
           rows={grid.rows}

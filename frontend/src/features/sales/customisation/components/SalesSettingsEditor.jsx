@@ -1025,10 +1025,10 @@ export default function SalesSettingsEditor({ section = "sales", onDirtyChange }
           <Box sx={{ ...baseCardSx, position: "sticky", top: 0, zIndex: 20, px: 2.5, py: 2.5 }}>
             <Stack direction="row" sx={{ flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: 2 }}>
               <Box>
-                <Typography sx={{ fontSize: 17.5, fontWeight: 600, color: "text.primary" }}>{receiptOnly ? "Thermal Receipts" : "Sales Customisation"}</Typography>
-                <Typography sx={{ mt: 0.5, maxWidth: 672, fontSize: 12.25, lineHeight: 1.7, color: "text.secondary" }}>
-                  {receiptOnly ? "Store receipt size, layout, fonts, print mode and payment QR settings used by POS printing." : "Manage sales numbering, settlement numbering, default sale status and checkout behaviour."}
-                </Typography>
+                <Box sx={{ display: "flex", alignItems: "center" }}>
+                  <Typography sx={{ fontSize: 17.5, fontWeight: 600, color: "text.primary" }}>{receiptOnly ? "Thermal Receipts" : "Sales Customisation"}</Typography>
+                  <InfoHint label={receiptOnly ? "About Thermal Receipts" : "About Sales Customisation"}>{receiptOnly ? "Store receipt size, layout, fonts, print mode and payment QR settings used by POS printing." : "Manage sales numbering, settlement numbering, default sale status and checkout behaviour."}</InfoHint>
+                </Box>
               </Box>
               <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1 }}>
                 {receiptOnly && <Button type="button" onClick={() => setPreviewOpen(true)} startIcon={<Eye size={16} />} variant="outlined">Preview Receipt</Button>}

@@ -37,6 +37,7 @@ import { TextInput, SelectInput, MultiSelectInput } from "./components/userAcces
 import StoreGroupsDrawer from "@/features/settings/components/StoreGroupsDrawer";
 import ClientAccessDialog from "@/features/settings/components/ClientAccessDialog";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
+import InfoHint from "@/shared/components/InfoHint";
 
 // Intersects two entitlement `sections` maps: a module survives only when both grant it, and page
 // lists are intersected ("all" acts as the full set for that section). Drives the multi-store cap so a
@@ -663,10 +664,10 @@ const UserAccess = () => {
           <SearchGridPanel>
             <Stack direction="row" sx={{ mb: 2, alignItems: "center", justifyContent: "space-between" }}>
               <Box>
-                <Typography component="h2" sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>{listTitle}</Typography>
-                <Typography sx={{ fontSize: 12.25, color: "text.secondary" }}>
-                  {activeTab === "user" ? "Manage user accounts and assigned company access." : "Manage reusable page-access groups."}
-                </Typography>
+                <Box sx={{ display: "flex", alignItems: "center" }}>
+                  <Typography component="h2" sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>{listTitle}</Typography>
+                  <InfoHint label={`About ${listTitle}`}>{activeTab === "user" ? "Manage user accounts and assigned company access." : "Manage reusable page-access groups."}</InfoHint>
+                </Box>
                 {activeTab === "user" && userLimit?.limit ? (
                   <Typography data-testid="user-limit" sx={{ fontSize: 12.25, mt: 0.5, fontWeight: 600, color: userLimit.count > userLimit.limit ? "error.main" : userLimit.count >= userLimit.limit ? "warning.main" : "text.secondary" }}>
                     Users: {userLimit.count} of {userLimit.limit}

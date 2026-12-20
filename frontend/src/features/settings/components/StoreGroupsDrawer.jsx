@@ -7,6 +7,7 @@ import { toast } from "react-toastify";
 import { Box, Button, Drawer, IconButton, Stack, Typography } from "@mui/material";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import { TextInput, MultiSelectInput } from "@/features/settings/users/components/userAccessFormControls";
+import InfoHint from "@/shared/components/InfoHint";
 
 // Store Groups management drawer — a super-admin-only overlay on the User Access page.
 //
@@ -113,15 +114,15 @@ const StoreGroupsDrawer = ({
               <Store size={16} />
             </Box>
           )}
-          <Box>
+          <Box sx={{ display: "flex", alignItems: "center" }}>
             <Typography component="h2" sx={{ fontSize: 13, fontWeight: 600, color: "text.primary" }}>
               {view === "list" ? "Store Groups (which stores)" : editingId ? "Edit Store Group" : "New Store Group"}
             </Typography>
             {view === "list" ? (
-              <Typography sx={{ fontSize: TYPE.small, color: "text.secondary" }}>
+              <InfoHint label="About Store Groups">
                 Group your own stores together, then assign the group to a user so they can access every
                 store in it at once. This is separate from Access Groups, which control what a user can do.
-              </Typography>
+              </InfoHint>
             ) : null}
           </Box>
         </Stack>

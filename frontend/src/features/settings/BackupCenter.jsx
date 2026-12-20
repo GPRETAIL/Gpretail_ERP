@@ -905,8 +905,10 @@ export default function BackupCenter() {
           <Box sx={cardSx}>
             <Stack direction="row" sx={{ mb: 2, alignItems: "center", justifyContent: "space-between", borderBottom: 1, borderColor: "divider", pb: 1 }}>
               <Box>
-                <Typography component="h2" sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>Create Backup</Typography>
-                <Typography sx={{ fontSize: TYPE.small, color: "text.secondary" }}>Run full, incremental or module-wise backups for the selected store scope.</Typography>
+                <Box sx={{ display: "flex", alignItems: "center" }}>
+                  <Typography component="h2" sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>Create Backup</Typography>
+                  <InfoHint label="About Create Backup">Run full, incremental or module-wise backups for the selected store scope.</InfoHint>
+                </Box>
               </Box>
               <Box sx={{ color: "primary.main", display: "inline-flex" }}>
                 <Archive size={20} />
@@ -1050,8 +1052,10 @@ export default function BackupCenter() {
           >
             <Stack direction="row" sx={{ mb: 2, alignItems: "center", justifyContent: "space-between", borderBottom: 1, borderColor: "divider", pb: 1 }}>
               <Box>
-                <Typography component="h2" sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>Storage, Schedule & Retention</Typography>
-                <Typography sx={{ fontSize: TYPE.small, color: "text.secondary" }}>Automatic backups, retention windows and cleanup policy for the selected store scope.</Typography>
+                <Box sx={{ display: "flex", alignItems: "center" }}>
+                  <Typography component="h2" sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>Storage, Schedule & Retention</Typography>
+                  <InfoHint label="About Storage, Schedule & Retention">Automatic backups, retention windows and cleanup policy for the selected store scope.</InfoHint>
+                </Box>
               </Box>
               <Box sx={{ color: "#6366f1", display: "inline-flex" }}>
                 <Cloud size={20} />
@@ -1414,8 +1418,10 @@ export default function BackupCenter() {
           <Box sx={cardSx}>
             <Stack direction="row" sx={{ mb: 2, alignItems: "center", justifyContent: "space-between", borderBottom: 1, borderColor: "divider", pb: 1 }}>
               <Box>
-                <Typography component="h2" sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>Restore & Import</Typography>
-                <Typography sx={{ fontSize: TYPE.small, color: "text.secondary" }}>Restore a saved version or import backups from another system.</Typography>
+                <Box sx={{ display: "flex", alignItems: "center" }}>
+                  <Typography component="h2" sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>Restore & Import</Typography>
+                  <InfoHint label="About Restore & Import">Restore a saved version or import backups from another system.</InfoHint>
+                </Box>
               </Box>
               <Box sx={{ color: "success.main", display: "inline-flex" }}>
                 <Shield size={20} />
@@ -1575,8 +1581,10 @@ export default function BackupCenter() {
         <Box sx={cardSx}>
           <Stack direction="row" sx={{ mb: 2, alignItems: "center", justifyContent: "space-between" }}>
             <Box>
-              <Typography component="h2" sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>Backup History</Typography>
-              <Typography sx={{ fontSize: 12.25, color: "text.secondary" }}>Track created by, time, size, status, storage target, store and module scope.</Typography>
+              <Box sx={{ display: "flex", alignItems: "center" }}>
+                <Typography component="h2" sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>Backup History</Typography>
+                <InfoHint label="About Backup History">Track created by, time, size, status, storage target, store and module scope.</InfoHint>
+              </Box>
             </Box>
           </Stack>
 
@@ -1660,8 +1668,10 @@ export default function BackupCenter() {
         <Box sx={cardSx}>
           <Stack direction="row" sx={{ mb: 2, alignItems: "center", justifyContent: "space-between" }}>
             <Box>
-              <Typography component="h2" sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>Restore History</Typography>
-              <Typography sx={{ fontSize: 12.25, color: "text.secondary" }}>Audit trail of restore operations, status and affected rows.</Typography>
+              <Box sx={{ display: "flex", alignItems: "center" }}>
+                <Typography component="h2" sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>Restore History</Typography>
+                <InfoHint label="About Restore History">Audit trail of restore operations, status and affected rows.</InfoHint>
+              </Box>
             </Box>
           </Stack>
           <SearchGridPanel sx={{ height: "auto", flexShrink: 0 }}>

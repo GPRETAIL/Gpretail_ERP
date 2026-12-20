@@ -6,6 +6,7 @@ import api from "@/shared/api/apiClient";
 import { TYPE } from "@/shared/theme/typeScale";
 import { muiFieldSx } from "@/shared/theme/formControlSizes";
 import { SYNC_STARTED_EVENT } from "@/shared/api/runtimeRouting";
+import InfoHint from "@/shared/components/InfoHint";
 
 const cardSx = { borderRadius: "7px", border: "1px solid", borderColor: "divider", bgcolor: "background.paper", boxShadow: 1 };
 const DEFAULT_CLOUD = "https://dev.gpsoftware.in";
@@ -134,11 +135,10 @@ export default function OnPremConnectionCard({ config, onConnected }) {
     <Box component="section" sx={{ ...cardSx, p: { xs: 2, md: 2.5 } }}>
       <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} sx={{ justifyContent: "space-between", alignItems: { md: "flex-start" } }}>
         <Box>
-          <Typography component="h2" sx={{ fontSize: 14, fontWeight: 600, color: "text.primary" }}>This on-prem server and the cloud</Typography>
-          <Typography sx={{ mt: 0.5, fontSize: 12.25, color: "text.secondary", maxWidth: 720 }}>
-            Counters open the counter address below. When this server is down they keep billing on the cloud at the same
-            address, and come back once both sides are up to date. Staff accounts come from the cloud.
-          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center" }}>
+            <Typography component="h2" sx={{ fontSize: 14, fontWeight: 600, color: "text.primary" }}>This on-prem server and the cloud</Typography>
+            <InfoHint label="About this on-prem server">Counters open the counter address below. When this server is down they keep billing on the cloud at the same address, and come back once both sides are up to date. Staff accounts come from the cloud.</InfoHint>
+          </Box>
         </Box>
         <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
           {connected && (

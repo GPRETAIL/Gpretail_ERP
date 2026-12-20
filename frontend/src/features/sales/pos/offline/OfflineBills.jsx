@@ -11,6 +11,7 @@ import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import SearchGridPanel from "@/shared/components/SearchGridPanel";
 import useSearchGrid from "@/shared/hooks/useSearchGrid";
+import InfoHint from "@/shared/components/InfoHint";
 
 const money = value => Number(value || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const when = value => (value ? new Date(value).toLocaleString(undefined, { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "-");
@@ -82,7 +83,7 @@ export default function OfflineBills() {
 
   return (
     <Box sx={{ p: 1, display: "flex", flexDirection: "column", gap: 1.5, height: "100%", minHeight: 0 }}>
-      <PageHeader onBack={() => navigate("/sales")} title={<Breadcrumbs items={[{ label: "Sales", onClick: () => navigate("/sales") }, { label: "Offline Bills" }]} />}
+      <PageHeader onBack={() => navigate("/sales")} title={<Box sx={{ display: "flex", alignItems: "center" }}><Breadcrumbs items={[{ label: "Sales", onClick: () => navigate("/sales") }, { label: "Offline Bills" }]} /><InfoHint label="About Offline Bills">Bills saved on a till while it had no internet keep their printed number. These synced with something the server had to accept as-is; check the stock or the bill, then mark it checked.</InfoHint></Box>}
         actions={<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
           <ToggleButtonGroup size="small" exclusive value={status} onChange={(_event, value) => { if (value) { setStatus(value); setLoading(true); } }}>
             <ToggleButton value="open">To check</ToggleButton>
@@ -90,7 +91,6 @@ export default function OfflineBills() {
           </ToggleButtonGroup>
           <Button size="small" startIcon={<RefreshCw size={14} />} onClick={() => { setLoading(true); void load(); }}>Refresh</Button>
         </Stack>} />
-      <Alert severity="info">Bills saved on a till while it had no internet keep their printed number. These synced with something the server had to accept as-is; check the stock or the bill, then mark it checked.</Alert>
       <SearchGridPanel>
         <FilterableDataTable
           rows={grid.rows}

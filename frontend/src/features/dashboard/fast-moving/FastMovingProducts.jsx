@@ -10,6 +10,7 @@ import SearchGridPanel from "@/shared/components/SearchGridPanel";
 import useSearchGrid from "@/shared/hooks/useSearchGrid";
 import { StatusChip } from "@/shared/theme/StatusChip";
 import { defaultRange, fastMovingSummary, MOVEMENT_TONES, qty, shortDate } from "./utils/fastMoving";
+import InfoHint from "@/shared/components/InfoHint";
 
 function Stat({ label, value }) {
   return (
@@ -77,7 +78,7 @@ export default function FastMovingProducts() {
   return (
     <Box sx={{ p: 1, display: "flex", flexDirection: "column", gap: 1.5, height: "100%", minHeight: 0 }}>
       <PageHeader onBack={() => navigate("/dashboard")}
-        title={<Breadcrumbs items={[{ label: "Dashboard", onClick: () => navigate("/dashboard") }, { label: "Fast Moving Products" }]} />}
+        title={<Box sx={{ display: "flex", alignItems: "center" }}><Breadcrumbs items={[{ label: "Dashboard", onClick: () => navigate("/dashboard") }, { label: "Fast Moving Products" }]} /><InfoHint label="About Fast Moving Products">Sold = POS and dealer sales less returns in the {state.days || "selected"} days. Purchased = stock received in the period (purchases, inventory entries, transfers). Days to sell = average days from a unit arriving to its sale. Stock lasts = balance at the current pace. Fast: a unit a day or under a month of stock; slow: over three months.</InfoHint></Box>}
         actions={
           <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
             {["from", "to"].map((key) => (
@@ -95,10 +96,6 @@ export default function FastMovingProducts() {
         <Stat label="Fast moving" value={summary.fast} />
         <Stat label="Slow moving" value={summary.slow} />
       </Stack>
-      <Typography variant="caption" color="text.secondary">
-        Sold = POS and dealer sales less returns in the {state.days || "selected"} days. Purchased = stock received in the period (purchases, inventory entries, transfers).
-        Days to sell = average days from a unit arriving to its sale. Stock lasts = balance at the current pace. Fast: a unit a day or under a month of stock; slow: over three months.
-      </Typography>
       <SearchGridPanel>
         <FilterableDataTable
           rows={grid.rows}

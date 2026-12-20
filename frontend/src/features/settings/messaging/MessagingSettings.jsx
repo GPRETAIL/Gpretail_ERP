@@ -6,6 +6,7 @@ import { Mail, MessageCircle, Save, Send, Smartphone } from "lucide-react";
 import api from "@/shared/api/apiClient";
 import PageHeader from "@/shared/components/PageHeader";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
+import InfoHint from "@/shared/components/InfoHint";
 import { CHANNELS, messagingErrorMessage } from "./utils/messagingChannels";
 
 const ICONS = { sms: Smartphone, whatsapp: MessageCircle, email: Mail };
@@ -51,11 +52,11 @@ function ChannelCard({ channel, initial }) {
         <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 0.5 }}>
           <Icon size={18} />
           <Typography sx={{ fontWeight: 700 }}>{channel.title}</Typography>
+          {channel.help && <InfoHint label={`About ${channel.title}`}>{channel.help}</InfoHint>}
           <Box sx={{ flex: 1 }} />
           <FormControlLabel control={<Switch checked={Boolean(form.enabled)} onChange={(e) => setForm((f) => ({ ...f, enabled: e.target.checked }))} />} label={form.enabled ? "On" : "Off"} />
         </Stack>
-        <Typography sx={{ fontSize: 12.5, color: "text.secondary", mb: 1.5 }}>{channel.help}</Typography>
-        <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" } }}>
+        <Box sx={{ mt: 1, display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" } }}>
           {channel.fields.map((field) => (
             <TextField key={field.key} size="small" label={field.label} value={form[field.key] || ""} helperText={field.help || " "}
               type={field.secret ? "password" : "text"} autoComplete="off"
@@ -97,12 +98,16 @@ export default function MessagingSettings() {
   return (
     <Box sx={{ height: "100%", overflow: "auto", bgcolor: "background.default" }}>
       <PageHeader onBack={() => navigate("/settings")} backLabel="Back to settings"
-        title={<Breadcrumbs items={[{ label: "Settings", onClick: () => navigate("/settings") }, { label: "Messaging" }]} />} />
+        title={(
+          <Box sx={{ display: "flex", alignItems: "center" }}>
+            <Breadcrumbs items={[{ label: "Settings", onClick: () => navigate("/settings") }, { label: "Messaging" }]} />
+            <InfoHint label="About Messaging">
+              Customers get a one-time password to approve redeeming loyalty points at POS. Switch on the channels you have an account for; the
+              first one that can reach the customer is used (SMS, then WhatsApp, then email). With none, a supervisor approves the redemption.
+            </InfoHint>
+          </Box>
+        )} />
       <Stack spacing={2} sx={{ p: { xs: 1, md: 2 } }}>
-        <Typography sx={{ fontSize: 13, color: "text.secondary", maxWidth: 900 }}>
-          Customers get a one-time password to approve redeeming loyalty points at POS. Switch on the channels you have an account for; the
-          first one that can reach the customer is used (SMS, then WhatsApp, then email). With none, a supervisor approves the redemption.
-        </Typography>
         {error && <Alert severity="error">{error}</Alert>}
         {/* SMS, WhatsApp and email cards sit side by side on a wide screen and stack on a narrow one. */}
         {data && <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 560px), 1fr))", alignItems: "start" }}>

@@ -14,6 +14,7 @@ import { COLOR_FIELDS, ENTERPRISE_THEMES, STYLE_OPTIONS, isEnterpriseTheme, norm
 import { isTenantAdmin } from "@/features/auth/utils/accessControl";
 import { apiErrorMessage } from "@/shared/api/apiErrorMessage";
 import LoadingSkeleton from "@/shared/components/LoadingSkeleton";
+import InfoHint from "@/shared/components/InfoHint";
 
 function ThemeEditor({ snapshot, prefix, companyScope, mode, reload, token, onBusy, onDirty }) {
   const dispatch = useDispatch();
@@ -86,7 +87,7 @@ function ThemeEditor({ snapshot, prefix, companyScope, mode, reload, token, onBu
   const affectedStores = (meta.stores || []).map(store => store.name);
 
   return <>
-    <PageHeader title="Settings / Themes" actions={<>
+    <PageHeader title={<Box sx={{ display: "flex", alignItems: "center" }}>Settings / Themes<InfoHint label="About Settings / Themes">Light/Dark is controlled by the top-header toggle. Typography applies to screen controls and grids; print formats keep their own settings.</InfoHint></Box>} actions={<>
       <Button disabled={!dirty || busy} onClick={() => { setDraft(original); setAllowedStores(meta.allowed_store_ids || []); }}>Discard</Button>
       <Button disabled={busy || !editable || errors.length > 0} onClick={() => { setPresetName(""); setPresetDialog(true); }}>Save Preset</Button>
       <Button variant="contained" disabled={busy || !editable || errors.length > 0} onClick={() => setPublish("apply")}>{busy ? "Applying…" : "Apply Theme"}</Button>
@@ -94,7 +95,6 @@ function ThemeEditor({ snapshot, prefix, companyScope, mode, reload, token, onBu
     <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", p: 1.5 }}>
       <Alert severity="info" sx={{ mb: 1.5 }}>
         {companyScope ? "Editing the company default. Stores without permitted overrides inherit this theme." : meta.source === "store" ? "Store Override: this store uses its own appearance." : "Inherited from Company. Applying a theme creates a store override."}
-        {" "}Light/Dark is controlled by the existing top-header toggle. Typography applies to screen controls and grids; print formats retain their own settings.
       </Alert>
       {!editable && <Alert severity="warning" sx={{ mb: 1 }}>This store is locked to company branding. Tenant Admin must enable its override in Company Default before it can be customized.</Alert>}
       {dirty && <Alert severity="warning" sx={{ mb: 1 }}>You have unsaved branding changes.</Alert>}
@@ -107,8 +107,10 @@ function ThemeEditor({ snapshot, prefix, companyScope, mode, reload, token, onBu
           <Stack spacing={2} sx={{ pt: 2 }}>
             {section === 0 && <>
               <Box>
-                <Typography component="h2" sx={{ fontSize: 13, fontWeight: 700 }}>Enterprise Themes</Typography>
-                <Typography sx={{ fontSize: 12, color: "text.secondary" }}>One click loads a complete theme into the draft and the preview. Apply Theme publishes it.</Typography>
+                <Box sx={{ display: "flex", alignItems: "center" }}>
+                  <Typography component="h2" sx={{ fontSize: 13, fontWeight: 700 }}>Enterprise Themes</Typography>
+                  <InfoHint label="About Enterprise Themes">One click loads a complete theme into the draft and the preview. Apply Theme publishes it.</InfoHint>
+                </Box>
               </Box>
               <Box role="group" aria-label="Enterprise themes" sx={{ display: "grid", gap: 1, gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))" } }}>
                 {ENTERPRISE_THEMES.map(theme => {
@@ -137,8 +139,10 @@ function ThemeEditor({ snapshot, prefix, companyScope, mode, reload, token, onBu
             </>}
             {section === 1 && <>
               {[ ["primary_color", "Primary"], ["secondary_color", "Secondary"] ].map(([key, label]) => <Stack key={key} direction="row" spacing={1} sx={{ alignItems: "center" }}><Box component="input" type="color" aria-label={`${label} color picker`} value={isHexColor(draft[key]) ? (draft[key].length === 4 ? "#" + [...draft[key].slice(1)].map(part => part + part).join("") : draft[key]) : "#3a6ea5"} disabled={!editable || busy} onChange={event => change(key, event.target.value)} sx={{ width: 36, height: 28, cursor: "pointer" }} /><TextField label={`${label} color hex`} value={draft[key]} disabled={!editable || busy} size="small" onChange={event => change(key, event.target.value.trim())} sx={{ flex: 1 }} /></Stack>)}
-              <Typography component="h2" sx={{ fontSize: 13, fontWeight: 700 }}>{mode === "dark" ? "Dark" : "Light"} Mode Colors</Typography>
-              <Typography sx={{ fontSize: 12, color: "text.secondary" }}>Optional overrides for the current header-selected mode. Clear a value to use the default. Both modes are checked before applying.</Typography>
+              <Box sx={{ display: "flex", alignItems: "center" }}>
+                <Typography component="h2" sx={{ fontSize: 13, fontWeight: 700 }}>{mode === "dark" ? "Dark" : "Light"} Mode Colors</Typography>
+                <InfoHint label={`About ${mode === "dark" ? "Dark" : "Light"} Mode Colors`}>Optional overrides for the current header-selected mode. Clear a value to use the default. Both modes are checked before applying.</InfoHint>
+              </Box>
               {COLOR_FIELDS.map(([key, label]) => <TextField key={key} label={`${label} color hex`} size="small" value={draft[`${mode}_colors`][key] || ""} disabled={!editable || busy} onChange={event => change(`${mode}_colors`, { ...draft[`${mode}_colors`], [key]: event.target.value.trim() })} />)}
             </>}
             {section === 2 && <>
