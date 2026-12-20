@@ -6,6 +6,7 @@ use App\Models\PlatformActivation;
 use App\Models\Store;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -170,9 +171,51 @@ class MobileAccessTest extends TestCase
         $user->update(['role' => 'admin', 'store_id' => null, 'email' => $activation->tenant_admin_email, 'module_permissions' => null]);
         $this->clientSession($user->fresh());
         $this->getJson('/api/mobile/access')->assertJsonPath('data.stores.0.allowed', false)->assertJsonPath('data.stores.1.allowed', true);
-        $this->getJson('/api/products')->assertForbidden()->assertJsonPath('code', 'STORE_SELECTION_REQUIRED');
+        // All stores: reads cover only the store whose subscription is valid.
+        $this->getJson('/api/products')->assertOk();
         $this->withHeader('X-Store-Id', (string) $store->id)->getJson('/api/products')->assertForbidden();
         $this->withHeader('X-Store-Id', (string) $other->id)->getJson('/api/products')->assertOk();
+    }
+
+    public function test_all_stores_reads_only_mobile_stores_that_allow_the_screen_and_saving_needs_one_store(): void
+    {
+        [$user, $store, $claims, $activation] = $this->fixture();
+        $make = function (string $code, int $platformId, array $sections, bool $mobile = true) use ($claims, $activation) {
+            $branch = Store::create(['name' => "Branch $code", 'code' => $code, 'is_active' => true,
+                'platform_company_code' => $activation->company_code, 'platform_store_id' => $platformId, 'activated_at' => now()]);
+            $branch->update(['platform_licence_token' => $this->sign(array_replace($claims, ['sub' => $code, 'store_id' => $platformId,
+                'entitlements' => ['channels' => ['mobile' => $mobile], 'sections' => $sections]]))]);
+
+            return $branch;
+        };
+        $second = $make('STR-SECOND', 43, ['masters' => 'all', 'sales' => 'all']);
+        $noMobile = $make('STR-NOMOBILE', 44, ['masters' => 'all'], false);
+        $salesOnly = $make('STR-SALESONLY', 45, ['sales' => 'all']);
+        foreach ([$store, $second, $noMobile, $salesOnly] as $branch) {
+            DB::table('products')->insert(['name' => "Item of {$branch->code}", 'code' => "P-{$branch->code}",
+                'company_id' => $branch->id, 'created_at' => now(), 'updated_at' => now()]);
+        }
+        $user->update(['role' => 'admin', 'store_id' => null, 'email' => $activation->tenant_admin_email, 'module_permissions' => null]);
+        $this->clientSession($user->fresh());
+
+        $names = collect($this->getJson('/api/products?limit=50')->assertOk()->json('data'))->pluck('name')->sort()->values()->all();
+        $this->assertSame(['Item of STR-MOBILE', 'Item of STR-SECOND'], $names);
+
+        $this->postJson('/api/sizes', ['name' => 'Where?'])->assertStatus(422)->assertJsonPath('code', 'STORE_SELECTION_REQUIRED');
+        $this->withHeader('X-Store-Id', (string) $second->id)->postJson('/api/sizes', ['name' => 'Here'])->assertCreated();
+    }
+
+    public function test_all_stores_is_refused_when_no_store_allows_the_screen(): void
+    {
+        [$user, $store, $claims, $activation] = $this->fixture();
+        $salesOnly = ['channels' => ['mobile' => true], 'sections' => ['sales' => 'all']];
+        $store->update(['platform_licence_token' => $this->sign(array_replace($claims, ['entitlements' => $salesOnly]))]);
+        $other = Store::create(['name' => 'Sales branch', 'code' => 'STR-SALES', 'is_active' => true,
+            'platform_company_code' => $activation->company_code, 'platform_store_id' => 43, 'activated_at' => now()]);
+        $other->update(['platform_licence_token' => $this->sign(array_replace($claims, ['sub' => 'STR-SALES', 'store_id' => 43, 'entitlements' => $salesOnly]))]);
+        $user->update(['role' => 'admin', 'store_id' => null, 'email' => $activation->tenant_admin_email, 'module_permissions' => null]);
+        $this->clientSession($user->fresh());
+        $this->getJson('/api/products')->assertForbidden()->assertJsonPath('code', 'MODULE_ACCESS_DENIED');
     }
 
     public function test_mobile_only_login_preserves_its_channel_after_password_change(): void

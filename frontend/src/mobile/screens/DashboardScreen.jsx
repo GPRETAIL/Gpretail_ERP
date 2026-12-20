@@ -23,6 +23,7 @@ import api from "@/shared/api/apiClient";
 import { setCachedData, getCachedData, getSyncQueue } from "../offline/db";
 import useDashboardRealtime from "@/features/dashboard/hooks/useDashboardRealtime";
 import BranchSelectorModal from "../components/BranchSelectorModal";
+import { useMobileAccess } from "../utils/mobileAccessContext";
 
 const money = (n) =>
   "₹ " +
@@ -60,7 +61,10 @@ export default function DashboardScreen({ onNavigate, onOpenSearch, onOpenSyncCe
   // before.
   const isSuperAdmin = String(authUser?.role || "").toLowerCase() === "super_admin";
   const hasMultipleStores = Array.isArray(authUser?.company_ids) && authUser.company_ids.length > 1;
-  const canSwitchStore = isSuperAdmin || hasMultipleStores;
+  const access = useMobileAccess();
+  const allStores = Boolean(access?.store?.all);
+  // Switching only goes between stores with mobile access (and "All stores").
+  const canSwitchStore = access?.stores ? access.stores.length > 1 : isSuperAdmin || hasMultipleStores;
 
   const activeStoreId =
     typeof window !== "undefined" ? sessionStorage.getItem("activeStoreId") : null;
@@ -73,7 +77,7 @@ export default function DashboardScreen({ onNavigate, onOpenSearch, onOpenSyncCe
   // common no-override case).
   const branchName = useStoreDisplayName({ company_id: activeStoreId || authUser?.company_id,
     company_name: !activeStoreId || String(authUser?.company_id) === String(activeStoreId) ? authUser?.company_name : "" });
-  const branchLabel = branchName || authUser?.company_name || "My Store";
+  const branchLabel = allStores ? "All stores" : branchName || authUser?.company_name || "My Store";
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
 
   // Compute date range dates
@@ -181,7 +185,7 @@ export default function DashboardScreen({ onNavigate, onOpenSearch, onOpenSyncCe
   // without the user needing to switch tabs and back to force a refetch.
   useDashboardRealtime({
     enabled: true,
-    companyId: activeStoreId || authUser?.company_id || "",
+    companyId: allStores ? "" : activeStoreId || authUser?.company_id || "",
     onUpdate: loadDashboardData,
   });
 

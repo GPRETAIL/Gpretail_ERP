@@ -23,3 +23,15 @@ it("keeps ordinary requests in the active workspace store", async () => {
   await api.get("/products", { adapter: async (config) => { sent = config; return { data: {}, status: 200, statusText: "OK", headers: {}, config }; } });
   expect(sent.headers.get("X-Company-Scope-Id")).toBe("2");
 });
+it("mobile all stores: reads send no store, own HR requests go to the home store, other saves send none", async () => {
+  sessionStorage.setItem("mobileAllStores", "1");
+  sessionStorage.setItem("mobileHomeStoreId", "4");
+  const sent = [];
+  const adapter = async (config) => { sent.push(config); return { data: {}, status: 200, statusText: "OK", headers: {}, config }; };
+  await api.get("/dashboard/overview", { adapter });
+  await api.post("/attendance/self-punch", { type: "IN" }, { adapter });
+  await api.post("/leave-applications", {}, { adapter });
+  await api.post("/leave-applications/9/approve", {}, { adapter });
+  await api.post("/backups", {}, { adapter });
+  expect(sent.map((c) => c.headers.get("X-Store-Id") ?? null)).toEqual([null, "4", "4", null, null]);
+});

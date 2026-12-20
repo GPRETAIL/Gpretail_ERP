@@ -2,6 +2,7 @@ import axios from "axios";
 import { clearPrivateApiCache } from "./privateApiCache";
 import { createReadCoalescer } from "./coalesceReads";
 import { handleStoreSelectionError } from "@/shared/utils/storeSelection";
+import { mobileWriteStore } from "@/shared/utils/mobileStoreScope";
 import {
   buildCloudRetryConfig,
   discardFailoverSession,
@@ -48,7 +49,7 @@ api.interceptors.request.use(
     if (!["get", "head", "options"].includes(String(config.method || "get").toLowerCase())) sharedReads.invalidate();
     // A form may provision a user in another authorized store without changing all open tabs.
     // The API checks this explicit scope against the operator's assignments.
-    const activeStoreId = config.storeScopeId == null ? selectedStoreId() : String(config.storeScopeId);
+    const activeStoreId = config.storeScopeId == null ? (selectedStoreId() || mobileWriteStore(config.method, config.url)) : String(config.storeScopeId);
     if (activeStoreId && !/^[1-9]\d*$/.test(activeStoreId)) throw new Error("Invalid store selection");
     if (activeStoreId) {
       config.headers["X-Company-Scope-Id"] = activeStoreId;

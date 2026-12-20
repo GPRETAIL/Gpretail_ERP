@@ -32,6 +32,7 @@ import InventoryScreen from "./screens/InventoryScreen";
 import ProductDetailScreen from "./screens/ProductDetailScreen";
 import SupplierDuesScreen from "./screens/SupplierDuesScreen";
 import DealerDuesScreen from "./screens/DealerDuesScreen";
+import { RequireOneStore } from "./components/StoreRequiredSheet";
 import DealerInvoicesScreen from "./screens/DealerInvoicesScreen";
 import SuppliersScreen from "./screens/SuppliersScreen";
 import ApprovalsScreen from "./screens/ApprovalsScreen";
@@ -418,7 +419,7 @@ function MobileWorkspace() {
         )}
 
         {visiblePage === "create_invoice" && (
-          <CreateInvoiceScreen onBack={goBack} />
+          <RequireOneStore screen="create_invoice"><CreateInvoiceScreen onBack={goBack} /></RequireOneStore>
         )}
 
         {visiblePage === "purchase" && (
@@ -461,7 +462,7 @@ function MobileWorkspace() {
 
         {visiblePage === "supplier_dues" && <SupplierDuesScreen />}
 
-        {visiblePage === "dealer_dues" && <DealerDuesScreen />}
+        {visiblePage === "dealer_dues" && <RequireOneStore screen="dealer_dues"><DealerDuesScreen /></RequireOneStore>}
 
         {visiblePage === "dealer_invoices" && <DealerInvoicesScreen />}
 

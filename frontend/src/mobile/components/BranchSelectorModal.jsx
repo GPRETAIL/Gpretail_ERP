@@ -1,48 +1,32 @@
-import useAsyncQuery from "@/shared/hooks/useAsyncQuery";
-import { EMPTY_ARRAY } from "@/shared/utils/emptyValues";
-import React, { useState, useCallback } from "react";
-import { X, Check, Store } from "lucide-react";
+import React, { useState } from "react";
+import { X, Check, Store, Layers } from "lucide-react";
 import { Box, Typography } from "@mui/material";
-import api from "@/shared/api/apiClient";
-import LoadingSkeleton from "@/shared/components/LoadingSkeleton";
+import { useMobileAccess } from "../utils/mobileAccessContext";
+import { isMobileAllStores } from "@/shared/utils/mobileStoreScope";
+
+const ALL = "all";
+const current = () => (isMobileAllStores() ? ALL : sessionStorage.getItem("activeStoreId") || "");
 
 /**
- * Store switcher for users assigned to (or able to see) more than one
- * store - mirrors desktop's Navbar "Switch Store" dialog, minus its
- * "All Stores" unrestricted-view option: mobile screens aren't built to
- * handle a real cross-store "no scope" mode the way desktop's reporting
- * pages are (each mobile screen scopes to one active store), so this only
- * offers picking a single specific store to make active, matching what
- * PosSaleController/DashboardController etc. already expect.
- *
- * Saves to the same `activeStoreId` localStorage key desktop's Navbar
- * already writes and every mobile request already reads (see
- * shared/api/apiClient.js's request interceptor), then reloads so every screen picks
- * up the new scope at once rather than trying to live-refresh each one.
+ * Store switcher. Lists the stores where this user has mobile access, plus "All stores" when there are two or
+ * more: lists and reports then cover all of them, and saving a bill asks for one store (StoreRequiredSheet).
  */
 export default function BranchSelectorModal({ isOpen, onClose }) {
-  const [selectedId, setSelectedId] = useState(() => sessionStorage.getItem("activeStoreId") || "");
-
-  const fetchStores = useCallback(async ({ signal }) => {
-    const response = await api.get("/companies", { params: { limit: 500 }, signal });
-    return (response.data?.data || []).map(store => ({ id: String(store.id), name: store.name || store.code || `Store ${store.id}` }));
-  }, []);
-  const { data, loading } = useAsyncQuery(fetchStores, { enabled: isOpen });
-  const stores = data || EMPTY_ARRAY;
+  const access = useMobileAccess();
+  const stores = (access?.stores || []).map((store) => ({ id: String(store.id), name: store.name || store.code || `Store ${store.id}` }));
+  const options = stores.length > 1 ? [{ id: ALL, name: "All stores", all: true }, ...stores] : stores;
+  const [selectedId, setSelectedId] = useState(current);
   const [previousOpen, setPreviousOpen] = useState(isOpen);
   if (isOpen !== previousOpen) {
     setPreviousOpen(isOpen);
-    if (isOpen) setSelectedId(sessionStorage.getItem("activeStoreId") || "");
+    if (isOpen) setSelectedId(current());
   }
 
   if (!isOpen) return null;
 
   const handleSave = () => {
-    if (selectedId) {
-      sessionStorage.setItem("activeStoreId", selectedId);
-    } else {
-      sessionStorage.removeItem("activeStoreId");
-    }
+    // Saves the choice, then reloads so every screen shows the new store's data at once.
+    access?.chooseStore(selectedId);
     window.location.reload();
   };
 
@@ -61,12 +45,10 @@ export default function BranchSelectorModal({ isOpen, onClose }) {
         </Box>
 
         <Box sx={{ p: 1.5, overflowY: "auto", flex: 1, display: "flex", flexDirection: "column", gap: 0.75 }}>
-          {loading ? (
-            <LoadingSkeleton variant="list" rows={4} label="Loading stores" sx={{ py: 2 }} />
-          ) : stores.length === 0 ? (
+          {options.length === 0 ? (
             <Typography component="p" sx={{ textAlign: "center", fontSize: 12, color: "#94a3b8", py: 4 }}>No stores found</Typography>
           ) : (
-            stores.map((s) => (
+            options.map((s) => (
               <Box
                 component="button"
                 key={s.id}
@@ -80,7 +62,7 @@ export default function BranchSelectorModal({ isOpen, onClose }) {
                 }}
               >
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
-                  <Store size={14} style={{ color: "#94a3b8", flexShrink: 0 }} />
+                  {s.all ? <Layers size={14} style={{ color: "#94a3b8", flexShrink: 0 }} /> : <Store size={14} style={{ color: "#94a3b8", flexShrink: 0 }} />}
                   <Typography component="span" sx={{ fontSize: 12, fontWeight: 700, color: "#1e293b", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.name}</Typography>
                 </Box>
                 {selectedId === s.id && <Check size={16} style={{ color: "#4f46e5", flexShrink: 0 }} />}
@@ -94,7 +76,7 @@ export default function BranchSelectorModal({ isOpen, onClose }) {
             component="button"
             type="button"
             onClick={handleSave}
-            disabled={loading || !selectedId}
+            disabled={!selectedId}
             sx={{ width: "100%", py: 1.5, borderRadius: "12px", bgcolor: "#4f46e5", color: "#fff", fontSize: 12, fontWeight: 700, "&:disabled": { opacity: 0.5 } }}
           >
             Switch Store

@@ -5,8 +5,9 @@ namespace App\Services\Tenancy;
 use App\Models\PlatformActivation;
 use App\Models\Store;
 use App\Models\User;
-use Illuminate\Http\Request;
+use App\Services\Hr\StaffAppAccess;
 use App\Services\Platform\StoreLicenceVerifier;
+use Illuminate\Http\Request;
 
 class MobileAccess
 {
@@ -30,7 +31,7 @@ class MobileAccess
     private const PAGES = [
         'DashboardController' => '/dashboard', 'DashboardLayoutController' => '/dashboard',
         'PosSaleController' => '/sales/pos-sales', 'PosReturnController' => '/sales/pos-sales-return',
-        'DealerInvoiceController' => '/sales/dealer-invoice', 'SalesApprovalController' => '/sales/sales-on-approval', 'DeliveryController' => '/sales/delivery', 'IncentiveController' => '/finance/incentive-report', 'DealerReceiptController' => '/sales/dealer-receipt', 'BillReprintController' => '/sales/bill-reprint', 'LoyaltyRedeemController' => '/sales/pos-sales', 'GiftCreditController' => '/sales/pos-sales', 'GiftVoucherController' => '/crm/gift-voucher', 'GiftCouponController' => '/crm/gift-coupon','MessagingSettingsController' => '/settings/messaging', 'ReportScheduleController' => '/settings/scheduler',
+        'DealerInvoiceController' => '/sales/dealer-invoice', 'SalesApprovalController' => '/sales/sales-on-approval', 'DeliveryController' => '/sales/delivery', 'IncentiveController' => '/finance/incentive-report', 'DealerReceiptController' => '/sales/dealer-receipt', 'BillReprintController' => '/sales/bill-reprint', 'LoyaltyRedeemController' => '/sales/pos-sales', 'GiftCreditController' => '/sales/pos-sales', 'GiftVoucherController' => '/crm/gift-voucher', 'GiftCouponController' => '/crm/gift-coupon', 'MessagingSettingsController' => '/settings/messaging', 'ReportScheduleController' => '/settings/scheduler',
         'SalesDashboardController' => '/sales/pos-sales', 'SalesReportController' => '/sales/reports',
         'SettlementController' => '/sales/settlement', 'CashRegisterController' => '/sales/cash-opening',
         'PurchaseInvoiceController' => '/warehouse/invoice', 'PurchaseReturnController' => '/warehouse/purchase-return',
@@ -110,6 +111,38 @@ class MobileAccess
             'mobile_entitled' => $licence['ok'] && ($entitlements['channels']['mobile'] ?? false) === true,
             'action_limits' => $licence['ok'] ? $this->actionLimits($entitlements) : [],
             'sections' => $licence['ok'] ? ($entitlements['sections'] ?? []) : []];
+    }
+
+    /**
+     * "All stores" on the mobile app: a read with no store chosen covers only the user's stores whose subscription
+     * includes mobile and allows this screen. Saving still needs one store (ResolveStoreContext refuses it).
+     */
+    private function authorizeAllStores(Request $request, User $user, ?string $page, string $controller): ?array
+    {
+        if (! $page && $controller !== 'NotificationController') {
+            return ['code' => 'MODULE_ACCESS_DENIED', 'message' => 'This API is not available to mobile sessions.'];
+        }
+        $inScope = array_map('intval', (array) $request->attributes->get('store_context_ids', []));
+        $mobileStores = 0;
+        $ids = [];
+        foreach (app(StoreContext::class)->stores($user) as $store) {
+            if (! in_array((int) $store->id, $inScope, true) || ! $this->storeStatus($user, $store)['allowed']) {
+                continue;
+            }
+            $mobileStores++;
+            if (! $page || $this->pathAllowed($user, app(StoreLicenceVerifier::class)->verify($store)['claims']['entitlements'] ?? [], $page, 'view')) {
+                $ids[] = (int) $store->id;
+            }
+        }
+        if (! $mobileStores) {
+            return ['code' => 'STORE_SELECTION_REQUIRED', 'message' => 'Select one assigned store to use the mobile app.'];
+        }
+        if (! $ids) {
+            return ['code' => 'MODULE_ACCESS_DENIED', 'message' => 'Your subscription or user permissions do not allow this module or action.'];
+        }
+        $request->attributes->set('store_context_ids', $ids);
+
+        return null;
     }
 
     public function pathAllowed(User $user, array $entitlements, string $path, string $action): bool
@@ -203,9 +236,9 @@ class MobileAccess
 
     public function authorize(Request $request): ?array
     {
-        if (\App\Services\Hr\StaffAppAccess::isStaffToken($request)) {
+        if (StaffAppAccess::isStaffToken($request)) {
             // The staff app (/hr): only the employee's own HR and approvals, whatever else the login may do.
-            return app(\App\Services\Hr\StaffAppAccess::class)->refusal($request);
+            return app(StaffAppAccess::class)->refusal($request);
         }
         $user = $request->user();
         $controller = class_basename($request->route()?->getControllerClass() ?? '');
@@ -243,6 +276,9 @@ class MobileAccess
         }
         if ($mobile) {
             $id = $request->attributes->get('store_context_id');
+            if (! $id && in_array($request->method(), ['GET', 'HEAD', 'OPTIONS'], true)) {
+                return $this->authorizeAllStores($request, $user, $page, $controller);
+            }
             $store = $id ? app(StoreContext::class)->available($user)->find($id) : null;
             if (! $store) {
                 return ['code' => 'STORE_SELECTION_REQUIRED', 'message' => 'Select one assigned store to use the mobile app.'];
