@@ -72,6 +72,9 @@ class BusinessPermissions
         if ($this->isLookupRead($request)) {
             return 'read';
         }
+        if ($this->isMasterListRead($request)) {
+            return 'read';
+        }
         if ($this->isMasterListEdit($request)) {
             return $read ? 'read' : 'masters.write'; // Masters > Configuration lists (counter, location, floor and so on)
         }
@@ -197,6 +200,18 @@ class BusinessPermissions
             'BackupController' => in_array($action, ['restore', 'import', 'download', 'settings', 'cloudTest'], true),
             default => false,
         };
+    }
+
+    /** Opening one of the Masters > Configuration lists: GET configurations/{key} for a listed key, or the Counter list's own route. */
+    public function isMasterListRead(Request $request): bool
+    {
+        if (! in_array($request->method(), ['GET', 'HEAD'], true) || class_basename($request->route()?->getControllerClass() ?? '') !== 'ConfigurationController') {
+            return false;
+        }
+        $action = $request->route()?->getActionMethod();
+
+        return $action === 'getCounters'
+            || ($action === 'show' && in_array(strtolower(str_replace('-', '_', (string) $request->route('key'))), self::MASTER_LISTS, true));
     }
 
     public function isLookupRead(Request $request): bool

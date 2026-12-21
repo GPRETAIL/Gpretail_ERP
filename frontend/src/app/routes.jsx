@@ -228,6 +228,8 @@ export const protectedLayoutRoutes = [
   { path: "/store-activation", render: () => <StoreActivation /> },
   { path: "/dashboard", render: () => <Dashboard /> },
   { path: "/dashboard/fast-moving", render: () => <FastMovingProducts /> },
+  // The Dashboard's tabs (Overview, Warehouse, CRM, ...) as addresses; a tab the user cannot see falls back to their first one.
+  { path: "/dashboard/:tab", render: () => <Dashboard /> },
   { path: "/settings/company", render: () => <CompanySettings /> },
   { path: "/settings/themes", render: () => <Themes /> },
   // Renamed from Branding -- keeps old bookmarks/links working, same pattern as the HRMS move above.

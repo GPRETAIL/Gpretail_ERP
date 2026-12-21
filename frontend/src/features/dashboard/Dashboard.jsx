@@ -3,6 +3,7 @@ import { EMPTY_ARRAY, EMPTY_OBJECT } from "@/shared/utils/emptyValues.js";
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw, LayoutGrid, Check, RotateCcw, Eye, EyeOff, Package, Users } from "lucide-react";
 import { useSelector } from "react-redux";
+import { useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import api from "@/shared/api/apiClient";
 import { LeaderboardCard } from "./components/DashboardHighlightCards";
@@ -83,12 +84,19 @@ const Dashboard = () => {
     [authUser]
   );
 
-  const [activeTab, setActiveTab] = useState("overview");
+  // /dashboard/warehouse, /dashboard/crm and so on open the Dashboard on that tab (the side menu links to them).
+  const { tab: tabFromUrl } = useParams();
+  const [activeTab, setActiveTab] = useState(() => tabFromUrl || "overview");
+  const [lastTabFromUrl, setLastTabFromUrl] = useState(tabFromUrl);
+  if (tabFromUrl !== lastTabFromUrl) {
+    setLastTabFromUrl(tabFromUrl);
+    if (tabFromUrl) setActiveTab(tabFromUrl);
+  }
   // If Overview itself is not granted, land on the first tab that is, rather than an empty pane.
   if (visibleTabs.length && !visibleTabs.some(tab => tab.id === activeTab)) setActiveTab(visibleTabs[0].id);
   // Opened panes keep their local state while hidden. Only the visible pane
   // may fetch; reopening catches up using the current store/date filters.
-  const [openedTabs, setOpenedTabs] = useState(() => new Set(["overview"]));
+  const [openedTabs, setOpenedTabs] = useState(() => new Set([activeTab]));
   if (!openedTabs.has(activeTab)) setOpenedTabs(previous => new Set(previous).add(activeTab));
 
 

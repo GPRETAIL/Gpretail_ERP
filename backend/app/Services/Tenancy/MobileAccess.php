@@ -246,6 +246,9 @@ class MobileAccess
     public function page(Request $request): ?string
     {
         $controller = class_basename($request->route()?->getControllerClass() ?? '');
+        if (app(BusinessPermissions::class)->isMasterListRead($request)) {
+            return '/masters/configuration'; // Opening a Configuration list (Counter, Sale Reason, ...) is that page, not Application Settings.
+        }
         if (isset(self::ACTION_PAGES[$controller])) {
             return self::ACTION_PAGES[$controller][$request->route()?->getActionMethod()] ?? self::OWN_PAGES[$controller];
         }
