@@ -73,7 +73,9 @@ class BusinessPermissions
             return 'read';
         }
         if ($this->isMasterListRead($request)) {
-            return 'read';
+            // A whole Configuration list (every till, every reason) is master data: managers, or anyone given the Configuration page.
+            // Cashiers read their own tills from auth/counter and the dropdown lookups above.
+            return 'masters.write';
         }
         if ($this->isMasterListEdit($request)) {
             return $read ? 'read' : 'masters.write'; // Masters > Configuration lists (counter, location, floor and so on)
