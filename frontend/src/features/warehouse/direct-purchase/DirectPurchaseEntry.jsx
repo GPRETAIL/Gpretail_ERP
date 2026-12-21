@@ -2650,7 +2650,7 @@ const DirectPurchaseEntry = () => {
   }
 
   return (
-    <Box sx={{ minHeight: "100vh", bgcolor: "background.default", display: "flex", flexDirection: "column" }}>
+    <Box sx={{ height: "100%", bgcolor: "background.default", display: "flex", flexDirection: "column", overflow: "hidden" }}>
       <PageHeader
         onBack={() => navigate("/warehouse")}
         title={<>
@@ -2679,9 +2679,9 @@ const DirectPurchaseEntry = () => {
       />
 
       {/* Main Content */}
-      <Stack direction="row" sx={{ flex: 1, overflow: "hidden" }}>
+      <Stack direction="row" sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
         {/* LEFT PANEL */}
-        <Box sx={{ width: 380, flexShrink: 0, p: 2, borderRight: 1, borderColor: "divider", bgcolor: "background.paper", overflowY: "auto", "@media (max-height: 900px)": { p: 1.25, "& > *:not(hr)": { mb: 0.75 }, "& > hr": { my: 0.75 }, "& label": { mb: 0.25 } } }}>
+        <Box sx={{ width: 380, flexShrink: 0, borderRight: 1, borderColor: "divider", bgcolor: "background.paper", overflowY: "auto", p: "clamp(8px, 1.6vh, 16px)", "& > *:not(hr)": { mb: "clamp(4px, 1.1vh, 12px)" }, "& > hr": { my: "clamp(4px, 1.2vh, 12px)" }, "& label": { mb: "clamp(1px, 0.4vh, 4px)" } }}>
           <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
             <Box sx={{ flex: 1 }}>
               <Typography component="label" sx={{ fontSize: TYPE.label, fontWeight: 700, color: "error.dark" }}>Type</Typography>

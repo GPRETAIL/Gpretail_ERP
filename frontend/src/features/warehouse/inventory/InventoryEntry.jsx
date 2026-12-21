@@ -17,7 +17,8 @@ import { muiFieldSx, SEARCHABLE_TRIGGER_SX } from "@/shared/theme/formControlSiz
 // ─── Reusable sub-components (defined OUTSIDE to prevent focus loss) ────────
 
 // Stacked fields sit closer on laptop-height screens and get their room back on taller monitors.
-const STACKED_FIELD_SX = { mb: 1.5, "@media (max-height: 900px)": { mb: 0.75 } };
+// Spacing follows the window height: tight on a laptop, roomier on a tall monitor.
+const STACKED_FIELD_SX = { mb: "clamp(4px, 1.1vh, 12px)" };
 
 const AttrSelect = ({
   label,
@@ -1675,7 +1676,7 @@ const InventoryEntry = () => {
   }
 
   return (
-    <Box sx={{ minHeight: "100vh", bgcolor: "background.default", display: "flex", flexDirection: "column" }}>
+    <Box sx={{ height: "100%", bgcolor: "background.default", display: "flex", flexDirection: "column", overflow: "hidden" }}>
       {/* Header */}
       <PageHeader
         onBack={() => navigate(-1)}
@@ -1727,10 +1728,10 @@ const InventoryEntry = () => {
       />
 
       {/* Main Content */}
-      <Box sx={{ flex: 1, p: 2, overflowY: "auto" }}>
-        <Stack direction="row" sx={{ bgcolor: "background.paper", borderRadius: "7px", border: "1px solid", borderColor: "divider", boxShadow: 1, minHeight: "calc(100vh - 120px)" }}>
+      <Box sx={{ flex: 1, minHeight: 0, display: "flex", p: "clamp(6px, 1.4vh, 16px)" }}>
+        <Stack direction="row" sx={{ flex: 1, minHeight: 0, bgcolor: "background.paper", borderRadius: "7px", border: "1px solid", borderColor: "divider", boxShadow: 1 }}>
           {/* LEFT SECTION: Product Attributes */}
-          <Box sx={{ width: 420, flexShrink: 0, p: 1.5, borderRight: 1, borderColor: "divider", overflowY: "auto", "@media (max-height: 900px)": { p: 1.25, "& label": { mb: 0.25 }, "& h2": { pb: 0.5, mb: 1 }, "& hr": { my: 0.75 } } }}>
+          <Box sx={{ width: 420, flexShrink: 0, borderRight: 1, borderColor: "divider", overflowY: "auto", p: "clamp(8px, 1.4vh, 12px)", "& label": { mb: "clamp(1px, 0.4vh, 4px)" }, "& h2": { pb: "clamp(2px, 0.8vh, 8px)", mb: "clamp(4px, 1.1vh, 12px)" }, "& hr": { my: "clamp(4px, 1vh, 8px)" } }}>
             <Typography component="h2" sx={{ fontSize: 12.25, fontWeight: 700, color: "text.primary", borderBottom: 1, borderColor: "divider", pb: 1, mb: 1.5, textTransform: "uppercase", letterSpacing: 0.5 }}>
               Product Attributes
             </Typography>
@@ -1826,7 +1827,7 @@ const InventoryEntry = () => {
           </Box>
 
           {/* RIGHT SECTION: Item Entry Grid */}
-          <Box sx={{ flex: 1, p: 1, minWidth: 0 }}>
+          <Box sx={{ flex: 1, p: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
             {/* Supplier / Item Value / Total Bar */}
             <Box sx={{ mb: 1, overflow: "hidden", borderRadius: "3.5px", border: "1px solid", borderColor: "divider", bgcolor: (theme) => alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.16 : 0.08) }}>
               <Stack direction="row" sx={{ alignItems: "stretch" }}>
@@ -2120,7 +2121,7 @@ const InventoryEntry = () => {
             </Box>
 
             {/* Items Table */}
-            <Box sx={{ position: "relative", zIndex: 0 }}>
+            <Box sx={{ position: "relative", zIndex: 0, flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
               <Box sx={{ overflow: "hidden", borderRadius: "3.5px 3.5px 0 0", border: "1px solid", borderBottom: 0, borderColor: "divider" }}>
                 <Stack direction="row" sx={{ bgcolor: (theme) => alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.16 : 0.08), fontSize: TYPE.small, fontWeight: 600, color: "text.secondary", borderBottom: 1, borderColor: "divider" }}>
                   <Box sx={{ px: 1, py: 0.75, width: 40, borderRight: 1, borderColor: "divider", textAlign: "center" }}>S.No</Box>
@@ -2279,7 +2280,7 @@ const InventoryEntry = () => {
                 </Stack>
               </Box>
 
-              <Box sx={{ height: 340, overflowY: "auto", border: "1px solid", borderColor: "divider", bgcolor: "background.paper", scrollbarGutter: "stable" }}>
+              <Box sx={{ flex: 1, minHeight: 120, overflowY: "auto", border: "1px solid", borderColor: "divider", bgcolor: "background.paper", scrollbarGutter: "stable" }}>
                 {filteredItems.length === 0 ? (
                   <Box sx={{ display: "flex", height: "100%", alignItems: "center", justifyContent: "center", px: 2, textAlign: "center", fontSize: 12.25, color: "text.disabled" }}>
                     {items.length === 0

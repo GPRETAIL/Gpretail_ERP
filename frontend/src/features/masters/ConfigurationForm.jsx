@@ -704,9 +704,10 @@ const ConfigurationForm = () => {
                 <Typography sx={{ color: "text.secondary" }}>|</Typography>
                 <UploadImportButton
                   endpoint={`/configurations/${typeKey.toLowerCase()}/bulk`}
+                  // Simple types (Return Reason, City, ...) have no extra fields: buildExtraData gives null.
                   fieldConfig={{ ...CFG_IMPORT_CONFIG,
-                    sampleHeaders: ["code", "name", "sort_order", "is_active", ...Object.keys(buildExtraData(typeKey, {}))],
-                    boolFields: [...CFG_IMPORT_CONFIG.boolFields, ...Object.entries(buildExtraData(typeKey, {})).filter(([, value]) => typeof value === "boolean").map(([key]) => key)],
+                    sampleHeaders: ["code", "name", "sort_order", "is_active", ...Object.keys(buildExtraData(typeKey, {}) || {})],
+                    boolFields: [...CFG_IMPORT_CONFIG.boolFields, ...Object.entries(buildExtraData(typeKey, {}) || {}).filter(([, value]) => typeof value === "boolean").map(([key]) => key)],
                   }}
                   transform={CFG_IMPORT_TRANSFORM}
                   className="text-xs font-medium"
