@@ -16,10 +16,10 @@ import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import useStoreNameMap from "@/shared/hooks/useStoreNameMap";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
 
+// TAILORING_UNIT and TAILORING_CHARGE are left out: nothing reads them. Tailoring is billed as a Service.
 const typeOptions = [
   { label: "LOCATION",              value: "LOCATION" },
   { label: "COUNTER",               value: "COUNTER" },
-  { label: "TAILORING UNIT",        value: "TAILORING_UNIT" },
   { label: "PRF REASON",            value: "PRF_REASON" },
   { label: "RETURN REASON",         value: "RETURN_REASON" },
   { label: "SALE REASON",           value: "SALE_REASON" },
@@ -49,7 +49,6 @@ const typeOptions = [
   { label: "ADDITIONAL CHARGES",    value: "ADDITIONAL_CHARGES" },
   { label: "UPI PROVIDER",          value: "UPI_PROVIDER" },
   { label: "JOB WORK CHARGE",       value: "JOB_WORK_CHARGE" },
-  { label: "TAILORING CHARGE",      value: "TAILORING_CHARGE" },
   { label: "BUNDLE RACK",           value: "BUNDLE_RACK" },
   { label: "DOCUMENT IMPORT",       value: "DOCUMENT_IMPORT" },
   { label: "SUPPLIER GROUP",        value: "SUPPLIER_GROUP" },
