@@ -184,6 +184,15 @@ class CodeQualityTest extends TestCase
         $image = Product::findOrFail($id)->image;
         Storage::disk('public')->assertExists(str_replace('/storage/', '', $image));
 
+        // A new photo replaces the old one; saving without a photo keeps it.
+        $this->putJson("/api/items/$id", ['name' => 'Raster item', 'code' => 'RASTER', 'image' => UploadedFile::fake()->createWithContent('new.png', $png)])->assertOk();
+        $changed = Product::findOrFail($id)->image;
+        $this->assertNotSame($image, $changed);
+        $this->assertStringStartsWith('/storage/products/', $changed);
+        $this->putJson("/api/items/$id", ['name' => 'Raster item', 'code' => 'RASTER', 'image' => $changed])->assertOk();
+        $this->assertSame($changed, Product::findOrFail($id)->image);
+        $image = $changed;
+
         $html = UploadedFile::fake()->createWithContent('disguised.jpg', '<html><script>alert(1)</script></html>');
         // A real UploadedFile sniffs bytes; FileFake otherwise infers MIME from its .jpg name.
         foreach ([new UploadedFile($html->getPathname(), 'disguised.jpg', 'image/jpeg', null, true),
@@ -192,7 +201,7 @@ class CodeQualityTest extends TestCase
             $this->assertSame(422, $response->status(), $file->getClientOriginalName().' '.$response->getContent());
             $response->assertJsonValidationErrors('image');
             $this->assertSame($image, Product::findOrFail($id)->image);
-            $this->assertCount(1, Storage::disk('public')->allFiles('products'));
+            $this->assertCount(2, Storage::disk('public')->allFiles('products'));
         }
     }
 

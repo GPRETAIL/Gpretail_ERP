@@ -710,6 +710,7 @@ describe("FilterableDataTable — row virtualization (opt-in)", () => {
   // of universally-empty output; the exact descriptor is restored afterward so it can't leak into
   // other test files. jsdom also has no Element.prototype.scrollTo; the library no-ops when it's
   // absent, so the scroll-reset tests below install a throwaway one to observe calls.
+  // The library reads the viewport from clientWidth/clientHeight (offset* before 3.15) and rows from offset*.
   let offsetHeightDescriptor;
   let offsetWidthDescriptor;
 
@@ -719,12 +720,16 @@ describe("FilterableDataTable — row virtualization (opt-in)", () => {
     offsetWidthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, value: 400 });
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, value: 800 });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, value: 400 });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, value: 800 });
   });
 
   afterEach(() => {
     delete Element.prototype.scrollTo;
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeightDescriptor);
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", offsetWidthDescriptor);
+    delete HTMLElement.prototype.clientHeight;
+    delete HTMLElement.prototype.clientWidth;
   });
 
   it("enableVirtualization=false (default): renders identically to a non-flagged case, no spacer rows", () => {

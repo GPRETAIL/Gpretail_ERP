@@ -18,11 +18,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install Frontend Dependencies
@@ -41,7 +41,7 @@ jobs:
         working-directory: frontend
         run: npm run build
       - name: Upload Frontend Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-dist
           path: frontend/dist/
@@ -54,7 +54,7 @@ jobs:
       APP_ENV: testing
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
@@ -110,7 +110,7 @@ jobs:
             /*) ;;
             *) echo "::error::Set HOSTINGER_APP_DIR to the absolute Laravel application directory containing artisan and .env"; exit 1 ;;
           esac
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
@@ -119,7 +119,7 @@ jobs:
       - name: Install production dependencies
         working-directory: backend
         run: composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: frontend-dist
           path: frontend-dist/

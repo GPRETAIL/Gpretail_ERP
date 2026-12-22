@@ -6,11 +6,12 @@ use App\Http\Controllers\Concerns\ImportsMasterRows;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\Stock;
-use App\Support\GroupAggregationService;
 use App\Services\Forms\MasterFormData;
-use App\Support\PaginationService;
 use App\Services\Tenancy\StoreQuery;
+use App\Support\GroupAggregationService;
+use App\Support\PaginationService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -75,7 +76,7 @@ class ItemController extends Controller
 
         // Code mapping: item_code or code
         if (empty($data['code'])) {
-            $data['code'] = ! empty($data['item_code']) ? $data['item_code'] : (! empty($data['sku']) ? $data['sku'] : ($item->code ?? \App\Models\Product::pendingCode()));
+            $data['code'] = ! empty($data['item_code']) ? $data['item_code'] : (! empty($data['sku']) ? $data['sku'] : ($item->code ?? Product::pendingCode()));
         }
         if (empty($data['barcode'])) {
             $data['barcode'] = $item->barcode ?? $data['code'];
@@ -118,18 +119,19 @@ class ItemController extends Controller
             }
         }
 
-        // Handle image upload if present
+        // The stored path stays out of the request: Laravel refuses a field sent both as a file and as text.
+        $imagePath = null;
         if ($request->hasFile('image')) {
             $request->validate([
                 'image' => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             ]);
-            $path = $request->file('image')->store('products', 'public');
-            $data['image'] = '/storage/'.$path;
+            $imagePath = '/storage/'.$request->file('image')->store('products', 'public');
         }
 
-        $request->merge($data);
+        $request->merge(Arr::except($data, 'image'));
+        $prepared = MasterFormData::prepare($request, $item ?? new Product);
 
-        return MasterFormData::prepare($request, $item ?? new Product);
+        return $imagePath ? ['image' => $imagePath] + $prepared : $prepared;
     }
 
     private function filteredQuery(Request $request)
@@ -185,7 +187,7 @@ class ItemController extends Controller
     public function store(Request $request)
     {
         $data = $this->extractItemData($request);
-        $request->merge($data);
+        $request->merge(Arr::except($data, 'image'));
         $request->validate(['name' => 'required|string|max:255', 'code' => ['required', 'string', 'max:50', Rule::unique('products', 'code')->where('company_id', $request->attributes->get('store_context_id'))]]);
         $item = Product::create($data);
 
@@ -202,7 +204,7 @@ class ItemController extends Controller
             ->firstOrFail();
 
         $data = $this->extractItemData($request, $item);
-        $request->merge($data);
+        $request->merge(Arr::except($data, 'image'));
         $request->validate(['name' => 'required|string|max:255', 'code' => ['required', 'string', 'max:50', Rule::unique('products', 'code')->where('company_id', $request->attributes->get('store_context_id'))->ignore($item->id)]]);
         $item->update($data);
 
