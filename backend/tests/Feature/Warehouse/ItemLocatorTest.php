@@ -2,7 +2,10 @@
 
 namespace Tests\Feature\Warehouse;
 
+use App\Models\AttributeType;
+use App\Models\AttributeValue;
 use App\Models\Barcode;
+use App\Models\InventoryEntry;
 use App\Models\Product;
 use App\Models\Stock;
 use App\Models\Store;
@@ -47,5 +50,23 @@ class ItemLocatorTest extends TestCase
 
         // Sales > Stock Item Locator reads the same rows through its own permission key.
         $this->assertSame($this->getJson('/api/barcodes/item-locator')->json('data'), $this->getJson('/api/item-locator')->assertOk()->json('data'));
+    }
+
+    public function test_physical_stock_shows_the_design_and_the_details_entered_on_the_inventory_entry(): void
+    {
+        $store = Store::create(['name' => 'Silks', 'code' => 'SILKS', 'is_active' => true]);
+        Sanctum::actingAs(User::create(['name' => 'Manager', 'username' => 'manager', 'email' => 'm@example.test', 'password' => 'secret123',
+            'role' => 'admin', 'store_id' => $store->id, 'is_active' => true]));
+        $this->withHeader('X-Store-Id', (string) $store->id);
+        $saree = Product::create(['company_id' => $store->id, 'name' => 'Silk Saree', 'code' => 'SAREE', 'selling_price' => 2500, 'is_active' => true]);
+        $value = fn (string $type, string $name) => AttributeValue::create(['company_id' => $store->id, 'attribute_type_id' => AttributeType::firstOrCreate(['code' => $type], ['name' => $type])->id, 'name' => $name, 'value' => $name, 'is_active' => true])->id;
+        $entry = InventoryEntry::create(['store_id' => $store->id, 'entry_no' => 'E-1', 'entry_date' => now(), 'type' => 'inward',
+            'pattern_id' => $value('pattern', 'Checks'), 'type_id' => $value('type', 'Party Wear'), 'color_id' => $value('colour', 'Red')]);
+        Barcode::create(['product_id' => $saree->id, 'barcode' => 'SAREE-001', 'product_name' => 'Silk Saree', 'design_no' => 'D-12', 'inventory_entry_id' => $entry->id, 'is_active' => true]);
+        Barcode::create(['product_id' => $saree->id, 'barcode' => 'SAREE-002', 'product_name' => 'Silk Saree', 'is_active' => true]);
+
+        $rows = collect($this->getJson('/api/barcodes/physical-stock?all=true')->assertOk()->json('data'))->keyBy('barcode');
+        $this->assertSame(['D-12', 'Checks', 'Party Wear', 'Red', null], array_map(fn ($key) => $rows['SAREE-001'][$key], ['design', 'pattern', 'type', 'colour', 'material']));
+        $this->assertSame([null, null, null], array_map(fn ($key) => $rows['SAREE-002'][$key], ['design', 'pattern', 'type']));
     }
 }

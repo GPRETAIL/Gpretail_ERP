@@ -35,7 +35,8 @@ const PhysicalStock = () => {
       { key: "batch", label: "Batch" },
       { key: "company", label: "Company" },
       { key: "supplier", label: "Supplier" },
-      { key: "product", label: "Product" },
+      // `product` is the whole product record; the label carries the name it was printed with.
+      { key: "product", label: "Product", valueGetter: (row) => row.product_name || row.product?.name || "" },
       { key: "brand", label: "Brand" },
       { key: "colour", label: "Colour" },
       { key: "material", label: "Material" },

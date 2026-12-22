@@ -8,6 +8,7 @@ use App\Http\Requests\Warehouse\GenerateBarcodesRequest;
 use App\Models\Barcode;
 use App\Models\DirectPurchase;
 use App\Models\DirectPurchaseItem;
+use App\Models\InventoryEntry;
 use App\Models\Product;
 use App\Models\Stock;
 use App\Models\StockOutwardItem;
@@ -484,7 +485,15 @@ class BarcodeController extends Controller
         $entrySuppliers = DB::table('inventory_entries as e')->leftJoin('suppliers as s', 's.id', '=', 'e.supplier_id')
             ->whereIn('e.id', collect($rows)->pluck('inventory_entry_id')->filter()->unique()->values())->pluck('s.name', 'e.id');
 
-        $enriched = collect($rows)->map(function ($row) use ($products, $stockByKey, $storeName, $entrySuppliers) {
+        // Its brand, colour, pattern and so on are entered on the inventory entry too.
+        $attributes = ['brand', 'color', 'material', 'pattern', 'style', 'sleeve', 'fit', 'type'];
+        $entries = InventoryEntry::with(array_map(fn ($name) => "$name:id,name", $attributes))
+            ->whereIn('id', collect($rows)->pluck('inventory_entry_id')->filter()->unique()->values())->get()->keyBy('id');
+
+        $enriched = collect($rows)->map(function ($row) use ($products, $stockByKey, $storeName, $entrySuppliers, $entries) {
+            $entry = $entries->get($row['inventory_entry_id'] ?? null);
+            // The loaded relation, not a column of the same name (inventory_entries has a `type` column).
+            $attribute = fn (string $name) => $entry?->getRelation($name)?->name;
             $product = $products->get($row['product_id'] ?? null);
             $onHand = (float) ($stockByKey->get(($row['product_id'] ?? null).':'.($row['variant_id'] ?? 'null'))->quantity ?? 0);
             // A piece label made for a purchase, inventory or transfer line is one piece: on the shelf until it is
@@ -498,11 +507,15 @@ class BarcodeController extends Controller
             $row['batch'] = $row['batch_no'] ?? null;
             $row['company'] = $storeName;
             $row['supplier'] = $row['direct_purchase']['supplier_name'] ?? $entrySuppliers->get($row['inventory_entry_id'] ?? null);
-            $row['brand'] = $row['product']['brand']['name'] ?? null;
+            $row['brand'] = $row['product']['brand']['name'] ?? $attribute('brand');
             $row['category'] = $row['product']['category']['name'] ?? null;
             $row['section'] = $row['product']['section'] ?? null;
             $row['hsn'] = $row['product']['hsn_code'] ?? null;
-            $row['colour'] = $row['color_name'] ?? null;
+            $row['colour'] = ($row['color_name'] ?? null) ?: $attribute('color');
+            foreach (['material', 'pattern', 'style', 'sleeve', 'fit', 'type'] as $name) {
+                $row[$name] = $attribute($name);
+            }
+            $row['design'] = $row['design_no'] ?? null;
             $row['sale'] = (float) ($row['selling_price'] ?? 0);
             $row['net'] = (float) ($row['final_price'] ?? $row['selling_price'] ?? 0);
 
