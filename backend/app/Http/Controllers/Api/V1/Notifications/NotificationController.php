@@ -170,9 +170,10 @@ class NotificationController extends Controller
 
             return;
         }
-        // Header, inbox and dashboard can ask together. Recompute operational
-        // alerts at most once a minute per user/scope; unread receipts stay live.
-        $key = StoreQuery::cacheKey('notification-alert-generation:v1:'.request()->user()->id);
+        // Every open screen asks. Recompute operational alerts at most once a minute for a set of stores, whoever
+        // asks; unread receipts stay live. Without a store scope the key falls back to the user.
+        $scope = request()->attributes->has('store_context_ids') ? 'v2' : 'v2:user:'.request()->user()->id;
+        $key = StoreQuery::cacheKey('notification-alert-generation:'.$scope);
         try {
             $cache = Cache::store('file');
             if ($cache->has($key)) {
@@ -182,7 +183,8 @@ class NotificationController extends Controller
             if (! $store instanceof LockProvider) {
                 throw new \RuntimeException('Notification cache does not support locks.');
             }
-            $lock = $store->lock($key.':lock', 60);
+            // One lock for all stores: two people opening Vynerix together each added the same alerts.
+            $lock = $store->lock('notification-alert-generation:lock', 60);
             if (! $lock->get()) {
                 return;
             }
@@ -228,6 +230,21 @@ class NotificationController extends Controller
         $this->generateCashRegisterOpenOvernightAlerts();
         $this->generateStoreDormantAlerts();
         $this->generateBackupAlerts();
+        $this->insertAlerts();
+    }
+
+    /** Alerts found in this pass, inserted together: a shop's first pass can find thousands of unpaid bills. */
+    private array $alerts = [];
+
+    private function insertAlerts(): void
+    {
+        foreach (array_chunk($this->alerts, 500) as $chunk) {
+            Notification::insert(array_map(fn ($alert) => ['link' => null, 'reference_type' => null, 'reference_id' => null, 'store_id' => null, ...$alert, 'created_at' => now(), 'updated_at' => now()], $chunk));
+        }
+        foreach (array_unique(array_column($this->alerts, 'store_id')) as $storeId) {
+            app(RealtimeService::class)->toStore((int) $storeId, 'notifications.updated');
+        }
+        $this->alerts = [];
     }
 
     /**
@@ -310,7 +327,7 @@ class NotificationController extends Controller
 
         foreach ($bills as $bill) {
             if ($bill['days'] >= self::OVERDUE_DAYS && ! isset($existing[self::OVERDUE_TYPE.':'.$bill['link']])) {
-                Notification::create([
+                $this->alerts[] = [
                     'type' => self::OVERDUE_TYPE,
                     'title' => 'Supplier Payment Overdue',
                     'message' => "{$bill['invoice_no']} ({$bill['supplier_name']}) is {$bill['days']} days old and still unpaid.",
@@ -318,11 +335,11 @@ class NotificationController extends Controller
                     'reference_type' => 'SUPPLIER_BILL',
                     'reference_id' => $bill['reference_id'],
                     'store_id' => $bill['store_id'],
-                ]);
+                ];
             }
 
             if ($bill['days'] >= self::DUE_SOON_DAYS && $bill['days'] < self::OVERDUE_DAYS && ! isset($existing[self::DUE_SOON_TYPE.':'.$bill['link']])) {
-                Notification::create([
+                $this->alerts[] = [
                     'type' => self::DUE_SOON_TYPE,
                     'title' => 'Supplier Payment Due Soon',
                     'message' => "{$bill['invoice_no']} ({$bill['supplier_name']}) is {$bill['days']} days old and unpaid.",
@@ -330,7 +347,7 @@ class NotificationController extends Controller
                     'reference_type' => 'SUPPLIER_BILL',
                     'reference_id' => $bill['reference_id'],
                     'store_id' => $bill['store_id'],
-                ]);
+                ];
             }
         }
     }
@@ -371,7 +388,7 @@ class NotificationController extends Controller
             $storeName = $node->store->name ?? "Store #{$node->store_id}";
             $lastSeen = $node->last_heartbeat_at ? $node->last_heartbeat_at->diffForHumans() : 'never';
 
-            Notification::create([
+            $this->alerts[] = [
                 'type' => self::SYNC_STALE_TYPE,
                 'title' => 'Local server not syncing',
                 'message' => "{$storeName}'s local server hasn't checked in since {$lastSeen}. It may be down -- sales are running on cloud failover in the meantime.",
@@ -379,7 +396,7 @@ class NotificationController extends Controller
                 'reference_type' => 'STORE_LOCAL_NODE',
                 'reference_id' => $node->store_id,
                 'store_id' => $node->store_id,
-            ]);
+            ];
         }
     }
 
@@ -413,7 +430,7 @@ class NotificationController extends Controller
 
             $over = number_format((float) $customer->current_balance - (float) $customer->credit_limit, 2);
 
-            Notification::create([
+            $this->alerts[] = [
                 'type' => self::CUSTOMER_CREDIT_LIMIT_TYPE,
                 'title' => 'Customer over credit limit',
                 'message' => "{$customer->name} is ₹{$over} over their credit limit (balance ₹".number_format((float) $customer->current_balance, 2).' / limit ₹'.number_format((float) $customer->credit_limit, 2).').',
@@ -421,7 +438,7 @@ class NotificationController extends Controller
                 'reference_type' => 'CUSTOMER',
                 'reference_id' => $customer->id,
                 'store_id' => $customer->store_id,
-            ]);
+            ];
         }
     }
 
@@ -455,7 +472,7 @@ class NotificationController extends Controller
             $due = number_format((float) $sale->grand_total - (float) $sale->paid_amount, 2);
 
             if ($days >= self::CREDIT_SALE_OVERDUE_DAYS && ! isset($existing[self::CREDIT_SALE_OVERDUE_TYPE.':'.$sale->id])) {
-                Notification::create([
+                $this->alerts[] = [
                     'type' => self::CREDIT_SALE_OVERDUE_TYPE,
                     'title' => 'Credit sale overdue',
                     'message' => "{$sale->invoice_no} ({$customerName}) is {$days} days old with ₹{$due} still unpaid.",
@@ -463,11 +480,11 @@ class NotificationController extends Controller
                     'reference_type' => 'POS_SALE',
                     'reference_id' => $sale->id,
                     'store_id' => $sale->store_id,
-                ]);
+                ];
             }
 
             if ($days >= self::CREDIT_SALE_DUE_SOON_DAYS && ! isset($existing[self::CREDIT_SALE_DUE_SOON_TYPE.':'.$sale->id])) {
-                Notification::create([
+                $this->alerts[] = [
                     'type' => self::CREDIT_SALE_DUE_SOON_TYPE,
                     'title' => 'Credit sale due soon',
                     'message' => "{$sale->invoice_no} ({$customerName}) is {$days} days old with ₹{$due} still unpaid.",
@@ -475,7 +492,7 @@ class NotificationController extends Controller
                     'reference_type' => 'POS_SALE',
                     'reference_id' => $sale->id,
                     'store_id' => $sale->store_id,
-                ]);
+                ];
             }
         }
     }
@@ -504,7 +521,7 @@ class NotificationController extends Controller
 
             $customerName = $invoice->customer_name ?? 'Unknown customer';
 
-            Notification::create([
+            $this->alerts[] = [
                 'type' => self::UNPAID_DEALER_INVOICE_TYPE,
                 'title' => 'Dealer invoice unpaid',
                 'message' => "{$invoice->invoice_no} ({$customerName}) for ₹".number_format((float) $invoice->grand_total, 2).' is still pending.',
@@ -512,7 +529,7 @@ class NotificationController extends Controller
                 'reference_type' => 'DEALER_INVOICE',
                 'reference_id' => $invoice->id,
                 'store_id' => $invoice->store_id,
-            ]);
+            ];
         }
     }
 
@@ -538,7 +555,7 @@ class NotificationController extends Controller
 
             $supplierName = $return->supplier_name ?? 'Unknown supplier';
 
-            Notification::create([
+            $this->alerts[] = [
                 'type' => self::PURCHASE_RETURN_REFUND_DUE_TYPE,
                 'title' => 'Purchase return refund due',
                 'message' => "{$return->return_no} ({$supplierName}) for ₹".number_format((float) $return->total_amount, 2).' is awaiting refund.',
@@ -546,7 +563,7 @@ class NotificationController extends Controller
                 'reference_type' => 'PURCHASE_RETURN',
                 'reference_id' => $return->id,
                 'store_id' => $return->store_id,
-            ]);
+            ];
         }
     }
 
@@ -579,7 +596,7 @@ class NotificationController extends Controller
             $diff = (float) $variance->difference_qty;
             $direction = $diff > 0 ? 'over' : 'short';
 
-            Notification::create([
+            $this->alerts[] = [
                 'type' => self::PHYSICAL_STOCK_VARIANCE_TYPE,
                 'title' => 'Physical stock variance found',
                 'message' => "{$variance->audit_no}: {$variance->product_name} is ".number_format(abs($diff), 3)." {$direction} against system quantity.",
@@ -587,7 +604,7 @@ class NotificationController extends Controller
                 'reference_type' => 'PHYSICAL_STOCK_ITEM',
                 'reference_id' => $variance->id,
                 'store_id' => $variance->store_id,
-            ]);
+            ];
         }
     }
 
@@ -619,7 +636,7 @@ class NotificationController extends Controller
                 continue;
             }
 
-            Notification::create([
+            $this->alerts[] = [
                 'type' => self::LOW_STOCK_ITEM_TYPE,
                 'title' => 'Low stock',
                 'message' => "{$stock->product_name} at {$stock->store_name} is down to ".number_format((float) $stock->available_quantity, 3).' available.',
@@ -627,7 +644,7 @@ class NotificationController extends Controller
                 'reference_type' => 'STOCK',
                 'reference_id' => $stock->id,
                 'store_id' => $stock->store_id,
-            ]);
+            ];
         }
     }
 
@@ -660,7 +677,7 @@ class NotificationController extends Controller
             $direction = $diff > 0 ? 'over' : 'short';
             $userName = $session->user_name ?? 'Unknown user';
 
-            Notification::create([
+            $this->alerts[] = [
                 'type' => self::CASH_REGISTER_VARIANCE_TYPE,
                 'title' => 'Cash register variance',
                 'message' => "{$session->store_name} register closed by {$userName} is ₹".number_format(abs($diff), 2)." {$direction}.",
@@ -668,7 +685,7 @@ class NotificationController extends Controller
                 'reference_type' => 'CASH_REGISTER_SESSION',
                 'reference_id' => $session->id,
                 'store_id' => $session->store_id,
-            ]);
+            ];
         }
     }
 
@@ -698,7 +715,7 @@ class NotificationController extends Controller
             $userName = $session->user_name ?? 'Unknown user';
             $openedAgo = Carbon::parse($session->opened_at)->diffForHumans();
 
-            Notification::create([
+            $this->alerts[] = [
                 'type' => self::CASH_REGISTER_OPEN_OVERNIGHT_TYPE,
                 'title' => 'Cash register left open',
                 'message' => "{$session->store_name}'s register opened by {$userName} {$openedAgo} was never closed.",
@@ -706,7 +723,7 @@ class NotificationController extends Controller
                 'reference_type' => 'CASH_REGISTER_SESSION',
                 'reference_id' => $session->id,
                 'store_id' => $session->store_id,
-            ]);
+            ];
         }
     }
 
@@ -757,7 +774,7 @@ class NotificationController extends Controller
                 continue;
             }
 
-            Notification::create([
+            $this->alerts[] = [
                 'type' => self::STORE_DORMANT_TYPE,
                 'title' => 'Store has no recent sales',
                 'message' => "{$store->name} has recorded no sales in the last ".self::STORE_DORMANT_DAYS.' days.',
@@ -765,7 +782,7 @@ class NotificationController extends Controller
                 'reference_type' => 'STORE',
                 'reference_id' => $store->id,
                 'store_id' => $store->id,
-            ]);
+            ];
         }
     }
 
@@ -789,9 +806,9 @@ class NotificationController extends Controller
             $stale = $hasEverAttempted && (! $lastSuccess || Carbon::parse($lastSuccess)->lt(now()->subDays(self::BACKUP_STALE_DAYS)));
             if ($stale && ! Notification::where('type', self::BACKUP_STALE_TYPE)->where('store_id', $storeId)->whereNull('read_at')->exists()) {
                 $lastSeen = $lastSuccess ? Carbon::parse($lastSuccess)->diffForHumans() : 'never';
-                Notification::create(['type' => self::BACKUP_STALE_TYPE, 'title' => 'Backup overdue',
+                $this->alerts[] = ['type' => self::BACKUP_STALE_TYPE, 'title' => 'Backup overdue',
                     'message' => "No successful backup has completed since {$lastSeen}. Run one from the Backup Center.",
-                    'link' => '/settings/backup?filter=overdue', 'reference_type' => 'BACKUP', 'reference_id' => self::BACKUP_STALE_SINGLETON_ID, 'store_id' => $storeId]);
+                    'link' => '/settings/backup?filter=overdue', 'reference_type' => 'BACKUP', 'reference_id' => self::BACKUP_STALE_SINGLETON_ID, 'store_id' => $storeId];
             }
         }
 
@@ -806,7 +823,7 @@ class NotificationController extends Controller
                 continue;
             }
 
-            Notification::create([
+            $this->alerts[] = [
                 'type' => self::FAILED_BACKUP_TYPE,
                 'title' => 'Backup failed',
                 'message' => "Backup \"{$backup->file_name}\" did not complete successfully (status: {$backup->status}).",
@@ -814,7 +831,7 @@ class NotificationController extends Controller
                 'reference_type' => 'BACKUP',
                 'reference_id' => $backup->id,
                 'store_id' => $backup->company_id,
-            ]);
+            ];
         }
     }
 }

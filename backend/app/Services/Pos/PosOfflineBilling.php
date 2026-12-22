@@ -105,7 +105,9 @@ class PosOfflineBilling
         }
         [, $period, $code, $seq] = $parts;
         $now = now();
-        DB::table('document_number_counters')->insertOrIgnore(['store_id' => $storeId, 'prefix' => 'INV', 'period' => $period, 'origin' => $code, 'last_seq' => 0, 'created_at' => $now, 'updated_at' => $now]);
+        // An upsert takes the exclusive lock at once (see DocumentNumberService::next()).
+        DB::table('document_number_counters')->upsert(['store_id' => $storeId, 'prefix' => 'INV', 'period' => $period, 'origin' => $code, 'last_seq' => 0, 'created_at' => $now, 'updated_at' => $now],
+            ['store_id', 'prefix', 'period', 'origin'], ['updated_at']);
         DB::table('document_number_counters')->where(['store_id' => $storeId, 'prefix' => 'INV', 'period' => $period, 'origin' => $code])
             ->where('last_seq', '<', (int) $seq)->update(['last_seq' => (int) $seq, 'updated_at' => $now]);
     }

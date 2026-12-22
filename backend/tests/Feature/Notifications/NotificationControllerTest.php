@@ -325,17 +325,9 @@ class NotificationControllerTest extends TestCase
         $twentyThreeCount = count(DB::getQueryLog());
         DB::disableQueryLog();
 
-        // SELECT query count must stay flat; only the INSERT count grows with new bills, which
-        // this assertion doesn't constrain (each newly-qualifying bill legitimately gets its own
-        // Notification::create()).
-        $selectQueriesThree = $threeCount - 3;
-        $selectQueriesTwentyThree = $twentyThreeCount - 23;
-        $this->assertSame(
-            $selectQueriesThree,
-            $selectQueriesTwentyThree,
-            "Expected SELECT query count to stay flat as bill count grows (3 bills: {$threeCount} total queries, "
-            ."23 bills: {$twentyThreeCount} total queries) -- a per-row query appears to have been reintroduced."
-        );
+        // Alerts are inserted together, so neither the reads nor the inserts grow with the number of bills.
+        $this->assertSame($threeCount, $twentyThreeCount, 'A per-bill query appears to have been reintroduced.');
+        $this->assertSame(23, Notification::where('type', 'SUPPLIER_PAYMENT_DUE_SOON')->count());
     }
 
     public function test_supplier_bill_alerts_go_when_the_bill_is_paid_or_deleted_and_overdue_shows_once(): void
@@ -361,5 +353,20 @@ class NotificationControllerTest extends TestCase
 
         DB::table('direct_purchases')->where('id', $recent)->update(['payment_status' => 'PAID']);
         $this->assertSame([], $alerts(), 'a paid bill loses its alert');
+    }
+
+    public function test_two_people_opening_vynerix_together_share_one_set_of_alerts(): void
+    {
+        config(['notifications.alert_refresh_seconds' => 60]);
+        Cache::partialMock()->shouldReceive('store')->with('file')->andReturn(new Repository(new ArrayStore));
+        Customer::create(['store_id' => $this->store->id, 'name' => 'Over Limit', 'code' => 'SHARED-ONE', 'credit_limit' => 100, 'current_balance' => 200]);
+        $this->getJson('/api/notifications/unread-count')->assertOk()->assertJsonPath('data.count', 1);
+
+        $colleague = User::create(['name' => 'Colleague', 'username' => 'shared-two', 'email' => 'shared-two@example.test', 'password' => bcrypt('secret123'), 'role' => 'admin', 'store_id' => $this->store->id]);
+        Sanctum::actingAs($colleague);
+        DB::enableQueryLog();
+        $this->getJson('/api/notifications/unread-count')->assertOk()->assertJsonPath('data.count', 1);
+        $this->assertFalse(collect(DB::getQueryLog())->contains(fn ($row) => str_contains($row['query'], 'from "customers"')));
+        DB::disableQueryLog();
     }
 }

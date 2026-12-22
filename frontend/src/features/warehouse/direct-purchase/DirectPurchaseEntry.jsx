@@ -2490,13 +2490,9 @@ const DirectPurchaseEntry = () => {
     setLastSavedEntry(null);
 
     try {
-      const res = await api.get("/direct-purchases", { params: { all: "true" } });
-      const rows = Array.isArray(res.data?.data) ? res.data.data : [];
       const targetCompanyId = String(form.companyId || authUser?.company_id || "").trim();
-      const latest = targetCompanyId
-        ? rows.find((row) => String(row.company_id || row.company?.id || "") === targetCompanyId) || null
-        : rows[0] || null;
-      setLastSavedEntry(latest);
+      const res = await api.get("/direct-purchases", { params: { limit: 1, ...(targetCompanyId ? { company_id: targetCompanyId } : {}) } });
+      setLastSavedEntry(res.data?.data?.[0] || null);
     } catch (err) {
       console.error("Failed to load last saved direct purchase:", err);
       showToast("error", "Failed to load last saved direct purchase");

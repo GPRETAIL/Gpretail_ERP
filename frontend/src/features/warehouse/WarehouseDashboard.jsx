@@ -327,8 +327,8 @@ const WarehouseDashboard = () => {
       try {
         const [transportRes, directPurchaseRes, inventoryRes] = await Promise.all([
           api.get("/transport-entries", { signal: controller.signal, params: { all: "true" } }),
-          api.get("/direct-purchases", { signal: controller.signal, params: { all: "true" } }),
-          api.get("/inventory-entries", { signal: controller.signal, params: { all: "true" } }),
+          api.get("/direct-purchases", { signal: controller.signal, params: { all: "true", view: "summary" } }),
+          api.get("/inventory-entries", { signal: controller.signal, params: { all: "true", view: "summary" } }),
         ]);
         if (controller.signal.aborted) return;
         const inventoryEntries = Array.isArray(inventoryRes.data?.data) ? inventoryRes.data.data : [];

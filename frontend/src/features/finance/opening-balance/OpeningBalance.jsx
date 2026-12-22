@@ -6,6 +6,7 @@ import { toast } from "react-toastify";
 import api from "@/shared/api/apiClient";
 import UploadImportButton from "@/shared/components/UploadImportButton";
 import { FinanceReportLayout } from "@/features/finance/accounting/components/FinanceReportLayout";
+import useGrowingRows from "@/shared/hooks/useGrowingRows";
 import { errorText, money, useFinanceReport } from "@/features/finance/accounting/utils/financeUtils";
 import { changedRows, draftTotals, OPENING_BILL_IMPORT, toDrCr } from "./utils/openingBalance";
 
@@ -19,6 +20,7 @@ function LedgerOpenings() {
   const [saving, setSaving] = useState(false);
   const rows = useMemo(() => report.data?.rows || [], [report.data]);
   const shown = rows.filter((row) => !filter || `${row.name} ${row.group_name}`.toLowerCase().includes(filter.toLowerCase()));
+  const { shown: drawn, markerRef } = useGrowingRows(shown);
   const totals = draftTotals(rows, drafts);
   const changes = changedRows(rows, drafts);
 
@@ -68,7 +70,7 @@ function LedgerOpenings() {
             </TableRow>
           </TableHead>
           <TableBody>
-            {shown.map((row) => {
+            {drawn.map((row) => {
               const value = drafts[row.id] || toDrCr(row.opening_balance);
               const fromBills = row.bills > 0;
               return (
@@ -89,6 +91,7 @@ function LedgerOpenings() {
                 </TableRow>
               );
             })}
+            {markerRef ? <TableRow ref={markerRef}><TableCell colSpan={4}>Loading more...</TableCell></TableRow> : null}
           </TableBody>
         </Table>
       </Paper>

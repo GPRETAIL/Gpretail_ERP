@@ -7,6 +7,7 @@ import {
 import { Pencil, Plus, RotateCw } from "lucide-react";
 import api from "@/shared/api/apiClient";
 import { DateFilters, FinanceReportLayout } from "./components/FinanceReportLayout";
+import useGrowingRows from "@/shared/hooks/useGrowingRows";
 import LedgerStatementDialog from "./components/LedgerStatementDialog";
 import { drCr, errorText, money, today, useFinanceReport } from "./utils/financeUtils";
 import InfoHint from "@/shared/components/InfoHint";
@@ -99,6 +100,7 @@ export default function ManageLedger() {
     return (report.data || []).filter(row => (!group || row.group_code === group) && (!needle || row.name.toLowerCase().includes(needle)))
       .sort((a, b) => a.group_name.localeCompare(b.group_name) || a.name.localeCompare(b.name));
   }, [report.data, search, group]);
+  const { shown, markerRef } = useGrowingRows(rows);
 
   const repost = async () => {
     setPosting(true);
@@ -139,7 +141,7 @@ export default function ManageLedger() {
             </TableRow>
           </TableHead>
           <TableBody>
-            {rows.map(row => (
+            {shown.map(row => (
               <TableRow key={row.id} hover sx={{ cursor: "pointer", opacity: row.is_active ? 1 : 0.55 }} onClick={() => setOpen(row)}>
                 <TableCell>
                   {row.name}
@@ -155,6 +157,7 @@ export default function ManageLedger() {
                 </TableCell>
               </TableRow>
             ))}
+            {markerRef ? <TableRow ref={markerRef}><TableCell colSpan={5}>Loading more...</TableCell></TableRow> : null}
           </TableBody>
         </Table>
         {!report.loading && rows.length === 0 ? <Typography variant="body2" sx={{ p: 2 }}>No ledgers match.</Typography> : null}

@@ -2,17 +2,17 @@
 
 namespace App\Http\Controllers\Api\V1\Warehouse;
 
-use App\Services\Documents\DocumentNumberService;
 use App\Exceptions\InsufficientStockException;
 use App\Http\Controllers\Controller;
 use App\Models\Barcode;
 use App\Models\InventoryEntry;
 use App\Models\InventoryEntryItem;
-use App\Support\GroupAggregationService;
-use App\Support\PaginationService;
+use App\Services\Documents\DocumentNumberService;
+use App\Services\Forms\WarehouseInventoryForm;
 use App\Services\Inventory\StockService;
 use App\Services\Inventory\VariantResolverService;
-use App\Services\Forms\WarehouseInventoryForm;
+use App\Support\GroupAggregationService;
+use App\Support\PaginationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -66,7 +66,9 @@ class InventoryEntryController extends Controller
         $query = $this->filteredQuery($request);
 
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
-            $items = $query->orderBy('entry_date', 'desc')->limit(2000)->get();
+            // The dashboard only needs which LR each entry belongs to, not every entry's lines and products.
+            $items = ($request->input('view') === 'summary' ? $query->setEagerLoads([])->select(['id', 'store_id', 'entry_no', 'entry_date', 'status', 'transport_entry_id']) : $query)
+                ->orderBy('entry_date', 'desc')->limit(2000)->get();
 
             return response()->json([
                 'success' => true,

@@ -96,10 +96,10 @@ class DocumentNumberService
         $seq = DB::transaction(function () use ($storeId, $prefix, $period, $origin) {
             $now = now();
 
-            // Portable across drivers (MySQL/MariaDB in production, SQLite in
-            // tests) -- a raw "INSERT IGNORE" string is MySQL-only syntax and
-            // throws a syntax error under SQLite's "INSERT OR IGNORE" dialect.
-            DB::table('document_number_counters')->insertOrIgnore([
+            // An upsert, not an "insert or ignore": on a row that exists the latter takes a shared lock, and two
+            // counters saving together then each waited for the other to give it up (a deadlock, so one bill failed
+            // with a server error). The upsert takes the exclusive lock at once and they queue.
+            DB::table('document_number_counters')->upsert([
                 'store_id' => $storeId,
                 'prefix' => $prefix,
                 'period' => $period,
@@ -107,7 +107,7 @@ class DocumentNumberService
                 'last_seq' => 0,
                 'created_at' => $now,
                 'updated_at' => $now,
-            ]);
+            ], ['store_id', 'prefix', 'period', 'origin'], ['updated_at']);
 
             $row = DB::table('document_number_counters')
                 ->where(['store_id' => $storeId, 'prefix' => $prefix, 'period' => $period, 'origin' => $origin])
@@ -122,10 +122,7 @@ class DocumentNumberService
             ]);
 
             return $newSeq;
-        }, 5); // retries: the INSERT IGNORE + lockForUpdate pair can deadlock under real
-        // concurrent contention on a brand new row (confirmed under a 10-way parallel
-        // test against the real dev DB) before the unique index is settled; Laravel
-        // retries the whole closure on a deadlock when attempts > 1.
+        }, 5); // Retries help only when no transaction is open around this one: a deadlock ends the outer one too.
 
         $padded = str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
         $suffix = $origin === 'cloud_failover' ? "C{$padded}" : $padded;

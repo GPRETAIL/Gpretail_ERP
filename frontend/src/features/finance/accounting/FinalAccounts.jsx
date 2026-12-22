@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Alert, Box, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
 import { DateFilters, FinanceReportLayout } from "./components/FinanceReportLayout";
+import useGrowingRows from "@/shared/hooks/useGrowingRows";
 import LedgerStatementDialog from "./components/LedgerStatementDialog";
 import { financialYearStart, money, today, useFinanceReport } from "./utils/financeUtils";
 import LoadingSkeleton from "@/shared/components/LoadingSkeleton";
@@ -9,6 +10,11 @@ const TITLES = { trading: "Trading Account", pl: "Profit & Loss Account", balanc
 
 /** One side of a T-format account: headed sections of lines, then its total. */
 function Side({ title, sections, total, onOpen }) {
+  const lines = useMemo(() => sections.filter(section => section.items.length).flatMap(section => [
+    ...(section.heading ? [{ headingRow: section.heading }] : []),
+    ...section.items.map((item, index) => ({ ...item, indent: Boolean(section.heading), rowKey: `${section.heading}-${item.name}-${index}` })),
+  ]), [sections]);
+  const { shown, markerRef } = useGrowingRows(lines);
   return (
     <Paper variant="outlined" sx={{ flex: { xs: "none", md: 1 }, minWidth: 0, overflow: "auto" }}>
       <Table size="small">
@@ -16,16 +22,16 @@ function Side({ title, sections, total, onOpen }) {
           <TableRow><TableCell>{title}</TableCell><TableCell align="right">Amount</TableCell></TableRow>
         </TableHead>
         <TableBody>
-          {sections.filter(section => section.items.length).map(section => [
-            section.heading ? <TableRow key={`h-${section.heading}`}><TableCell colSpan={2} sx={{ fontWeight: 700, bgcolor: "action.hover" }}>{section.heading}</TableCell></TableRow> : null,
-            ...section.items.map((item, index) => (
-              <TableRow key={`${section.heading}-${item.name}-${index}`} hover={Boolean(item.account_id)} sx={item.account_id ? { cursor: "pointer" } : undefined}
+          {shown.map(item => (
+            item.headingRow ? <TableRow key={`h-${item.headingRow}`}><TableCell colSpan={2} sx={{ fontWeight: 700, bgcolor: "action.hover" }}>{item.headingRow}</TableCell></TableRow> : (
+              <TableRow key={item.rowKey} hover={Boolean(item.account_id)} sx={item.account_id ? { cursor: "pointer" } : undefined}
                 onClick={item.account_id ? () => onOpen({ id: item.account_id, name: item.name }) : undefined}>
-                <TableCell sx={{ pl: section.heading ? 3 : 2, fontWeight: item.strong ? 700 : 400 }}>{item.name}</TableCell>
+                <TableCell sx={{ pl: item.indent ? 3 : 2, fontWeight: item.strong ? 700 : 400 }}>{item.name}</TableCell>
                 <TableCell align="right" sx={{ fontWeight: item.strong ? 700 : 400 }}>{money(item.amount)}</TableCell>
               </TableRow>
-            )),
-          ])}
+            )
+          ))}
+          {markerRef ? <TableRow ref={markerRef}><TableCell colSpan={2}>Loading more...</TableCell></TableRow> : null}
           <TableRow>
             <TableCell sx={{ fontWeight: 700 }}>Total</TableCell>
             <TableCell align="right" sx={{ fontWeight: 700 }}>{money(total)}</TableCell>

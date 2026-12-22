@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Tenancy\StoreQuery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -67,5 +68,27 @@ class StoreQueryIsolationTest extends TestCase
     public function test_anonymous_cannot_change_local_server_configuration(): void
     {
         $this->putJson('/api/local-server-config', ['local_server_url' => 'http://example.test'])->assertUnauthorized();
+    }
+
+    /** Tables without a store column are scoped through their links: every set link must be this store's, and one must be set. */
+    public function test_rows_scoped_through_their_links_stay_in_their_store(): void
+    {
+        [$one, $two] = $this->fixtures();
+        $products = Product::withoutGlobalScopes()->orderBy('id')->pluck('id')->all();
+        $user = $this->user($one);
+        $sale = fn (Store $store) => DB::table('pos_sales')->insertGetId(['store_id' => $store->id, 'user_id' => $user->id, 'invoice_no' => 'S-'.$store->id, 'sale_date' => now()]);
+        $line = fn (int $saleId, int $productId, int $qty) => DB::table('pos_sale_items')->insert(['pos_sale_id' => $saleId, 'product_id' => $productId, 'quantity' => $qty]);
+        $mine = $sale($one);
+        $theirs = $sale($two);
+        $line($mine, $products[0], 1);
+        $line($theirs, $products[1], 2);
+        $line($mine, $products[1], 4); // A line that mixes the stores belongs to neither.
+        $line($theirs, $products[0], 8);
+
+        request()->attributes->set('store_context_ids', [$one->id]);
+        $this->assertSame(1, (int) StoreQuery::table('pos_sale_items as i')->sum('i.quantity'));
+        request()->attributes->set('store_context_ids', [$two->id]);
+        $this->assertSame(2, (int) StoreQuery::table('pos_sale_items as i')->sum('i.quantity'));
+        request()->attributes->remove('store_context_ids');
     }
 }

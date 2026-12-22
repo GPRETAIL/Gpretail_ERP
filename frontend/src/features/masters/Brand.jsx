@@ -119,7 +119,7 @@ const Brand = ({ initialCreate = false }) => {
   useEffect(() => {
     const fetchProducts = async () => {
       try {
-        const res = await api.get("/products", { params: { all: "true" } });
+        const res = await api.get("/products", { params: { all: "true", view: "names" } });
         setProducts(
           (res.data.data || []).map((p) => ({
             value: String(p.id),

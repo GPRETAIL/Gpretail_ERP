@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Box, Paper, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
 import { DateFilters, FinanceReportLayout } from "./components/FinanceReportLayout";
+import useGrowingRows from "@/shared/hooks/useGrowingRows";
 import LedgerStatementDialog from "./components/LedgerStatementDialog";
 import { money, today, useFinanceReport } from "./utils/financeUtils";
 import { useFinanceSummary } from "./components/FinanceSummary";
@@ -16,6 +17,7 @@ export default function Outstanding({ side }) {
   const [open, setOpen] = useState(null);
   const report = useFinanceReport("/accounting/outstanding", { side, to });
   const rows = report.data || [];
+  const { shown, markerRef } = useGrowingRows(rows);
   const copy = COPY[side];
   // Summary layouts: by days since each party's last entry, or the biggest parties.
   const summary = useFinanceSummary("outstanding", { side, to }, copy.title);
@@ -31,13 +33,14 @@ export default function Outstanding({ side }) {
             <TableRow><TableCell>{copy.party}</TableCell><TableCell>Last entry</TableCell><TableCell align="right">Outstanding</TableCell></TableRow>
           </TableHead>
           <TableBody>
-            {rows.map(row => (
+            {shown.map(row => (
               <TableRow key={row.account_id} hover sx={{ cursor: "pointer" }} onClick={() => setOpen({ id: row.account_id, name: row.name })}>
                 <TableCell>{row.name}</TableCell>
                 <TableCell>{row.last_entry ? String(row.last_entry).slice(0, 10) : "-"}</TableCell>
                 <TableCell align="right">{money(row.amount)}</TableCell>
               </TableRow>
             ))}
+            {markerRef ? <TableRow ref={markerRef}><TableCell colSpan={3}>Loading more...</TableCell></TableRow> : null}
             {rows.length ? (
               <TableRow>
                 <TableCell colSpan={2} sx={{ fontWeight: 700 }}>Total</TableCell>

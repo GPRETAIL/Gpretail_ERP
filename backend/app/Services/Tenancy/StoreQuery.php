@@ -65,15 +65,17 @@ class StoreQuery
                     foreach ($foreign['columns'] as $column) {
                         $missing->whereNull($alias.'.'.$column);
                     }
-                })->orWhereExists(clone $parent);
+                })->orWhereExists($parent);
             });
-            $anchors[] = $parent;
+            array_push($anchors, ...$foreign['columns']);
             $scoped = true;
         }
         if ($anchors) {
-            $query->where(function (Builder $present) use ($anchors): void {
-                foreach ($anchors as $parent) {
-                    $present->orWhereExists(clone $parent);
+            // At least one owning parent. Every link that is set was checked above, so a set link is an owned one:
+            // looking the parents up a second time gives the same answer and doubled the time of large reports.
+            $query->where(function (Builder $present) use ($anchors, $alias): void {
+                foreach ($anchors as $column) {
+                    $present->orWhereNotNull($alias.'.'.$column);
                 }
             });
         }

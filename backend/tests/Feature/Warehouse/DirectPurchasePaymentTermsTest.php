@@ -88,4 +88,18 @@ class DirectPurchasePaymentTermsTest extends TestCase
         $this->assertStringStartsWith('2027-01-15', (string) DB::table('direct_purchases')->where('id', $id)->value('due_date'));
         $this->putJson("/api/direct-purchases/$id", ['creditDays' => 900])->assertStatus(422);
     }
+
+    public function test_whole_lists_leave_out_what_the_screen_does_not_use(): void
+    {
+        $store = $this->fixture['store'];
+        $id = $this->postJson('/api/direct-purchases', $this->payload([]))->assertCreated()->json('data.id');
+
+        $this->getJson('/api/direct-purchases?all=true&view=summary')->assertOk()->assertJsonPath('data.0.id', $id)
+            ->assertJsonPath('data.0.company.name', $store->name)->assertJsonPath('data.0.supplier.name', 'Terms Mill')
+            ->assertJsonPath('data.0.barcodes_count', 0)->assertJsonMissingPath('data.0.items');
+        $this->getJson('/api/direct-purchases?all=true')->assertOk()->assertJsonPath('data.0.items.0.product.name', 'TEMP Performance Item 1');
+        $this->getJson('/api/direct-purchases?limit=1&company_id='.$store->id)->assertOk()->assertJsonPath('data.0.id', $id);
+        $this->getJson('/api/direct-purchases?limit=1&company_id='.($store->id + 1))->assertForbidden();
+        $this->assertSame(['id', 'code', 'name'], array_keys($this->getJson('/api/products?all=true&view=names')->assertOk()->json('data.0')));
+    }
 }

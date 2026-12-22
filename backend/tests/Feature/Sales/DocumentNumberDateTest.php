@@ -7,6 +7,7 @@ use App\Services\Documents\DocumentNumberService;
 use App\Services\Sales\BusinessDate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /** Bill numbers carry the business day in India time: a bill at 1:30 am IST is numbered for that day, not the UTC day before. */
@@ -31,5 +32,18 @@ class DocumentNumberDateTest extends TestCase
 
         $this->travelTo(Carbon::parse('2026-11-18 06:00:00', 'UTC')); // 11:30 IST, same India day
         $this->assertStringEndsWith('-20261118-0002', DocumentNumberService::next($store->id, 'INV'));
+    }
+
+    /** An "insert or ignore" takes a shared lock on the counter: two bills saved together then deadlocked and one failed. */
+    public function test_the_counter_row_is_locked_exclusively_from_the_first_statement(): void
+    {
+        $store = Store::create(['name' => 'TEMP Number Lock', 'code' => 'TEMP-NL', 'is_active' => true]);
+        DocumentNumberService::next($store->id, 'INV');
+        DB::enableQueryLog();
+        $this->assertStringEndsWith('-0002', DocumentNumberService::next($store->id, 'INV'));
+        $first = collect(DB::getQueryLog())->pluck('query')->first(fn ($sql) => str_contains($sql, 'document_number_counters'));
+        DB::disableQueryLog();
+        $this->assertStringContainsString('on conflict', $first);
+        $this->assertSame(1, DB::table('document_number_counters')->where('store_id', $store->id)->count());
     }
 }

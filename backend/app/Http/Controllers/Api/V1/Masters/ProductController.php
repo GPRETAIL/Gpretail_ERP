@@ -204,6 +204,12 @@ class ProductController extends Controller
         ]);
 
         if ($request->boolean('all')) {
+            // A picker only needs the name: every column of 10,000 products ran the server out of memory.
+            if ($request->input('view') === 'names') {
+                $items = $query->setEagerLoads([])->toBase()->orderBy('name')->limit(25000)->get(['products.id', 'products.code', 'products.name']);
+
+                return response()->json(['success' => true, 'data' => $items, 'total' => $items->count()]);
+            }
             $items = $query->orderBy('name')->limit(25000)->get();
 
             return response()->json(['success' => true, 'data' => $items, 'total' => $items->count()]);

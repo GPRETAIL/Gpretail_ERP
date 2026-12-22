@@ -92,6 +92,10 @@ class DirectPurchaseController extends Controller
             });
         }
 
+        if ($request->filled('company_id')) {
+            $query->where('company_id', (int) $request->input('company_id'));
+        }
+
         // The supplier's own page (mobile): only this supplier's purchase bills.
         if ($request->filled('supplier_id')) {
             $query->where('supplier_id', (int) $request->input('supplier_id'));
@@ -119,7 +123,11 @@ class DirectPurchaseController extends Controller
         $query = $this->filteredQuery($request);
 
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
-            $purchases = $query->orderBy('id', 'desc')->limit(2000)->get();
+            // Up to 2,000 purchases at once: whole product and supplier records per line ran the server out of memory.
+            $lean = ['company:id,name', 'store:id,name', 'supplier:id,name', 'transport:id,name'];
+            $purchases = $query->setEagerLoads([])->with($request->input('view') === 'summary' ? $lean
+                : [...$lean, 'items.product:id,name,code,hsn_code', 'items.brand:id,name', 'items.color:id,name'])
+                ->orderBy('id', 'desc')->limit(2000)->get();
 
             return response()->json([
                 'success' => true,
