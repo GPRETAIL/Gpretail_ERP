@@ -30,44 +30,63 @@ class ReorderService
         if ($stocks->isEmpty()) {
             return collect();
         }
-        $products = Product::withoutGlobalScopes()->where('company_id', $storeId)->whereIn('id', $stocks->pluck('product_id')->unique())->get()->keyBy('id');
-        $variants = ProductVariant::withoutGlobalScopes()->with(['size' => fn ($q) => $q->withoutGlobalScopes()])
-            ->whereIn('id', $stocks->pluck('variant_id')->filter()->unique())->get()->keyBy('id');
         $onOrder = DB::table('purchase_order_items as i')->join('purchase_orders as o', 'o.id', '=', 'i.purchase_order_id')
             ->where('o.store_id', $storeId)->whereIn('o.status', PurchaseOrderStatus::openValues())
             ->selectRaw('i.product_id, i.variant_id, SUM(CASE WHEN i.quantity > i.received_qty THEN i.quantity - i.received_qty ELSE 0 END) as qty')->groupBy('i.product_id', 'i.variant_id')->get()
             ->keyBy(fn ($row) => $row->product_id.':'.($row->variant_id ?? ''));
-        $suppliers = $this->suppliers($storeId, $products);
 
-        return $stocks->map(function ($stock) use ($products, $variants, $onOrder, $suppliers) {
-            $product = $products->get($stock->product_id);
-            if (! $product || $this->truthy($product->master_details['disable_po'] ?? null)) {
-                return null;
+        // A shop can hold tens of thousands of items: read them in batches and keep only the ones that are short.
+        $lines = [];
+        $preferred = [];
+        foreach ($stocks->chunk(1000) as $batch) {
+            $products = Product::withoutGlobalScopes()->where('company_id', $storeId)->whereIn('id', $batch->pluck('product_id')->unique())
+                ->get(['id', 'name', 'code', 'cost_price', 'min_stock', 'max_stock', 'master_details'])->keyBy('id');
+            foreach ($batch as $stock) {
+                $product = $products->get($stock->product_id);
+                $details = $product->master_details ?? [];
+                if (! $product || $this->truthy($details['disable_po'] ?? null)) {
+                    continue;
+                }
+                $min = $this->number($details['auto_po_min'] ?? null) ?: $this->number($product->min_stock);
+                $max = $this->number($details['auto_po_max'] ?? null) ?: $this->number($product->max_stock);
+                $available = (float) $stock->available_quantity;
+                if ($min <= 0 || $available > $min) {
+                    continue;
+                }
+                $target = max($max, $min);
+                $ordered = (float) ($onOrder->get($stock->product_id.':'.($stock->variant_id ?? ''))->qty ?? 0);
+                $suggested = round($target - $available - $ordered, 3);
+                if ($suggested <= 0) {
+                    continue;
+                }
+                $preferred[$product->id] = (int) ($details['preferred_supplier_id'] ?? 0);
+                $lines[] = [
+                    'product_id' => $product->id, 'variant_id' => $stock->variant_id, 'product_name' => $product->name, 'product_code' => $product->code,
+                    'size' => null, 'design_no' => null,
+                    'available' => $available, 'reorder_min' => $min, 'reorder_max' => $target, 'on_order' => $ordered, 'suggested' => $suggested,
+                    'unit_cost' => (float) $product->cost_price, 'supplier_id' => null, 'supplier_name' => null,
+                ];
             }
-            $details = $product->master_details ?? [];
-            $min = $this->number($details['auto_po_min'] ?? null) ?: $this->number($product->min_stock);
-            $max = $this->number($details['auto_po_max'] ?? null) ?: $this->number($product->max_stock);
-            $available = (float) $stock->available_quantity;
-            if ($min <= 0 || $available > $min) {
-                return null;
-            }
-            $target = max($max, $min);
-            $ordered = (float) ($onOrder->get($stock->product_id.':'.($stock->variant_id ?? ''))->qty ?? 0);
-            $suggested = round($target - $available - $ordered, 3);
-            if ($suggested <= 0) {
-                return null;
-            }
-            $variant = $stock->variant_id ? $variants->get($stock->variant_id) : null;
-            $supplier = $suppliers[$product->id] ?? null;
+        }
 
-            return [
-                'product_id' => $product->id, 'variant_id' => $stock->variant_id, 'product_name' => $product->name, 'product_code' => $product->code,
-                'size' => $variant?->size?->name, 'design_no' => $variant?->design_no,
-                'available' => $available, 'reorder_min' => $min, 'reorder_max' => $target, 'on_order' => $ordered, 'suggested' => $suggested,
-                'unit_cost' => (float) ($variant && (float) $variant->cost_price > 0 ? $variant->cost_price : $product->cost_price),
-                'supplier_id' => $supplier?->id, 'supplier_name' => $supplier?->name,
-            ];
-        })->filter()->values();
+        $suppliers = $this->suppliers($storeId, $preferred);
+        foreach (array_chunk(array_keys($lines), 1000) as $keys) {
+            $variants = ProductVariant::withoutGlobalScopes()->with(['size' => fn ($q) => $q->withoutGlobalScopes()->select('id', 'name')])
+                ->whereIn('id', array_filter(array_unique(array_map(fn ($key) => $lines[$key]['variant_id'], $keys))))->get(['id', 'size_id', 'design_no', 'cost_price'])->keyBy('id');
+            foreach ($keys as $key) {
+                $variant = $lines[$key]['variant_id'] ? $variants->get($lines[$key]['variant_id']) : null;
+                $supplier = $suppliers[$lines[$key]['product_id']] ?? null;
+                $lines[$key]['size'] = $variant?->size?->name;
+                $lines[$key]['design_no'] = $variant?->design_no;
+                if ($variant && (float) $variant->cost_price > 0) {
+                    $lines[$key]['unit_cost'] = (float) $variant->cost_price;
+                }
+                $lines[$key]['supplier_id'] = $supplier?->id;
+                $lines[$key]['supplier_name'] = $supplier?->name;
+            }
+        }
+
+        return collect($lines);
     }
 
     /**
@@ -107,23 +126,32 @@ class ReorderService
         return $created;
     }
 
-    /** @return array<int, Supplier> product id => preferred supplier, else the last one it was bought from */
-    private function suppliers(int $storeId, Collection $products): array
+    /**
+     * @param  array<int, int>  $preferred  product id => preferred supplier id (0 when none is set)
+     * @return array<int, Supplier|null> product id => preferred supplier, else the last one it was bought from
+     */
+    private function suppliers(int $storeId, array $preferred): array
     {
-        $ids = $products->keys()->all();
-        $bought = DB::table('direct_purchase_items as i')->join('direct_purchases as p', 'p.id', '=', 'i.direct_purchase_id')
-            ->where('p.store_id', $storeId)->whereNotNull('p.supplier_id')->whereIn('i.product_id', $ids)
-            ->get(['i.product_id', 'p.supplier_id', 'p.purchase_date as at', 'p.id as seq'])
-            ->concat(DB::table('inventory_entries')->where('store_id', $storeId)->whereNotNull('supplier_id')->whereIn('product_id', $ids)
-                ->get(['product_id', 'supplier_id', 'entry_date as at', 'id as seq']))
-            ->sortBy(fn ($row) => [(string) $row->at, (int) $row->seq])
-            ->pluck('supplier_id', 'product_id')->all(); // Later rows overwrite earlier: the last purchase wins.
+        $last = [];
+        foreach (array_chunk(array_keys($preferred, 0, true), 1000) as $ids) {
+            $bought = DB::table('direct_purchase_items as i')->join('direct_purchases as p', 'p.id', '=', 'i.direct_purchase_id')
+                ->where('p.store_id', $storeId)->whereNotNull('p.supplier_id')->whereIn('i.product_id', $ids)
+                ->get(['i.product_id', 'p.supplier_id', 'p.purchase_date as at', 'p.id as seq'])
+                ->concat(DB::table('inventory_entries')->where('store_id', $storeId)->whereNotNull('supplier_id')->whereIn('product_id', $ids)
+                    ->get(['product_id', 'supplier_id', 'entry_date as at', 'id as seq']));
+            foreach ($bought as $row) {
+                $when = [(string) $row->at, (int) $row->seq];
+                if (! isset($last[$row->product_id]) || $when >= $last[$row->product_id][0]) {
+                    $last[$row->product_id] = [$when, (int) $row->supplier_id]; // The last purchase wins.
+                }
+            }
+        }
 
         $chosen = [];
-        foreach ($products as $product) {
-            $chosen[$product->id] = (int) ($product->master_details['preferred_supplier_id'] ?? 0) ?: ($bought[$product->id] ?? null);
+        foreach ($preferred as $productId => $supplierId) {
+            $chosen[$productId] = $supplierId ?: ($last[$productId][1] ?? null);
         }
-        $known = Supplier::withoutGlobalScopes()->where('store_id', $storeId)->whereIn('id', array_filter($chosen))->get()->keyBy('id');
+        $known = Supplier::withoutGlobalScopes()->where('store_id', $storeId)->whereIn('id', array_unique(array_filter($chosen)))->get(['id', 'name'])->keyBy('id');
 
         return array_map(fn ($id) => $id ? $known->get($id) : null, $chosen);
     }
