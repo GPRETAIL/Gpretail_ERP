@@ -1,9 +1,10 @@
 import React from "react";
 import { useSelector } from "react-redux";
 import { EnvelopeIcon, PhoneIcon } from "@heroicons/react/24/outline";
-import { Avatar, Box, Card, Stack, Typography } from "@mui/material";
+import { Box, Card, Stack, Typography } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import PageHeader from "@/shared/components/PageHeader";
+import UserAvatar from "@/shared/components/UserAvatar";
 
 const Profile = () => {
   const theme = useTheme();
@@ -15,7 +16,6 @@ const Profile = () => {
   const userName = user?.name || "Guest User";
   const userEmail = user?.email || "guest@example.com";
   const userPhone = user?.phone || "+00 000 000 0000";
-  const userPicture = user?.picture || "https://i.pravatar.cc/150?img=68";
 
   return (
     <Box sx={{ height: "100%", minHeight: 0, display: "flex", flexDirection: "column", bgcolor: "background.default", color: "text.primary" }}>
@@ -37,12 +37,7 @@ const Profile = () => {
       >
         {/* Profile Image */}
         <Box sx={{ flexShrink: 0 }}>
-          <Avatar
-            src={userPicture}
-            alt={userName}
-            imgProps={{ onError: (e) => (e.target.src = "https://i.pravatar.cc/150?img=68") }}
-            sx={{ width: 128, height: 128, border: 4, borderColor: "divider" }}
-          />
+          <UserAvatar name={userName} picture={user?.picture} sx={{ width: 128, height: 128, fontSize: 44, border: 4, borderColor: "divider" }} />
         </Box>
 
         {/* Profile Info */}

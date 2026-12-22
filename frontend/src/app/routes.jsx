@@ -1,7 +1,8 @@
-import React, { Suspense, lazy } from "react";
+import React, { Suspense } from "react";
 import { matchRoutes, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import PageSkeleton from "@/shared/components/PageSkeleton";
 import ErrorBoundary from "@/shared/components/ErrorBoundary";
+import lazy from "@/shared/utils/preloadableLazy";
 
 const RouteLoadingFallback = () => <PageSkeleton variant="form" rows={8} />;
 
@@ -340,6 +341,12 @@ export const protectedLayoutRoutes = [
   { path: "/finance/p-l-account", render: () => <FinalAccounts key="pl" variant="pl" /> },
   { path: "/finance/balance-sheet", render: () => <FinalAccounts key="balance" variant="balance" /> },
 ];
+
+/** Starts loading the page for an address before it is shown. */
+export const preloadProtectedPage = async (pathname) => {
+  const match = matchRoutes(protectedLayoutRoutes, String(pathname || ""))?.at(-1);
+  await match?.route.render?.()?.type?.preload?.();
+};
 
 export const isRegisteredProtectedPath = (pathname) =>
   Boolean(matchRoutes(protectedLayoutRoutes, String(pathname || "")));

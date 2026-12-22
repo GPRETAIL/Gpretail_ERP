@@ -18,9 +18,10 @@ export default function useCompanyOptions({ includeAll = false, allLabel = "ALL"
         // search), and a store the control plane removed is not something to start new work against.
         // Views that render historical rows use useStoreNameMap instead, which keeps inactive stores
         // so past orders still show a store name.
-        const res = await api.get("/companies", { params: { limit: 500 } });
+        // Asked exactly as useStoreNameMap asks, so a page using both sends one request.
+        const res = await api.get("/companies", { params: { includeInactive: true, limit: 500 } });
         if (!mounted) return;
-        const mapped = normalizeRows(res.data?.data || []);
+        const mapped = normalizeRows((res.data?.data || []).filter((row) => row.is_active !== false));
         setCompanyOptions(includeAll ? [{ value: "", label: allLabel }, ...mapped] : mapped);
       } catch {
         if (!mounted) return;

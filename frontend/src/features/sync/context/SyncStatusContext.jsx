@@ -35,6 +35,7 @@ export const SyncStatusProvider = ({ children }) => {
     let alive = true;
     let pending = false;
     let enabled = true;
+    let routingEnabled = getRuntimeRoutingSnapshot()?.enabled;
     let lastPollAt = 0;
     const controller = new AbortController();
 
@@ -89,7 +90,11 @@ export const SyncStatusProvider = ({ children }) => {
         } };
       });
 
-      if (typeof routing.enabled === "boolean" && routing.enabled !== enabled) void refresh(true);
+      // Only when local failover was switched on or off: this event also fires when nothing changed (every page load).
+      if (typeof routing.enabled === "boolean" && routing.enabled !== routingEnabled) {
+        routingEnabled = routing.enabled;
+        void refresh(true);
+      }
     };
     // While the server reports a sync in progress (or one was just started here), ask only for that every 2 s.
     let progressTimer = null;

@@ -24,6 +24,25 @@ it("signs private channels through the API with the signed-in user's session", a
   stop();
 });
 
+it("signs channels joined together in one request, and one at a time on a server that cannot", async () => {
+  const stop = listen("private-store-2", "approvals.updated", vi.fn());
+  const sign = pusher.options.channelAuthorization.customHandler;
+  const own = vi.fn(), company = vi.fn();
+  const join = () => { sign({ socketId: "1.2", channelName: "private-user-9" }, own); sign({ socketId: "1.2", channelName: "private-company" }, company); };
+
+  api.post.mockResolvedValueOnce({ data: { channels: { "private-user-9": { auth: "key:own" }, "private-company": null } } });
+  join();
+  await vi.waitFor(() => expect(company).toHaveBeenCalledWith(expect.any(Error), null));
+  expect(own).toHaveBeenCalledWith(null, { auth: "key:own" });
+  expect(api.post).toHaveBeenCalledExactlyOnceWith("/realtime/auth", { socket_id: "1.2", channel_names: ["private-user-9", "private-company"] });
+
+  api.post.mockReset().mockRejectedValueOnce({ response: { status: 422 } }).mockResolvedValue({ data: { auth: "key:single" } });
+  join();
+  await vi.waitFor(() => expect(company).toHaveBeenCalledWith(null, { auth: "key:single" }));
+  expect(api.post).toHaveBeenCalledTimes(3);
+  stop();
+});
+
 it("shares one channel between listeners and closes the connection with the last one", () => {
   const first = listen("private-user-9", "approval.decided", vi.fn());
   const second = listen("private-user-9", "notifications.updated", vi.fn());

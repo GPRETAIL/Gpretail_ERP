@@ -63,6 +63,7 @@ import QuickNavigation from "./QuickNavigation";
 import { navItems, ownerNavItems } from "./navItems";
 import { canSwitchStores, getVisibleNavItems } from "@/features/auth/utils/accessControl";
 import InfoHint from "@/shared/components/InfoHint";
+import UserAvatar from "@/shared/components/UserAvatar";
 
 const PRINTER_FUNCTION_OPTIONS = [
   { value: "", label: "Select function" },
@@ -80,7 +81,6 @@ const Navbar = ({ sidebarExpanded, isMobile = false, toggleSidebar, onEnterPosFo
   const navigate = useNavigate();
   const { activeTabPath, navigateActiveTab } = useTabs();
   const { printer, sessionConnected, connectPrinter } = usePrintContext();
-  const [imageError, setImageError] = useState(false);
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const [printerDialogOpen, setPrinterDialogOpen] = useState(false);
   const [counterDialogOpen, setCounterDialogOpen] = useState(false);
@@ -121,16 +121,6 @@ const Navbar = ({ sidebarExpanded, isMobile = false, toggleSidebar, onEnterPosFo
 
   // ✅ Provide fallback values
   const userName = user?.name || "Guest User";
-  const userPicture = user?.picture || "https://i.pravatar.cc/150?img=68";
-
-  const handleImageError = () => {
-    setImageError(true);
-  };
-
-  // Use fallback if image fails to load
-  const displayImage = imageError
-    ? "https://i.pravatar.cc/150?img=68"
-    : userPicture;
 
   const [anchorEl, setAnchorEl] = useState(null);
   const menuOpen = Boolean(anchorEl);
@@ -546,14 +536,7 @@ const Navbar = ({ sidebarExpanded, isMobile = false, toggleSidebar, onEnterPosFo
                 "&:hover": { bgcolor: "action.hover" },
               }}
             >
-              <Box
-                component="img"
-                src={displayImage}
-                alt={userName}
-                onError={handleImageError}
-                referrerPolicy="no-referrer"
-                sx={{ width: 28, height: 28, borderRadius: "50%", objectFit: "cover", border: "1px solid", borderColor: "divider" }}
-              />
+              <UserAvatar name={userName} picture={user?.picture} sx={{ width: 28, height: 28, fontSize: 12, border: "1px solid", borderColor: "divider" }} />
               <Typography sx={{ fontSize: 13, fontWeight: 500, color: "text.secondary", display: { xs: "none", sm: "inline" } }}>
                 {userName}
               </Typography>

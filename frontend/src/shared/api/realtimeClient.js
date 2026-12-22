@@ -28,14 +28,37 @@ const connectionSettings = () => {
 let client = null;
 const channels = new Map(); // channel name -> { channel, consumers }
 
+// Channels are joined together when the connection opens: ask for all their signatures in one request.
+let waiting = [];
+
+const signOne = ({ socketId, channelName, callback }) => api.post("/realtime/auth", { socket_id: socketId, channel_name: channelName })
+  .then((res) => callback(null, res.data))
+  .catch((error) => callback(error, null));
+
+const signWaiting = () => {
+  const bySocket = new Map();
+  waiting.forEach((item) => bySocket.set(item.socketId, [...(bySocket.get(item.socketId) || []), item]));
+  waiting = [];
+  bySocket.forEach((items, socketId) => {
+    if (items.length === 1) return void signOne(items[0]);
+    api.post("/realtime/auth", { socket_id: socketId, channel_names: items.map((item) => item.channelName) }).then((res) => {
+      const signed = res.data?.channels || {};
+      items.forEach(({ channelName, callback }) => (signed[channelName] ? callback(null, signed[channelName]) : callback(new Error("You cannot listen to this channel."), null)));
+    }).catch((error) => {
+      // A server not yet updated only signs one channel at a time.
+      if (error?.response?.status === 422) items.forEach(signOne);
+      else items.forEach(({ callback }) => callback(error, null));
+    });
+  });
+};
+
 const clientOptions = ({ cluster, host, port, scheme }) => ({
   cluster,
   // Private channels are signed by the API with the signed-in user's token and store scope.
   channelAuthorization: {
     customHandler: ({ socketId, channelName }, callback) => {
-      api.post("/realtime/auth", { socket_id: socketId, channel_name: channelName })
-        .then((res) => callback(null, res.data))
-        .catch((error) => callback(error, null));
+      if (!waiting.length) setTimeout(signWaiting, 0);
+      waiting.push({ socketId, channelName, callback });
     },
   },
   ...(host ? {

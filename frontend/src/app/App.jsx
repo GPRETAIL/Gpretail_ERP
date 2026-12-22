@@ -13,14 +13,22 @@ import PwaInstallPrompt from "@/shared/layout/PwaInstallPrompt";
 import StoreSelectionDialog from "@/shared/layout/StoreSelectionDialog";
 import PlatformNotificationBanner from "@/features/notifications/components/PlatformNotificationBanner";
 import { isStaffAppPath } from "@/shared/api/staffSession";
+import preloadableLazy from "@/shared/utils/preloadableLazy";
 import PhoneUpload from "@/features/warehouse/purchase-invoice/PhoneUpload";
 
 // A desktop login must not download the mobile workspace (and vice versa).
-const MainLayout = lazy(() => import("@/shared/layout/MainLayout"));
+const MainLayout = preloadableLazy(() => import("@/shared/layout/MainLayout"));
 const VynerixMobileApp = lazy(() => import("@/mobile/MobileAppV2"));
 const SetPassword = lazy(() => import("@/features/auth/SetPassword"));
 const ForceChangePassword = lazy(() => import("@/features/auth/ForceChangePassword"));
 const StaffApp = lazy(() => import("@/staff/StaffApp"));
+
+// Loads the desktop screen's files while the saved sign-in is still being checked.
+const preloadDesktop = async () => {
+  const path = window.location.pathname;
+  const [{ preloadProtectedPage }] = await Promise.all([import("@/app/routes"), MainLayout.preload()]);
+  await preloadProtectedPage(path === "/" || path === "/login" ? "/dashboard" : path);
+};
 
 function App() {
   const isAuthenticated = useSelector((state) => state.auth.isAuthenticated);
@@ -51,7 +59,7 @@ function App() {
   const homePath = "/dashboard";
 
   return (
-    <AuthInitializer>
+    <AuthInitializer preload={preloadDesktop}>
       <ChunkErrorBoundary>
         <Suspense fallback={<PageSkeleton rows={6} />}>
           <ActivationGate>

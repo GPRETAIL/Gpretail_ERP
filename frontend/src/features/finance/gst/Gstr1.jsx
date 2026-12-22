@@ -35,15 +35,16 @@ export default function Gstr1() {
       filters={<TextField size="small" type="month" label="Return period" value={month} onChange={(event) => setMonth(event.target.value)}
         slotProps={{ inputLabel: { shrink: true } }} sx={{ width: 170 }} />}
       actions={<Button size="small" variant="contained" startIcon={<Download size={14} />} disabled={!data || exporting} onClick={exportExcel}>Excel</Button>}>
-      {data ? (
+      {/* The heading and summary keep their place while loading, so the page does not jump. */}
+      {data || !report.error ? (
         <Typography variant="body2" color="text.secondary">
-          {data.store?.name} · GSTIN {data.store?.gstin || "not set"} · {data.store?.state || "state not set"} · {monthLabel(data.month)}
+          {data ? `${data.store?.name} · GSTIN ${data.store?.gstin || "not set"} · ${data.store?.state || "state not set"} · ${monthLabel(data.month)}` : "Loading…"}
         </Typography>
       ) : null}
       {(data?.warnings || []).map((warning) => <Alert key={warning} severity="warning">{warning}</Alert>)}
 
-      {data ? (
-        <Paper variant="outlined" sx={{ overflow: "auto" }}>
+      {data || !report.error ? (
+        <Paper variant="outlined" sx={{ overflow: "auto", flexShrink: 0 }}>
           <Table size="small">
             <TableHead>
               <TableRow>
@@ -53,23 +54,20 @@ export default function Gstr1() {
             </TableHead>
             <TableBody>
               {SUMMARY_KEYS.map((key) => {
-                const row = data.summary?.[key] || {};
+                const row = data?.summary?.[key] || {};
                 const label = GSTR1_SECTIONS.find((item) => item.key === key)?.label;
                 return (
                   <TableRow key={key} hover sx={{ cursor: "pointer" }} onClick={() => setTab(key)}>
                     <TableCell>{label}{row.sign < 0 ? " (less)" : ""}</TableCell>
-                    <TableCell align="right">{row.records || 0}</TableCell>
-                    <TableCell align="right">{money(row.taxable)}</TableCell>
-                    <TableCell align="right">{money(row.igst)}</TableCell>
-                    <TableCell align="right">{money(row.cgst)}</TableCell>
-                    <TableCell align="right">{money(row.sgst)}</TableCell>
+                    <TableCell align="right">{data ? row.records || 0 : "…"}</TableCell>
+                    {["taxable", "igst", "cgst", "sgst"].map((column) => <TableCell key={column} align="right">{data ? money(row[column]) : "…"}</TableCell>)}
                   </TableRow>
                 );
               })}
               <TableRow>
                 <TableCell sx={{ fontWeight: 700 }}>Net total</TableCell><TableCell />
                 {["taxable", "igst", "cgst", "sgst"].map((key) => (
-                  <TableCell key={key} align="right" sx={{ fontWeight: 700 }}>{money(data.summary?.total?.[key])}</TableCell>
+                  <TableCell key={key} align="right" sx={{ fontWeight: 700 }}>{data ? money(data.summary?.total?.[key]) : "…"}</TableCell>
                 ))}
               </TableRow>
             </TableBody>

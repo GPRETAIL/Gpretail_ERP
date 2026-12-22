@@ -54,6 +54,23 @@ class RealtimeChannelsTest extends TestCase
         $this->postJson('/api/realtime/auth', ['socket_id' => 'not-a-socket', 'channel_name' => 'private-company'])->assertUnprocessable();
     }
 
+    public function test_several_channels_are_signed_in_one_request_and_only_the_allowed_ones(): void
+    {
+        config(['services.pusher' => ['key' => 'test-key', 'secret' => 'test-secret', 'app_id' => '1', 'cluster' => 'ap2']]);
+        $foreign = Store::create(['name' => 'Foreign', 'code' => 'RT-FOREIGN', 'is_active' => true]);
+        Sanctum::actingAs($this->cashier);
+        $own = 'private-store-'.$this->fixture['store']->id;
+
+        $channels = $this->postJson('/api/realtime/auth', ['socket_id' => '1234.5678', 'channel_names' => ['private-company', $own, "private-store-{$foreign->id}", 'private-user-'.$this->manager->id]])
+            ->assertOk()->json('channels');
+        $this->assertSame('test-key:'.hash_hmac('sha256', "1234.5678:$own", 'test-secret'), $channels[$own]['auth']);
+        $this->assertNotEmpty($channels['private-company']['auth']);
+        $this->assertNull($channels["private-store-{$foreign->id}"]);
+        $this->assertNull($channels['private-user-'.$this->manager->id]);
+        $this->postJson('/api/realtime/auth', ['socket_id' => '1234.5678', 'channel_names' => []])->assertUnprocessable();
+        $this->postJson('/api/realtime/auth', ['socket_id' => '1234.5678'])->assertUnprocessable();
+    }
+
     public function test_signed_in_users_get_this_servers_public_push_settings(): void
     {
         Sanctum::actingAs($this->cashier);

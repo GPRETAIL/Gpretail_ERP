@@ -5,18 +5,25 @@ import { Box } from "@mui/material";
 import checkAuth from "@/features/auth/utils/checkAuth";
 import { loginSuccess, logout } from "@/features/auth/authSlice";
 
-const AuthInitializer = ({ children }) => {
+// How long to wait for the screen's files once the sign-in is confirmed. After that the page placeholder shows.
+const PRELOAD_WAIT_MS = 300;
+
+/** `preload` loads the signed-in desktop screen; it must be a stable function. */
+const AuthInitializer = ({ children, preload }) => {
   const dispatch = useDispatch();
   const isMobileApp = typeof window !== "undefined" && window.location.pathname.startsWith("/app");
   const [loading, setLoading] = useState(!isMobileApp);
 
   useEffect(() => {
     const init = async () => {
+      // Signed out: only the sign-in page is needed.
+      const files = !isMobileApp && localStorage.getItem("token") ? preload?.().catch(() => {}) : null; // A failed file is loaded again, and reported, by the page itself.
       await checkAuth(dispatch);
+      if (files && localStorage.getItem("token")) await Promise.race([files, new Promise((resolve) => setTimeout(resolve, PRELOAD_WAIT_MS))]);
       setLoading(false);
     };
     init();
-  }, [dispatch]);
+  }, [dispatch, isMobileApp, preload]);
 
   // checkAuth above only catches a token that's already bad at page load.
   // This catches one going bad mid-session (exactly what enabling real

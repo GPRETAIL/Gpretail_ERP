@@ -335,8 +335,11 @@ const Employee = () => {
     banks: [], cities: [], states: [], employees: [], leavePolicies: [],
   });
 
-  // Load dropdown data
+  // The form's dropdowns, loaded the first time it opens: the list does not need them.
+  const dropdownsRequested = useRef(false);
   useEffect(() => {
+    if (showSearchPage || dropdownsRequested.current) return;
+    dropdownsRequested.current = true;
     const hr = (type) =>
       api.get(`/hr-${type}`).then((r) => (r.data?.data || []).map((x) => ({ value: String(x.id), label: x.name }))).catch(() => []);
     const cfg = (type) =>
@@ -360,7 +363,7 @@ const Employee = () => {
     ]).then(([departments, companies, sections, designations, locations, floors, salaryStructures, workingHours, banks, cities, states, employees, leavePolicies]) => {
       setOpts({ departments, companies, sections, designations, locations, floors, salaryStructures, workingHours, banks, cities, states, employees, leavePolicies });
     });
-  }, []);
+  }, [showSearchPage]);
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
