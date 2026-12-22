@@ -13,6 +13,7 @@ import { Pencil, PlusCircle, Save, Search, Trash2 } from "lucide-react";
 import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import useStockRules, { noStockRowSx, shortQtyByStock } from "@/shared/hooks/useStockRules";
@@ -280,7 +281,7 @@ const DealerInvoice = () => {
         // search (handleAsyncCustomerSearch below) covering the real table.
         api.get("/customers", { params: { limit: 300 } }).catch(() => ({ data: { data: [] } })),
         // Labels with their real stock: plain /barcodes carries no qty, which emptied the in-stock list.
-        api.get("/barcodes/physical-stock", { params: { all: true } }).catch(() => ({ data: { data: [] } })),
+        fetchAllRows("/barcodes/physical-stock", { params: { view: "picker" } }).catch(() => []),
         api.get("/products", { params: { limit: 500 } }).catch(() => ({ data: { data: [] } })),
         api.get("/taxes").catch(() => ({ data: { data: [] } })),
       ]);
@@ -299,7 +300,7 @@ const DealerInvoice = () => {
         productTaxMap.set(key, productTaxRate(p));
       });
 
-      const stock = (barcodesRes.data?.data || [])
+      const stock = barcodesRes
         .map((row) => {
           const productName = row.product_name || "Unknown Product";
           const tax = productTaxMap.get(normalize(productName)) || 0;
@@ -776,14 +777,13 @@ const DealerInvoice = () => {
 
   const loadAllDealerInvoiceSearchRows = useCallback(async (overrideFilters = null) => {
     const filters = overrideFilters || searchFilters;
-    const params = { all: "true" };
+    const params = {};
     if (String(filters.search || "").trim()) params.search = filters.search;
     if (String(filters.billNo || "").trim()) params.billNo = filters.billNo;
     if (String(filters.customerName || "").trim()) params.customerName = filters.customerName;
     if (String(filters.product || "").trim()) params.product = filters.product;
 
-    const res = await api.get("/dealer-invoices", { params });
-    return res.data?.data || [];
+    return fetchAllRows("/dealer-invoices", { params });
   }, [searchFilters]);
 
   const openSearchPage = async () => {

@@ -13,6 +13,7 @@ use App\Services\Inventory\StockService;
 use App\Services\Inventory\VariantResolverService;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -67,13 +68,12 @@ class InventoryEntryController extends Controller
 
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
             // The dashboard only needs which LR each entry belongs to, not every entry's lines and products.
-            $items = ($request->input('view') === 'summary' ? $query->setEagerLoads([])->select(['id', 'store_id', 'entry_no', 'entry_date', 'status', 'transport_entry_id']) : $query)
-                ->orderBy('entry_date', 'desc')->limit(2000)->get();
+            [$items, $whole] = WholeList::read(($request->input('view') === 'summary' ? $query->setEagerLoads([])->select(['id', 'store_id', 'entry_no', 'entry_date', 'status', 'transport_entry_id']) : $query), $request, ['entry_date' => 'desc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $items,
-                'total' => $items->count(),
+                ...$whole,
             ]);
         }
 

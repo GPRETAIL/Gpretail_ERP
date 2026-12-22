@@ -5,6 +5,7 @@ namespace App\Services\Reports;
 use App\Enums\PurchaseOrderStatus;
 use App\Enums\TransferStatus;
 use App\Support\BusinessDay;
+use App\Support\WholeList;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -54,7 +55,7 @@ class WarehouseReports
             ->leftJoin('sizes as z', 'z.id', '=', 'v.size_id')
             ->select('h.id as order_id', 'h.po_no', 'h.po_date', 'h.expected_date', 'h.status', 's.name as supplier', 'p.name as product', 'p.code',
                 'z.name as size', 'i.quantity', 'i.received_qty', 'i.unit_cost', 'i.amount')
-            ->orderByDesc('h.po_date')->orderBy('h.po_no')->limit(20000)->get()
+            ->orderByDesc('h.po_date')->orderBy('h.po_no')->pipe(fn ($q) => WholeList::capped($q, 20000))
             ->map(function ($row) use ($receipts) {
                 $open = in_array($row->status, PurchaseOrderStatus::openValues(), true);
                 $pending = $open ? max(0, (float) $row->quantity - (float) $row->received_qty) : 0;
@@ -94,7 +95,7 @@ class WarehouseReports
             ->where(fn ($q) => $q->whereNull('h.invoice_workflow_status')->orWhere('h.invoice_workflow_status', '<>', 'temporary'))
             ->leftJoin('suppliers as s', 's.id', '=', 'h.supplier_id')
             ->select('h.id', 'h.purchase_no', 'h.invoice_no', 'h.purchase_date', 'h.tax_lines', 'h.bill_value', 'h.tax_amount', 's.name as supplier', 'h.supplier_name')
-            ->orderByDesc('h.purchase_date')->limit(10000)->get();
+            ->orderByDesc('h.purchase_date')->pipe(fn ($q) => WholeList::capped($q, 10000));
         // Bills typed in without tax rows are reported by their lines' purchase tax.
         $lineTaxes = DB::table('direct_purchase_items as i')->whereIn('i.direct_purchase_id', $direct->pluck('id'))
             ->leftJoin('taxes as t', 't.id', '=', 'i.tax_id')
@@ -127,7 +128,7 @@ class WarehouseReports
             ->groupBy('h.id', 'i.tax_id')
             ->selectRaw('MAX(h.invoice_no) as bill_no, MAX(h.invoice_date) as bill_date, MAX(s.name) as supplier, MAX(t.name) as tax_name, MAX(COALESCE(t.rate, 0)) as rate,
                 SUM(i.total - i.tax_amount) as taxable, SUM(i.tax_amount) as tax')
-            ->limit(20000)->get()
+            ->pipe(fn ($q) => WholeList::capped($q, 20000))
             ->map(fn ($row) => ['source' => 'Purchase invoice', 'bill_no' => $row->bill_no, 'date' => substr((string) $row->bill_date, 0, 10), 'supplier' => $row->supplier ?? '-',
                 'tax_name' => $row->tax_name ?? '-', 'rate' => (float) $row->rate, 'taxable' => round((float) $row->taxable, 2), 'tax' => round((float) $row->tax, 2)]);
 
@@ -155,7 +156,7 @@ class WarehouseReports
             ->selectRaw('MAX(c.name) as section, MAX(p.name) as product, MAX(p.code) as code, COUNT(*) as barcodes,
                 SUM(CASE WHEN b.direct_purchase_id IS NOT NULL THEN 1 ELSE 0 END) as from_purchase, SUM(CASE WHEN b.inventory_entry_id IS NOT NULL THEN 1 ELSE 0 END) as from_entry,
                 MAX(COALESCE(b.final_price, b.selling_price, 0)) as price, MAX(COALESCE(d.purchase_date, e.entry_date)) as last_received')
-            ->orderBy('section')->orderBy('product')->limit(20000)->get()
+            ->orderBy('section')->orderBy('product')->pipe(fn ($q) => WholeList::capped($q, 20000))
             ->map(fn ($row) => ['section' => $row->section ?? '(No section)', 'product' => $row->product, 'code' => $row->code, 'barcodes' => (int) $row->barcodes,
                 'from_purchase' => (int) $row->from_purchase, 'from_entry' => (int) $row->from_entry, 'price' => (float) $row->price,
                 'last_received' => $row->last_received ? substr((string) $row->last_received, 0, 10) : '-']);
@@ -166,7 +167,7 @@ class WarehouseReports
         return DB::table('purchase_returns as h')->whereIn('h.store_id', $storeIds)
             ->leftJoin('suppliers as s', 's.id', '=', 'h.supplier_id')
             ->select('h.return_no', 'h.return_date', 'h.status', 'h.reason', 'h.total_amount', 's.name as supplier')
-            ->orderByDesc('h.return_date')->limit(10000)->get()
+            ->orderByDesc('h.return_date')->pipe(fn ($q) => WholeList::capped($q, 10000))
             ->map(fn ($row) => ['return_no' => $row->return_no, 'return_date' => substr((string) $row->return_date, 0, 10), 'supplier' => $row->supplier ?? '-',
                 'reason' => $row->reason ?? '-', 'status' => $row->status, 'amount' => (float) $row->total_amount]);
     }
@@ -197,7 +198,7 @@ class WarehouseReports
             ->selectRaw('MAX(h.outward_no) as outward_no, MAX(h.outward_date) as outward_date, MAX(h.status) as status, MAX(fs.name) as from_store, MAX(ts.name) as to_store,
                 MAX(h.dispatched_at) as dispatched_at, MAX(h.received_at) as received_at, COUNT(i.id) as line_count, SUM(COALESCE(i.quantity, 0)) as qty,
                 SUM(COALESCE(i.received_qty, 0)) as received, SUM(COALESCE(i.quantity, 0) * COALESCE(i.unit_price, 0)) as value')
-            ->orderByDesc('outward_date')->limit(10000)->get()
+            ->orderByDesc('outward_date')->pipe(fn ($q) => WholeList::capped($q, 10000))
             ->map(fn ($row) => ['outward_no' => $row->outward_no, 'outward_date' => substr((string) $row->outward_date, 0, 10), 'from_store' => $row->from_store ?? '-',
                 'to_store' => $row->to_store ?? '-', 'status' => $this->transferStatus($row->status), 'lines' => (int) $row->line_count, 'qty' => (float) $row->qty,
                 'received' => (float) $row->received, 'value' => round((float) $row->value, 2),
@@ -213,7 +214,7 @@ class WarehouseReports
             ->leftJoin('stores as ts', 'ts.id', '=', 'h.target_store_id')
             ->select('h.outward_no', 'h.outward_date', 'h.status', 'fs.name as from_store', 'ts.name as to_store', 'i.product_name', 'i.product_code', 'i.size',
                 'i.design_no', 'i.quantity', 'i.received_qty', 'i.damaged_qty', 'i.unit_price')
-            ->orderByDesc('h.outward_date')->limit(20000)->get()
+            ->orderByDesc('h.outward_date')->pipe(fn ($q) => WholeList::capped($q, 20000))
             ->map(fn ($row) => ['outward_no' => $row->outward_no, 'outward_date' => substr((string) $row->outward_date, 0, 10), 'from_store' => $row->from_store ?? '-',
                 'to_store' => $row->to_store ?? '-', 'status' => $this->transferStatus($row->status), 'product' => $row->product_name ?? '-', 'code' => $row->product_code ?? '-',
                 'size' => $row->size ?: '-', 'design_no' => $row->design_no ?: '-', 'qty' => (float) $row->quantity, 'received' => (float) $row->received_qty,
@@ -251,7 +252,7 @@ class WarehouseReports
             ->leftJoin('categories as c', 'c.id', '=', 'p.category_id')
             ->groupBy('h.product_id')
             ->selectRaw('h.product_id, MAX(p.name) as product, MAX(p.code) as code, MAX(c.name) as section, SUM(h.quantity) as stock, MAX(p.selling_price) as price')
-            ->orderBy('product')->limit(20000)->get()
+            ->orderBy('product')->pipe(fn ($q) => WholeList::capped($q, 20000))
             ->map(function ($row) use ($sold) {
                 $qty = (float) ($sold[$row->product_id]->qty ?? 0);
                 $perDay = $qty / 30;

@@ -13,6 +13,7 @@ use App\Services\Tenancy\StoreQuery;
 use App\Support\BusinessDay;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 
@@ -69,7 +70,7 @@ class SalesReportController extends Controller
         abort_if(in_array($report, StoreReports::EXPORT_REPORTS, true) && ! app(BusinessPermissions::class)->allows($request->user(), 'reports.export'), 403,
             'This report lists who received scheduled emails; it needs permission to export reports.');
 
-        return response()->json(['success' => true, 'data' => $reports->rows($report)]);
+        return response()->json(['success' => true, 'data' => $reports->rows($report), ...WholeList::notice()]);
     }
 
     public function index(Request $request)
@@ -90,12 +91,12 @@ class SalesReportController extends Controller
         }
 
         if ($request->boolean('all')) {
-            $sales = $query->orderBy('id', 'desc')->get();
+            [$sales, $whole] = WholeList::read($query, $request, ['id' => 'desc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $sales,
-                'total' => $sales->count(),
+                ...$whole,
             ]);
         }
 

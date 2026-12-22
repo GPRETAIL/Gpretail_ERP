@@ -4,6 +4,7 @@ import React, { useState, useCallback, useMemo } from "react";
 import { ChevronDown } from "lucide-react";
 import { Box, Typography } from "@mui/material";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import LoadingSkeleton from "@/shared/components/LoadingSkeleton";
 
 const money = (n) =>
@@ -67,12 +68,12 @@ export default function SalesSummaryScreen() {
         api.get("/dashboard/overview", {
           signal, params: { from: fromDate, to: toDate, timezoneOffset: new Date().getTimezoneOffset() },
         }),
-        api.get("/sales-reports", {
-          signal, params: { all: true, start_date: fromDate, end_date: toDate },
+        fetchAllRows("/sales-reports", {
+          signal, params: { start_date: fromDate, end_date: toDate },
         }),
       ]);
       const overview = overviewRes.status === "fulfilled" ? overviewRes.value.data?.data : null;
-      const salesData = salesRes.status === "fulfilled" ? salesRes.value.data?.data : [];
+      const salesData = salesRes.status === "fulfilled" ? salesRes.value : [];
       return { overview, rawSales: Array.isArray(salesData) ? salesData : [] };
   }, [fromDate, toDate]);
   const { data: response, loading } = useAsyncQuery(fetchSummary);

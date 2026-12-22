@@ -10,6 +10,7 @@ use App\Models\DealerReceiptItem;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Sales\BusinessDate;
 use App\Services\Sales\DealerBalances;
+use App\Support\WholeList;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -45,13 +46,12 @@ class DealerReceiptController extends Controller
     public function index(Request $request): JsonResponse
     {
         $request->validate(['customer_id' => 'nullable|integer', 'from' => 'nullable|date', 'to' => 'nullable|date']);
-        $rows = DealerReceipt::with(['customer:id,name', 'creator:id,name', 'items'])
+        [$rows, $whole] = WholeList::read(DealerReceipt::with(['customer:id,name', 'creator:id,name', 'items'])
             ->when($request->filled('customer_id'), fn ($q) => $q->where('customer_id', $request->input('customer_id')))
             ->when($request->filled('from'), fn ($q) => $q->whereDate('receipt_date', '>=', $request->input('from')))
-            ->when($request->filled('to'), fn ($q) => $q->whereDate('receipt_date', '<=', $request->input('to')))
-            ->orderByDesc('receipt_date')->orderByDesc('id')->limit(2000)->get();
+            ->when($request->filled('to'), fn ($q) => $q->whereDate('receipt_date', '<=', $request->input('to'))), $request, ['receipt_date' => 'desc', 'id' => 'desc']);
 
-        return response()->json(['success' => true, 'data' => $rows->map(fn ($r) => $this->present($r))->values(), 'total' => $rows->count()]);
+        return response()->json(['success' => true, 'data' => $rows->map(fn ($r) => $this->present($r))->values(), ...$whole]);
     }
 
     public function show(int $id): JsonResponse

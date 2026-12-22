@@ -6,7 +6,7 @@ import useSearchGrid, { createSearchGridAdapter } from "@/shared/hooks/useSearch
 import { useMemo, useState } from "react";
 
 import { useNavigate } from "react-router-dom";
-import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import Toast from "@/shared/components/Toast";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
@@ -107,8 +107,7 @@ const PhysicalStock = () => {
           columns={stockTableColumns}
           rows={rawStockRows}
           onExportRows={async () => {
-            const res = await api.get("/barcodes/physical-stock", { params: { all: "true" } });
-            return res.data?.data || [];
+            return fetchAllRows("/barcodes/physical-stock");
           }}
           fileName="physical_stock"
           buttonClassName="topbar-action-btn topbar-action-export"

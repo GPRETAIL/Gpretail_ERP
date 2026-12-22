@@ -46,6 +46,7 @@ React SPA (frontend/)  ──HTTPS──▶  Laravel API (backend/)  ──▶  
 | Store transfers | `Store/StockOutwardController` | Dispatched → in transit → received or cancelled (`Enums/TransferStatus`) |
 | Purchase orders | `Store/PurchaseOrderController`, `Services/Inventory/ReorderService` | A nightly reorder run drafts orders per supplier (`Enums/PurchaseOrderStatus`) |
 | Accounting | `Services/Accounting` | Documents post double-entry vouchers automatically when saved; reports: trial balance, P&L, balance sheet, daybook, outstanding |
+| Reports, exports and pickers that need every row | `Support/WholeList`, `Services/Reports/ReportBills`, `frontend/src/shared/api/fetchAllRows.js` | One `?all=true` reply stops at the newest 2,000 rows and says `capped`. `fetchAllRows` adds `batch=1` and follows `next_before_id` until it has them all, 1,000 records or 3,000 item lines at a time. Never add up a single `all=true` reply |
 | Printing | `frontend/src/features/printing` | Receipts, invoices and barcode labels; silent printing through the local print connector |
 
 ## Background work

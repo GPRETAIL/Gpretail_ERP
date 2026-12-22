@@ -10,6 +10,7 @@ use App\Services\Forms\MasterFormData;
 use App\Services\Tenancy\StoreQuery;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -57,12 +58,12 @@ class TransportEntryController extends Controller
         $query = $this->filteredQuery($request);
 
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
-            $items = $query->orderBy('created_at', 'desc')->limit(2000)->get();
+            [$items, $whole] = WholeList::read($query, $request, ['created_at' => 'desc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $items,
-                'total' => $items->count(),
+                ...$whole,
             ]);
         }
 

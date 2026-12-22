@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Tax;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -99,9 +100,10 @@ class TaxController extends Controller
         };
 
         if ($request->boolean('all')) {
-            $items = $query->orderBy('name')->limit(2000)->get()->map($formatTax);
+            [$items, $whole] = WholeList::read($query, $request, ['name' => 'asc']);
+            $items = $items->map($formatTax);
 
-            return response()->json(['success' => true, 'data' => $items, 'total' => $items->count()]);
+            return response()->json(['success' => true, 'data' => $items, ...$whole]);
         }
 
         $result = $this->paginationService->paginate($query, 'taxes', $request, [
@@ -154,7 +156,7 @@ class TaxController extends Controller
 
     public function store(Request $request)
     {
-        $code = $request->input('code') ?: $request->input('taxCode') ?: $request->input('tax_code') ?: \App\Models\Tax::pendingCode(); // Becomes TAX<id> once saved.
+        $code = $request->input('code') ?: $request->input('taxCode') ?: $request->input('tax_code') ?: Tax::pendingCode(); // Becomes TAX<id> once saved.
         $storeScopeId = $this->resolveStoreId($request, 1);
         $validator = Validator::make(['code' => $code], [
             'code' => ['required', 'string', 'max:50', Rule::unique('taxes', 'code')->where('store_id', $storeScopeId)],

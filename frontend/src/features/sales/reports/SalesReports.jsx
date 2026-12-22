@@ -9,6 +9,8 @@ import { toast } from "react-toastify";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useSelector } from "react-redux";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
+import RowsLoadingNote from "@/shared/components/RowsLoadingNote";
 import ExportBottomSheet from "@/shared/components/ExportBottomSheet";
 import SummaryLayoutsDrawer, { SummaryDateField, SummaryField, SummaryLayoutsButtons , SummaryPanelRow } from "@/shared/components/SummaryLayoutsDrawer";
 import { fetchSummary, fetchSummaryLayouts, tabSummaryFor } from "@/shared/utils/reportSummary";
@@ -60,10 +62,9 @@ const round2 = (value) => Math.round(toNumber(value) * 100) / 100;
 
 const buildReportMeta = (key, title) => ({ key, title });
 
-const getAllRows = async (url, params = {}) => {
-  const res = await api.get(url, { params: { ...params, all: "true" } });
-  return res.data?.data || [];
-};
+// Bills come with only the fields the reports use: a year of them is too much otherwise.
+const getAllRows = (url, params = {}) =>
+  fetchAllRows(url, { params: url === "/pos-sales" ? { ...params, view: "report" } : params });
 
 const getSaleDate = (row) => row?.sale_date || row?.sale_at || row?.created_at || "";
 const getSaleCustomerName = (row) => row?.customer_name || row?.customer?.name || "-";
@@ -3060,6 +3061,7 @@ const SalesReports = () => {
               />
             ) : null}
             >
+            {displayLoading ? <RowsLoadingNote /> : null}
             <FilterableDataTable
               key={`${selectedReport.key}${appliedSalesSummary ? `_${appliedSalesSummary.label}` : ""}`}
               rows={displayRows}

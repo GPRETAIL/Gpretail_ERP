@@ -12,10 +12,10 @@ use App\Models\Supplier;
 use App\Models\SupplierPayment;
 use App\Services\Accounting\SupplierPaymentWriter;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 class SupplierPaymentController extends Controller
 {
@@ -73,12 +73,12 @@ class SupplierPaymentController extends Controller
         }
 
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
-            $items = $query->orderBy('payment_date', 'desc')->limit(2000)->get();
+            [$items, $whole] = WholeList::read($query, $request, ['payment_date' => 'desc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $items,
-                'total' => $items->count(),
+                ...$whole,
             ]);
         }
 
@@ -111,12 +111,12 @@ class SupplierPaymentController extends Controller
         // One supplier's bills (the dashboard's Supplier Payments rows link here).
         $supplierId = $request->integer('supplier_id') ?: null;
 
-        $invoiceQuery = PurchaseInvoice::with('supplier')
+        $invoiceQuery = PurchaseInvoice::with('supplier:id,name')
             ->when($supplierId, fn ($query) => $query->where('supplier_id', $supplierId))
             ->when($storeId, fn ($query) => $query->where('store_id', $storeId))
             ->where('payment_status', '!=', 'PAID');
 
-        $directQuery = DirectPurchase::with('supplier')
+        $directQuery = DirectPurchase::with('supplier:id,name')
             ->when($supplierId, fn ($query) => $query->where('supplier_id', $supplierId))
             ->when($storeId, fn ($query) => $query->where('store_id', $storeId))
             ->where('payment_status', '!=', 'PAID');
@@ -132,8 +132,8 @@ class SupplierPaymentController extends Controller
             });
         }
 
-        $invoices = $invoiceQuery->orderBy('invoice_date', 'desc')->limit(2000)->get();
-        $directs = $directQuery->orderBy('purchase_date', 'desc')->limit(2000)->get();
+        $invoices = $invoiceQuery->orderBy('invoice_date', 'desc')->orderByDesc('id')->lazy(500);
+        $directs = $directQuery->orderBy('purchase_date', 'desc')->orderByDesc('id')->lazy(500);
 
         $rows = [];
         foreach ($invoices as $inv) {
@@ -186,7 +186,7 @@ class SupplierPaymentController extends Controller
             ->when($storeId, fn ($query) => $query->where('store_id', $storeId))
             ->when($search !== '', fn ($query) => $query->where(fn ($q) => $q->where('bill_no', 'like', "%{$search}%")
                 ->orWhereIn('party_id', Supplier::where('name', 'like', "%{$search}%")->select('id'))))
-            ->orderBy('bill_date', 'desc')->limit(2000)->get();
+            ->orderBy('bill_date', 'desc')->get();
         $openingSuppliers = Supplier::whereIn('id', $openings->pluck('party_id')->unique())->pluck('name', 'id');
         foreach ($openings as $bill) {
             $total = (float) $bill->amount;
@@ -209,14 +209,15 @@ class SupplierPaymentController extends Controller
 
         // Two different Eloquent models are merged into one flat list here,
         // so pagination happens in PHP over the merged+sorted array rather
-        // than via a single ->paginate() call - each source query is still
-        // capped and DB-filtered above, this just slices the combined page.
+        // than via a single ->paginate() call. No source is capped: this list adds up
+        // to what the shop owes, so it reads every open bill (500 at a time).
         usort($rows, fn ($a, $b) => strcmp((string) $b['invoice_date'], (string) $a['invoice_date']));
 
         $total = count($rows);
         $totalPayable = array_sum(array_column($rows, 'balance_due'));
-        $limit = max(1, (int) $request->input('limit', 20));
-        $page = max(1, (int) $request->input('page', 1));
+        // The dues report and exports ask for all=true: every row, not the first page.
+        $limit = $request->boolean('all') ? max(1, $total) : max(1, (int) $request->input('limit', 20));
+        $page = $request->boolean('all') ? 1 : max(1, (int) $request->input('page', 1));
         $totalPages = max((int) ceil($total / $limit), 1);
         $pagedRows = array_slice($rows, ($page - 1) * $limit, $limit);
 

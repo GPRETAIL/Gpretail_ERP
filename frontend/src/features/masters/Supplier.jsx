@@ -7,6 +7,7 @@ import { ArrowLeft, Pencil, PlusCircle, Save, Search, Trash2 } from "lucide-reac
 import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
 
@@ -1124,8 +1125,7 @@ const Supplier = ({ initialCreate = false }) => {
                   rows={searchRows}
                   selectedRowKeys={selectedRows}
                   onExportRows={async () => {
-                    const res = await api.get("/suppliers", { params: { all: "true" } });
-                    return res.data?.data || [];
+                    return fetchAllRows("/suppliers");
                   }}
                   fileName="suppliers"
                   buttonClassName="topbar-action-btn topbar-action-export"

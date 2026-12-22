@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import Toast from "@/shared/components/Toast";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
@@ -195,8 +196,7 @@ const PurchaseReturnSearch = () => {
           rows={results}
           selectedRowKeys={selectedRows}
           onExportRows={async () => {
-            const res = await api.get("/purchase-returns", { params: { all: "true" } });
-            return res.data?.data || [];
+            return fetchAllRows("/purchase-returns");
           }}
           fileName="purchase_return_search"
           buttonClassName="topbar-action-btn topbar-action-export"

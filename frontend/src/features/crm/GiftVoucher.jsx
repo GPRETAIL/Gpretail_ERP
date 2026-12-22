@@ -5,6 +5,7 @@ import { toast } from "react-toastify";
 import { Box, Button, Chip, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { Plus, Printer, Trash2 } from "lucide-react";
 import api from "@/shared/api/apiClient";
+import { warnIfCutShort } from "@/shared/api/fetchAllRows";
 import PageHeader from "@/shared/components/PageHeader";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
@@ -41,6 +42,7 @@ export default function GiftVoucher() {
     try {
       const res = await api.get("/gift-vouchers", { params: { status } });
       setRows(res.data?.data || []);
+      warnIfCutShort(res, "Only the newest 2,000 are listed. The outstanding amount counts all of them.");
       setOutstanding(Number(res.data?.outstanding || 0));
     } catch (err) {
       toast.error(err?.response?.data?.message || "Could not load the gift vouchers.");

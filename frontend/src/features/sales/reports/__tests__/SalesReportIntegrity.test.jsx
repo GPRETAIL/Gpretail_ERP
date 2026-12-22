@@ -29,7 +29,7 @@ it.each([
   ["Customer Reports", "Credit Customer Outstanding Report", "credit"],
 ])("%s / %s requests the correct status", async (group, report, status) => {
   await open(group, report);
-  expect(api.get).toHaveBeenCalledWith("/settlements/unpaid-bills", { params: { status, all: "true" } });
+  expect(api.get).toHaveBeenCalledWith("/settlements/unpaid-bills", { params: { status, all: "true", batch: 1 } });
 });
 
 const sale = (id, status) => ({ id, status, invoice_no: `BILL-${id}`, sale_date: "2026-09-01T12:00:00Z", created_at: "2026-10-01T12:00:00Z", grand_total: 100, paid_amount: 100, subtotal: 90, tax_amount: 10, items: [{ quantity: 1, selling_price: 90, cost_price: 50, subtotal: 100, tax_rate: 10, tax_amount: 10, product: { name: "Same product", hsn_code: "1234" } }] });
@@ -116,7 +116,7 @@ it("Birthday Wishes lists the coming birthdays soonest first and leaves out cust
   const inDays = (days) => { const date = new Date(); date.setHours(0, 0, 0, 0); date.setDate(date.getDate() + days); date.setFullYear(1990); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; };
   api.get.mockResolvedValue({ data: { data: [{ id: 1, name: "Later", date_of_birth: inDays(5) }, { id: 2, name: "No date" }, { id: 3, name: "Sooner", date_of_birth: inDays(1) }] } });
   const rows = await open("Customer Reports", "Birthday Wishes");
-  expect(api.get).toHaveBeenCalledWith("/customers", { params: { all: "true" } });
+  expect(api.get).toHaveBeenCalledWith("/customers", { params: { all: "true", batch: 1 } });
   expect(rows.map((row) => [row.name, row.days_to_go])).toEqual([["Sooner", 1], ["Later", 5]]);
 });
 
@@ -126,7 +126,7 @@ it("Incentive Report - Section adds up the employee incentives per month and sec
     { month: "2026-11", section: "Sarees", bills: 1, qty: 1, net_sales: 500, incentive_amount: 5 },
   ] } });
   const rows = await open("HR Reports", "Incentive Report - Section");
-  expect(api.get).toHaveBeenCalledWith("/sales-reports/store/incentives", { params: { all: "true" } });
+  expect(api.get).toHaveBeenCalledWith("/sales-reports/store/incentives", { params: { all: "true", batch: 1 } });
   expect(rows).toEqual([{ month: "2026-11", section: "Sarees", employees: 2, bills: 3, qty: 4, net_sales: 1500, incentive_amount: 25 }]);
 });
 

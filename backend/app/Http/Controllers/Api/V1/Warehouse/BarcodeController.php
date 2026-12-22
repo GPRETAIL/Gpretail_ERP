@@ -17,6 +17,7 @@ use App\Services\Inventory\DirectPurchaseStock;
 use App\Services\Inventory\ItemLocatorService;
 use App\Services\Inventory\VariantResolverService;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -101,12 +102,17 @@ class BarcodeController extends Controller
         }
 
         if ($request->boolean('all') || in_array($request->input('limit'), ['500', '1000', 500, 1000])) {
-            $items = $query->orderBy('created_at', 'desc')->limit(2000)->get();
+            if ($request->input('view') === 'picker') {
+                // The selling screens hold every label to match a scan: just what a line needs.
+                $query->setEagerLoads([])->select(['id', 'barcode', 'product_id', 'variant_id', 'product_name', 'mrp', 'selling_price', 'final_price', 'is_active',
+                    'direct_purchase_item_id', 'inventory_item_id', 'stock_outward_item_id', 'created_at']);
+            }
+            [$items, $whole] = WholeList::read($query, $request, ['created_at' => 'desc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $items,
-                'total' => $items->count(),
+                ...$whole,
             ]);
         }
 
@@ -490,7 +496,8 @@ class BarcodeController extends Controller
         $entries = InventoryEntry::with(array_map(fn ($name) => "$name:id,name", $attributes))
             ->whereIn('id', collect($rows)->pluck('inventory_entry_id')->filter()->unique()->values())->get()->keyBy('id');
 
-        $enriched = collect($rows)->map(function ($row) use ($products, $stockByKey, $storeName, $entrySuppliers, $entries) {
+        $picker = $request->boolean('all') && $request->input('view') === 'picker';
+        $enriched = collect($rows)->map(function ($row) use ($picker, $products, $stockByKey, $storeName, $entrySuppliers, $entries) {
             $entry = $entries->get($row['inventory_entry_id'] ?? null);
             // The loaded relation, not a column of the same name (inventory_entries has a `type` column).
             $attribute = fn (string $name) => $entry?->getRelation($name)?->name;
@@ -502,6 +509,9 @@ class BarcodeController extends Controller
                 && (! empty($row['direct_purchase_item_id']) || ! empty($row['inventory_item_id']) || ! empty($row['stock_outward_item_id']));
             $row['qty'] = $piece ? (! empty($row['is_active']) && $onHand > 0 ? 1.0 : 0.0) : $onHand;
             $row['cost'] = (float) ($product->cost_price ?? 0);
+            if ($picker) {
+                return $row;
+            }
             // Flat names for the stock reports.
             $row['stock'] = $row['qty'];
             $row['batch'] = $row['batch_no'] ?? null;

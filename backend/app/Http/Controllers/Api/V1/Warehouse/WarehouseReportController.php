@@ -6,12 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\Stock;
 use App\Models\Store;
-use App\Support\GroupAggregationService;
-use App\Support\PaginationService;
 use App\Services\Reports\ReportSummaryService;
 use App\Services\Reports\WarehouseReports;
 use App\Services\Tenancy\StoreContext;
 use App\Services\Tenancy\StoreQuery;
+use App\Support\GroupAggregationService;
+use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 
 class WarehouseReportController extends Controller
@@ -40,7 +41,7 @@ class WarehouseReportController extends Controller
     {
         abort_unless(in_array($report, WarehouseReports::REPORTS, true), 404);
 
-        return response()->json(['success' => true, 'data' => $reports->rows($report, $request->attributes->get('store_context_ids', []))]);
+        return response()->json(['success' => true, 'data' => $reports->rows($report, $request->attributes->get('store_context_ids', [])), ...WholeList::notice()]);
     }
 
     public function index(Request $request)
@@ -79,12 +80,12 @@ class WarehouseReportController extends Controller
             ->where('store_id', $storeId);
 
         if ($request->boolean('all')) {
-            $stocks = $query->limit(2000)->get();
+            [$stocks, $whole] = WholeList::read($query, $request, ['id' => 'desc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $stocks,
-                'total' => $stocks->count(),
+                ...$whole,
             ]);
         }
 
@@ -112,12 +113,12 @@ class WarehouseReportController extends Controller
         // request params) - capped even on an explicit ?all=true, same
         // reasoning as the master-list endpoints' all=true caps.
         if ($request->boolean('all')) {
-            $lowStocks = $query->limit(2000)->get();
+            [$lowStocks, $whole] = WholeList::read($query, $request, ['id' => 'desc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $lowStocks,
-                'total' => $lowStocks->count(),
+                ...$whole,
             ]);
         }
 

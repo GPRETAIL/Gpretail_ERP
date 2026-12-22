@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { Truck, FileText, Package, Barcode, Eye, Pencil, Trash2, Printer } from "lucide-react";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import Toast from "@/shared/components/Toast";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
@@ -325,21 +326,20 @@ const WarehouseDashboard = () => {
     const controller = new AbortController();
     const fetchEntries = async () => {
       try {
-        const [transportRes, directPurchaseRes, inventoryRes] = await Promise.all([
-          api.get("/transport-entries", { signal: controller.signal, params: { all: "true" } }),
-          api.get("/direct-purchases", { signal: controller.signal, params: { all: "true", view: "summary" } }),
-          api.get("/inventory-entries", { signal: controller.signal, params: { all: "true", view: "summary" } }),
+        const [transportRows, directPurchaseRows, inventoryRows] = await Promise.all([
+          fetchAllRows("/transport-entries", { signal: controller.signal }),
+          fetchAllRows("/direct-purchases", { signal: controller.signal, params: { view: "summary" } }),
+          fetchAllRows("/inventory-entries", { signal: controller.signal, params: { view: "summary" } }),
         ]);
         if (controller.signal.aborted) return;
-        const inventoryEntries = Array.isArray(inventoryRes.data?.data) ? inventoryRes.data.data : [];
-        const inventoryEntriesByTransportId = groupRowsByTransportEntryId(inventoryEntries);
-        const transportEntries = (transportRes.data?.data || []).map((entry) =>
+        const inventoryEntriesByTransportId = groupRowsByTransportEntryId(inventoryRows);
+        const transportEntries = transportRows.map((entry) =>
           normalizeTransportEntryForDashboard(
             entry,
             inventoryEntriesByTransportId.get(String(entry.id)) || []
           )
         );
-        const directPurchaseEntries = (directPurchaseRes.data?.data || []).map(normalizeDirectPurchaseForDashboard);
+        const directPurchaseEntries = directPurchaseRows.map(normalizeDirectPurchaseForDashboard);
         const mergedEntries = [...transportEntries, ...directPurchaseEntries].sort((left, right) => {
           const leftTime = new Date(
             left.created_at || left.createdAt || left.lr_date || left.lrDate || 0

@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { Trash2, Pencil } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import Toast from "@/shared/components/Toast";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
@@ -282,8 +283,7 @@ const DirectPurchaseSearch = () => {
             rows={results}
             selectedRowKeys={selectedRows}
             onExportRows={async () => {
-              const res = await api.get("/direct-purchases", { params: { all: "true" } });
-              return res.data?.data || [];
+              return fetchAllRows("/direct-purchases");
             }}
             fileName="direct_purchase_search"
             buttonClassName="topbar-action-btn topbar-action-export"

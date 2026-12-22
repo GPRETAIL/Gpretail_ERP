@@ -5,10 +5,11 @@ namespace App\Http\Controllers\Api\V1\Masters;
 use App\Http\Controllers\Concerns\ImportsMasterRows;
 use App\Http\Controllers\Controller;
 use App\Models\Supplier;
-use App\Support\GroupAggregationService;
 use App\Services\Forms\MasterFormData;
-use App\Support\PaginationService;
 use App\Services\Tenancy\StoreQuery;
+use App\Support\GroupAggregationService;
+use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Validator;
@@ -93,9 +94,9 @@ class SupplierController extends Controller
 
         // ?all=true — for dropdowns & export
         if ($request->boolean('all') || in_array($request->input('limit'), ['500', '1000', 500, 1000])) {
-            $items = $query->orderBy('name')->limit(2000)->get();
+            [$items, $whole] = WholeList::read($query, $request, ['name' => 'asc']);
 
-            return response()->json(['success' => true, 'data' => $items, 'total' => $items->count()]);
+            return response()->json(['success' => true, 'data' => $items, ...$whole]);
         }
 
         // Adaptive Server-Side Pagination

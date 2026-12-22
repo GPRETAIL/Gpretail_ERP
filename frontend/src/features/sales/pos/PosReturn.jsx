@@ -19,6 +19,7 @@ import { reprintErrorMessage, reprintLastBill } from "@/features/sales/bill-repr
 import { useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import { fetchReceiptCompanyInfo, requireReceiptStoreName, getReceiptCompanyId } from "@/features/printing/utils/receiptCompanyInfo";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
@@ -724,14 +725,13 @@ const PosReturn = () => {
   const loadAllPosReturnSearchRows = useCallback(
     async (overrideFilters = null) => {
       const filters = overrideFilters || searchFilters;
-      const params = { all: "true" };
+      const params = {};
       if (String(filters.search || "").trim()) params.search = filters.search;
       if (String(filters.returnNo || "").trim()) params.returnNo = filters.returnNo;
       if (String(filters.customerName || "").trim()) params.customerName = filters.customerName;
       if (String(filters.product || "").trim()) params.product = filters.product;
 
-      const res = await api.get("/pos-returns", { params });
-      return res.data?.data || [];
+      return fetchAllRows("/pos-returns", { params });
     },
     [searchFilters]
   );

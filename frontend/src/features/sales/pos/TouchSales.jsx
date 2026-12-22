@@ -31,6 +31,7 @@ import { billDateText } from "@/features/sales/pos/utils/billingDate";
 import { useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import { fetchReceiptCompanyInfo, requireReceiptStoreName, getReceiptCompanyId } from "@/features/printing/utils/receiptCompanyInfo";
 import CounterAssignmentDialog from "./components/CounterAssignmentDialog";
 import UploadImportButton from "@/shared/components/UploadImportButton";
@@ -157,7 +158,7 @@ const TouchSales = () => {
     try {
       const [barcodesRes, productsRes, customersRes, serviceRows] = await Promise.all([
         // Labels with their real stock: plain /barcodes has no qty, which left this screen with no products.
-        api.get("/barcodes/physical-stock", { params: { all: true } }).catch(() => ({ data: { data: [] } })),
+        fetchAllRows("/barcodes/physical-stock", { params: { view: "picker" } }).catch(() => []),
         api.get("/products", { params: { limit: 500 } }).catch(() => ({ data: { data: [] } })),
         api.get("/customers", { params: { limit: 300 } }).catch(() => ({ data: { data: [] } })),
         fetchServiceRows(),
@@ -173,7 +174,7 @@ const TouchSales = () => {
 
       // Every label of a variant reports the variant's whole stock: one tile per variant.
       const seenVariants = new Set();
-      const stock = (barcodesRes.data?.data || [])
+      const stock = barcodesRes
         .filter((row) => {
           const key = `${row.product_id}:${row.variant_id ?? ""}`;
           if (seenVariants.has(key)) return false;

@@ -5,9 +5,10 @@ namespace App\Http\Controllers\Api\V1\Masters;
 use App\Http\Controllers\Concerns\ImportsMasterRows;
 use App\Http\Controllers\Controller;
 use App\Models\Agent;
-use App\Support\GroupAggregationService;
 use App\Services\Forms\MasterFormData;
+use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -201,12 +202,13 @@ class AgentController extends Controller
         $query = $this->filteredQuery($request);
 
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
-            $items = $query->orderBy('name')->limit(2000)->get()->map(fn ($a) => $this->formatAgent($a));
+            [$items, $whole] = WholeList::read($query, $request, ['name' => 'asc']);
+            $items = $items->map(fn ($a) => $this->formatAgent($a));
 
             return response()->json([
                 'success' => true,
                 'data' => $items,
-                'total' => $items->count(),
+                ...$whole,
             ]);
         }
 

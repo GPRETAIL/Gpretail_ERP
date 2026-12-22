@@ -2,6 +2,7 @@ import { TYPE } from "@/shared/theme/typeScale";
 import { useEffect, useState } from "react";
 import { Box, Button, MenuItem, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import { muiFieldSx } from "@/shared/theme/formControlSizes";
 import { lineLabel, qty } from "@/features/store/utils/purchaseOrderPrint";
 
@@ -19,7 +20,7 @@ export default function PurchaseOrderPicker({ supplierId, value, onChange, onUse
   useEffect(() => {
     let active = true;
     const load = supplierId
-      ? api.get("/purchase-orders", { params: { status: "approved", supplier_id: supplierId } }).then((res) => res.data?.data || [])
+      ? fetchAllRows("/purchase-orders", { params: { status: "approved", supplier_id: supplierId } })
       : Promise.resolve([]);
     load.then((rows) => { if (active) setOrders(rows); }).catch(() => { if (active) setOrders([]); });
     return () => { active = false; };

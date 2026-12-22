@@ -41,6 +41,7 @@ import { reprintErrorMessage, reprintLastBill } from "@/features/sales/bill-repr
 import { useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import { fetchReceiptCompanyInfo, requireReceiptStoreName, getReceiptCompanyId } from "@/features/printing/utils/receiptCompanyInfo";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
@@ -2544,15 +2545,14 @@ const PosSales = () => {
 
   const loadAllPosSearchRows = useCallback(async (overrideFilters = null) => {
     const filters = resolvePosSearchFilters(overrideFilters);
-    const params = { all: "true" };
+    const params = {};
     if (String(filters.search || "").trim()) params.search = filters.search;
     if (String(filters.billNo || "").trim()) params.billNo = filters.billNo;
     if (String(filters.customerName || "").trim()) params.customerName = filters.customerName;
     if (String(filters.product || "").trim()) params.product = filters.product;
     if (String(filters.barcode || "").trim()) params.barcode = filters.barcode;
 
-    const res = await api.get("/pos-sales", { params });
-    return res.data?.data || [];
+    return fetchAllRows("/pos-sales", { params });
   }, [resolvePosSearchFilters]);
 
   const openSearchPage = async () => {

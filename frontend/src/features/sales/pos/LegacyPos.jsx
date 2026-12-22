@@ -45,6 +45,7 @@ import { ArrowLeft, ChevronsLeft, Minus, Plus, Printer, X, Search, RotateCcw, Re
 import { toast } from "react-toastify";
 import { useSelector } from "react-redux";
 import api from "@/shared/api/apiClient";
+import fetchAllRows, { warnIfCutShort } from "@/shared/api/fetchAllRows";
 import { fetchReceiptCompanyInfo, requireReceiptStoreName, getReceiptCompanyId } from "@/features/printing/utils/receiptCompanyInfo";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
@@ -253,6 +254,7 @@ const LegacyPos = () => {
       ]);
 
       setReturnReasons(reasonRows);
+      warnIfCutShort(stockProductsRes, "This screen lists only the first 2,000 products. Use POS Sales to find the others.");
 
       const stock = (stockProductsRes.data?.data || [])
         .map((row) => ({
@@ -2197,15 +2199,14 @@ const LegacyPos = () => {
 
   const loadAllPosOldSearchRows = useCallback(async (overrideFilters = null) => {
     const filters = resolvePosOldSearchFilters(overrideFilters);
-    const params = { all: "true" };
+    const params = {};
     if (String(filters.search || "").trim()) params.search = filters.search;
     if (String(filters.billNo || "").trim()) params.billNo = filters.billNo;
     if (String(filters.customerName || "").trim()) params.customerName = filters.customerName;
     if (String(filters.product || "").trim()) params.product = filters.product;
     if (String(filters.barcode || "").trim()) params.barcode = filters.barcode;
 
-    const res = await api.get("/pos-old-sales", { params });
-    return res.data?.data || [];
+    return fetchAllRows("/pos-old-sales", { params });
   }, [resolvePosOldSearchFilters]);
 
   const openSearchPage = async () => {

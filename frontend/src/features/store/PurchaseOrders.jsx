@@ -6,6 +6,7 @@ import { toast } from "react-toastify";
 import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
 import { MessageCircle, Plus, Printer, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import PageHeader from "@/shared/components/PageHeader";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
@@ -167,8 +168,7 @@ export default function PurchaseOrders() {
 
   const load = useCallback(async () => {
     try {
-      const res = await api.get("/purchase-orders", { params: { status: status || undefined } });
-      setRows(res.data?.data || []);
+      setRows(await fetchAllRows("/purchase-orders", { params: { status: status || undefined } }));
     } catch (err) {
       toast.error(err?.response?.data?.message || "Failed to load purchase orders");
     } finally {

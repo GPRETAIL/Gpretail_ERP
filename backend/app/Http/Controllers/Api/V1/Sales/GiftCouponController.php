@@ -9,6 +9,7 @@ use App\Models\GiftCredit;
 use App\Services\Approvals\ApprovalService;
 use App\Services\Sales\BusinessDate;
 use App\Services\Sales\GiftCreditService;
+use App\Support\WholeList;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,17 +31,17 @@ class GiftCouponController extends Controller
         $status = $request->input('status', 'ALL');
         $search = trim((string) $request->input('search', ''));
 
-        $rows = GiftCredit::with(['customer:id,name,phone'])->where('store_id', $storeId)->where('kind', GiftCredit::COUPON)
+        $query = GiftCredit::with(['customer:id,name,phone'])->where('store_id', $storeId)->where('kind', GiftCredit::COUPON)
             ->when($status === 'ACTIVE', fn ($q) => $q->where('status', 'ACTIVE')->where(fn ($w) => $w->whereNull('expires_on')->orWhere('expires_on', '>=', $today)))
             ->when($status === 'EXPIRED', fn ($q) => $q->where('status', 'ACTIVE')->whereNotNull('expires_on')->where('expires_on', '<', $today))
             ->when(in_array($status, ['USED', 'CANCELLED'], true), fn ($q) => $q->where('status', $status))
             ->when($search !== '', fn ($q) => $q->where(fn ($w) => $w->where('number', 'like', '%'.$search.'%')->orWhere('buyer_name', 'like', '%'.$search.'%')
-                ->orWhere('buyer_phone', 'like', '%'.$search.'%')->orWhereHas('customer', fn ($c) => $c->where('name', 'like', '%'.$search.'%')->orWhere('phone', 'like', '%'.$search.'%'))))
-            ->orderByDesc('issued_on')->orderByDesc('id')->limit(2000)->get();
+                ->orWhere('buyer_phone', 'like', '%'.$search.'%')->orWhereHas('customer', fn ($c) => $c->where('name', 'like', '%'.$search.'%')->orWhere('phone', 'like', '%'.$search.'%'))));
+        // Summed over every match, not just the rows listed.
+        $open = round((float) (clone $query)->where('status', 'ACTIVE')->where(fn ($w) => $w->whereNull('expires_on')->orWhere('expires_on', '>=', BusinessDate::today()->toDateString()))->sum('balance'), 2);
+        [$rows, $whole] = WholeList::read($query, $request, ['issued_on' => 'desc', 'id' => 'desc']);
 
-        $open = round((float) $rows->filter(fn (GiftCredit $row) => $row->state === 'ACTIVE')->sum('balance'), 2);
-
-        return response()->json(['success' => true, 'data' => $rows->map(fn (GiftCredit $row) => $this->present($row))->values(), 'total' => $rows->count(), 'outstanding' => $open]);
+        return response()->json(['success' => true, 'data' => $rows->map(fn (GiftCredit $row) => $this->present($row))->values(), ...$whole, 'outstanding' => $open]);
     }
 
     public function show(Request $request, int $id): JsonResponse

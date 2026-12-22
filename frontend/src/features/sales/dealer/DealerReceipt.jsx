@@ -5,6 +5,7 @@ import { toast } from "react-toastify";
 import { Alert, Autocomplete, Box, Button, Chip, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
 import { Printer, Save, Search, Trash2 } from "lucide-react";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import PageHeader from "@/shared/components/PageHeader";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
@@ -66,8 +67,7 @@ export default function DealerReceipt() {
 
   const loadList = useCallback(async () => {
     try {
-      const res = await api.get("/dealer-receipts");
-      setRows(res.data?.data || []);
+      setRows(await fetchAllRows("/dealer-receipts"));
     } catch (err) {
       toast.error(err?.response?.data?.message || "Failed to load receipts");
     } finally {

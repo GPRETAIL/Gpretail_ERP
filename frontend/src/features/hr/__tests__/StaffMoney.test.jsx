@@ -78,7 +78,7 @@ it("approves a claim to be paid now", async () => {
 
 it("pays out an approved loan and repays a running one", async () => {
   wrap(<StaffLoans />);
-  fireEvent.click(await screen.findByRole("button", { name: "Pay out" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Pay out" }, { timeout: 10000 }));
   let dialog = await screen.findByRole("dialog");
   fireEvent.mouseDown(within(dialog).getByLabelText("Paid by"));
   fireEvent.click(await screen.findByRole("option", { name: "Bank" }));

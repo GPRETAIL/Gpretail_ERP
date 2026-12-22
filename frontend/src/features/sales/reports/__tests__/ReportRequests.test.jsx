@@ -19,7 +19,7 @@ vi.mock("@/shared/hooks/useRowVirtualization", () => ({
 }));
 
 const cases = [
-  { name: "Sales", Component: SalesReports, group: /Sales Reports \(16\)/i, report: "Sales Report", endpoint: "/pos-sales", row: { id: 701, bill_no: "QA-SALES-001" }, label: "QA-SALES-001" },
+  { name: "Sales", Component: SalesReports, group: /Sales Reports \(16\)/i, report: "Sales Report", endpoint: "/pos-sales", params: { view: "report" }, row: { id: 701, bill_no: "QA-SALES-001" }, label: "QA-SALES-001" },
   { name: "Warehouse", Component: WarehouseReports, group: /Transport Reports/i, report: "Transport Report", endpoint: "/transport-entries", row: { id: 701, lr_no: "QA-LR-001" }, label: "QA-LR-001" },
 ];
 
@@ -49,7 +49,7 @@ for (const reportCase of cases) {
       const message = status === "canceled" ? `Failed to load ${reportCase.report.toLowerCase()}.` : `Report service returned ${status}`;
       expect(await screen.findByText(message)).toBeVisible();
       expect(api.get.mock.calls.filter(([url]) => url === reportCase.endpoint)).toHaveLength(1);
-      expect(api.get).toHaveBeenCalledWith(reportCase.endpoint, { params: { all: "true" } });
+      expect(api.get).toHaveBeenCalledWith(reportCase.endpoint, { params: { ...reportCase.params, all: "true", batch: 1 } });
     });
 
     it("renders a successful all-rows response from one request", async () => {
@@ -57,7 +57,7 @@ for (const reportCase of cases) {
       await openReport(reportCase);
       expect(await screen.findByText(reportCase.label)).toBeVisible();
       expect(api.get.mock.calls.filter(([url]) => url === reportCase.endpoint)).toHaveLength(1);
-      expect(api.get).toHaveBeenCalledWith(reportCase.endpoint, { params: { all: "true" } });
+      expect(api.get).toHaveBeenCalledWith(reportCase.endpoint, { params: { ...reportCase.params, all: "true", batch: 1 } });
     });
   });
 }

@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AttributeType;
 use App\Models\AttributeValue;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 
 class ProductAttributeController extends Controller
@@ -109,12 +110,13 @@ class ProductAttributeController extends Controller
         ];
 
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
-            $items = $query->orderBy('name')->limit(2000)->get()->map($formatter);
+            [$items, $whole] = WholeList::read($query, $request, ['name' => 'asc']);
+            $items = $items->map($formatter);
 
             return response()->json([
                 'success' => true,
                 'data' => $items,
-                'total' => $items->count(),
+                ...$whole,
             ]);
         }
 

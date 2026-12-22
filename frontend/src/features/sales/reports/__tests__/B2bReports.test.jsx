@@ -45,7 +45,7 @@ async function open(report) {
 
 it("the B2B reports are available and read dealer invoices", async () => {
   await open("Sales Report");
-  expect(api.get).toHaveBeenCalledWith("/dealer-invoices", { params: { all: "true" } });
+  expect(api.get).toHaveBeenCalledWith("/dealer-invoices", { params: { all: "true", batch: 1 } });
   expect(screen.queryByText(/Not available yet/)).not.toBeInTheDocument();
 });
 

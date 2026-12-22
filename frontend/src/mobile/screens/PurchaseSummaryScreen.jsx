@@ -3,7 +3,7 @@ import { EMPTY_ARRAY } from "@/shared/utils/emptyValues";
 import React, { useState, useCallback, useMemo } from "react";
 import { ChevronDown } from "lucide-react";
 import { Box, Typography } from "@mui/material";
-import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import LoadingSkeleton from "@/shared/components/LoadingSkeleton";
 
 const money = (n) =>
@@ -50,16 +50,15 @@ export default function PurchaseSummaryScreen() {
   const [fromDate, setFromDate] = useState(formatYmd(monthAgo));
   const [toDate, setToDate] = useState(formatYmd(today));
   const fetchSummary = useCallback(async ({ signal }) => {
-      const params = { all: true, from: fromDate, to: toDate };
+      const params = { from: fromDate, to: toDate };
       const [directRes, invoiceRes] = await Promise.allSettled([
-        api.get("/direct-purchases", { params, signal }),
-        api.get("/invoices", { params, signal }),
+        fetchAllRows("/direct-purchases", { params, signal }),
+        fetchAllRows("/invoices", { params, signal }),
       ]);
 
       const extract = (res) => {
         if (res.status !== "fulfilled") return [];
-        const data = res.value.data?.data;
-        return Array.isArray(data) ? data : data?.data || [];
+        return res.value;
       };
 
       const directList = extract(directRes).map((b) => ({ ...b, _source: "direct" }));

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Masters\StoreCategoryRequest;
 use App\Models\Category;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -64,12 +65,12 @@ class CategoryController extends Controller
 
         // ?all=true — return everything (for dropdowns & export), capped for safety
         if ($request->boolean('all') || in_array($request->input('limit'), ['500', '1000', 500, 1000])) {
-            $items = $query->orderBy('name')->limit(2000)->get();
+            [$items, $whole] = WholeList::read($query, $request, ['name' => 'asc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $items,
-                'total' => $items->count(),
+                ...$whole,
             ]);
         }
 

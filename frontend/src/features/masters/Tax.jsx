@@ -13,6 +13,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Box, Stack, Typography, Button } from "@mui/material";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import UploadImportButton from "@/shared/components/UploadImportButton";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
@@ -214,8 +215,8 @@ const Tax = () => {
               rows={taxData}
               selectedRowKeys={selectedRows}
               onExportRows={async () => {
-                const res = await api.get("/taxes", { params: { all: "true" } });
-                return mapTaxRows(res.data?.data || []);
+                const all = await fetchAllRows("/taxes");
+                return mapTaxRows(all);
               }}
               fileName="taxes"
               buttonClassName="topbar-action-btn topbar-action-export"

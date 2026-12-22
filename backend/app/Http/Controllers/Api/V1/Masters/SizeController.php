@@ -9,6 +9,7 @@ use App\Models\Size;
 use App\Models\SizeGroup;
 use App\Services\Forms\MasterFormData;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 
 class SizeController extends Controller
@@ -98,12 +99,12 @@ class SizeController extends Controller
         }
 
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
-            $items = $query->orderBy('sort_order')->limit(2000)->get();
+            [$items, $whole] = WholeList::read($query, $request, ['sort_order' => 'asc']);
 
             return response()->json([
                 'success' => true,
                 'data' => collect($items)->map(fn ($s) => $this->formatSize($s)),
-                'total' => $items->count(),
+                ...$whole,
             ]);
         }
 

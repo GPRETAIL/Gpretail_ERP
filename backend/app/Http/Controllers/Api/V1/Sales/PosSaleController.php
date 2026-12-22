@@ -32,6 +32,7 @@ use App\Services\Pos\PosCheckoutWriter;
 use App\Services\Pos\PosCounter;
 use App\Services\Pos\PosOfflineBilling;
 use App\Services\Pos\PosReturnWriter;
+use App\Services\Reports\ReportBills;
 use App\Services\Sales\BusinessDate;
 use App\Services\Sales\CashRegisterService;
 use App\Services\Sales\GiftCreditService;
@@ -41,6 +42,7 @@ use App\Support\BusinessDay;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use App\Support\Sales\LineTax;
+use App\Support\WholeList;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -227,6 +229,8 @@ class PosSaleController extends Controller
             }
         }
 
+        // The old counter screen (all=true) says so when the shop has more products than it lists.
+        $capped = $request->boolean('all') && $stocks->count() >= $limit;
         // Services (stitching, alteration) are always sellable: shown with SERVICE_STOCK, never take stock out.
         $services = Product::with(['tax'])->where('company_id', $storeId)->where('is_service', true)->where($matchSearch)
             ->orderBy('name')->limit($limit)->get();
@@ -265,6 +269,7 @@ class PosSaleController extends Controller
         return response()->json([
             'success' => true,
             'data' => $data,
+            ...($capped ? ['capped' => true] : []),
         ]);
     }
 
@@ -292,9 +297,9 @@ class PosSaleController extends Controller
         $query = PosSale::with(['appliedReturn', 'settlement', 'customer', 'user', 'items.product', 'items.barcode']);
 
         if ($request->boolean('all') || in_array($request->input('limit'), ['500', '1000', 500, 1000], true)) {
-            $sales = $query->orderByDesc('id')->limit(2000)->get();
+            [$sales, $whole] = WholeList::read($query, $request, ['id' => 'desc']);
 
-            return response()->json(['success' => true, 'data' => $sales, 'total' => $sales->count()]);
+            return response()->json(['success' => true, 'data' => $sales, ...$whole]);
         }
 
         // See index()'s comment above: sorting is left to PaginationService so ?sort= values
@@ -358,12 +363,12 @@ class PosSaleController extends Controller
         // report on that page was silently capped at the 50 most recent
         // sales regardless of the report's actual date range.
         if ($request->boolean('all') || in_array($request->input('limit'), ['500', '1000', 500, 1000], true)) {
-            $sales = $query->orderBy('id', 'desc')->limit(2000)->get();
+            [$sales, $whole] = $request->input('view') === 'report' ? ReportBills::read($query, $request) : WholeList::read($query, $request, ['id' => 'desc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $sales,
-                'total' => $sales->count(),
+                ...$whole,
             ]);
         }
 

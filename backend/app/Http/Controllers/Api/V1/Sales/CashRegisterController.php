@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Api\V1\Sales;
 
-use App\Support\BusinessDay;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Sales\StoreCashClosingRequest;
 use App\Http\Requests\Sales\StoreCashOpeningRequest;
@@ -10,7 +9,9 @@ use App\Models\CashRegisterSession;
 use App\Services\Dashboards\DashboardBroadcastService;
 use App\Services\Pos\PosCounter;
 use App\Services\Sales\CashRegisterService;
+use App\Support\BusinessDay;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
@@ -38,9 +39,10 @@ class CashRegisterController extends Controller
             ->when($request->filled('date'), fn ($q) => $q->whereBetween('opened_at', BusinessDay::range($request->input('date'))));
 
         if ($request->boolean('all')) {
-            $sessions = $query->orderBy('opened_at', 'desc')->limit(1000)->get()->map(fn ($s) => $this->row($s));
+            [$sessions, $whole] = WholeList::read($query, $request, ['opened_at' => 'desc'], 1000);
+            $sessions = $sessions->map(fn ($s) => $this->row($s));
 
-            return response()->json(['success' => true, 'data' => $sessions, 'total' => $sessions->count()]);
+            return response()->json(['success' => true, 'data' => $sessions, ...$whole]);
         }
 
         return response()->json($this->rows($this->paginationService->paginate($query, 'cash_register_sessions', $request, [
@@ -117,9 +119,10 @@ class CashRegisterController extends Controller
             ->when($request->filled('date'), fn ($q) => $q->whereBetween('closed_at', BusinessDay::range($request->input('date'))));
 
         if ($request->boolean('all')) {
-            $sessions = $query->orderBy('closed_at', 'desc')->limit(1000)->get()->map(fn ($s) => $this->row($s));
+            [$sessions, $whole] = WholeList::read($query, $request, ['closed_at' => 'desc'], 1000);
+            $sessions = $sessions->map(fn ($s) => $this->row($s));
 
-            return response()->json(['success' => true, 'data' => $sessions, 'total' => $sessions->count()]);
+            return response()->json(['success' => true, 'data' => $sessions, ...$whole]);
         }
 
         return response()->json($this->rows($this->paginationService->paginate($query, 'cash_register_sessions', $request, [

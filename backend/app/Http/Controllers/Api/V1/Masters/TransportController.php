@@ -5,9 +5,10 @@ namespace App\Http\Controllers\Api\V1\Masters;
 use App\Http\Controllers\Concerns\ImportsMasterRows;
 use App\Http\Controllers\Controller;
 use App\Models\Transport;
-use App\Support\GroupAggregationService;
 use App\Services\Forms\MasterFormData;
+use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -72,12 +73,12 @@ class TransportController extends Controller
         $query = $this->filteredQuery($request);
 
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
-            $items = $query->orderBy('name')->limit(2000)->get();
+            [$items, $whole] = WholeList::read($query, $request, ['name' => 'asc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $items,
-                'total' => $items->count(),
+                ...$whole,
             ]);
         }
 
@@ -109,7 +110,7 @@ class TransportController extends Controller
             ], 422);
         }
 
-        $code = $request->input('code') ?: \App\Models\Transport::pendingCode(); // Becomes TRP<id> once saved.
+        $code = $request->input('code') ?: Transport::pendingCode(); // Becomes TRP<id> once saved.
 
         $data = MasterFormData::prepare($request, new Transport);
         $data['code'] = $code;

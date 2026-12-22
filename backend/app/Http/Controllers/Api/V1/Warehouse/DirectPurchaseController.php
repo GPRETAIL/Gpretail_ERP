@@ -18,6 +18,7 @@ use App\Services\Inventory\StockService;
 use App\Services\Inventory\VariantResolverService;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -125,14 +126,13 @@ class DirectPurchaseController extends Controller
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
             // Up to 2,000 purchases at once: whole product and supplier records per line ran the server out of memory.
             $lean = ['company:id,name', 'store:id,name', 'supplier:id,name', 'transport:id,name'];
-            $purchases = $query->setEagerLoads([])->with($request->input('view') === 'summary' ? $lean
-                : [...$lean, 'items.product:id,name,code,hsn_code', 'items.brand:id,name', 'items.color:id,name'])
-                ->orderBy('id', 'desc')->limit(2000)->get();
+            [$purchases, $whole] = WholeList::read($query->setEagerLoads([])->with($request->input('view') === 'summary' ? $lean
+                : [...$lean, 'items.product:id,name,code,hsn_code', 'items.brand:id,name', 'items.color:id,name']), $request, ['id' => 'desc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $purchases,
-                'total' => $purchases->count(),
+                ...$whole,
             ]);
         }
 

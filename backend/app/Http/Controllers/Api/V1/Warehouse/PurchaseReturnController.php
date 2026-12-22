@@ -16,6 +16,7 @@ use App\Services\Inventory\StockService;
 use App\Services\Inventory\VariantResolverService;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -60,12 +61,12 @@ class PurchaseReturnController extends Controller
         $query = $this->filteredQuery($request);
 
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
-            $items = $query->orderBy('return_date', 'desc')->limit(2000)->get();
+            [$items, $whole] = WholeList::read($query, $request, ['return_date' => 'desc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $items,
-                'total' => $items->count(),
+                ...$whole,
             ]);
         }
 

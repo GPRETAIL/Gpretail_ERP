@@ -29,7 +29,7 @@ afterEach(cleanup);
 it("bills the customer's special price once their number is entered", async () => {
   render(<MemoryRouter><TransferActivityProvider><TouchSales /></TransferActivityProvider></MemoryRouter>);
   const search = await screen.findByPlaceholderText(/Search product, barcode/);
-  await waitFor(() => expect(mocks.get).toHaveBeenCalledWith("/barcodes/physical-stock", { params: { all: true } }));
+  await waitFor(() => expect(mocks.get).toHaveBeenCalledWith("/barcodes/physical-stock", { params: { view: "picker", all: "true", batch: 1 } }));
   fireEvent.change(search, { target: { value: "s" } });
   fireEvent.click((await screen.findAllByRole("button", { name: "Add To Cart" }))[0]);
 
@@ -45,7 +45,7 @@ it("bills the customer's special price once their number is entered", async () =
 it("puts the normal price back when the customer number is cleared", async () => {
   render(<MemoryRouter><TransferActivityProvider><TouchSales /></TransferActivityProvider></MemoryRouter>);
   const search = await screen.findByPlaceholderText(/Search product, barcode/);
-  await waitFor(() => expect(mocks.get).toHaveBeenCalledWith("/barcodes/physical-stock", { params: { all: true } }));
+  await waitFor(() => expect(mocks.get).toHaveBeenCalledWith("/barcodes/physical-stock", { params: { view: "picker", all: "true", batch: 1 } }));
   const mobile = screen.getByPlaceholderText("Customer mobile number");
   fireEvent.change(mobile, { target: { value: "9876543210" } });
   await waitFor(() => expect(mocks.get).toHaveBeenCalledWith("/customers/9/prices"));

@@ -6,6 +6,7 @@ import { CheckCircle2, Eye, RotateCcw, Search, X } from "lucide-react";
 import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import AsyncSearchSelect from "@/shared/components/AsyncSearchSelect";
 import { Box, Stack, Typography, TextField, MenuItem, IconButton, Button, Table, TableHead, TableBody, TableRow, TableCell, alpha } from "@mui/material";
 import { FIELD_HEIGHT, muiFieldSx } from "@/shared/theme/formControlSizes";
@@ -109,12 +110,11 @@ const ApprovalInbox = () => {
     if (options) { setCustomers(options.customers); setProducts(options.products); }
   } });
   const fetchSales = useCallback(async ({ signal }) => {
-    const params = { all: true };
+    const params = {};
     if (appliedFilters.product) params.product = appliedFilters.product;
     if (appliedFilters.customerId) params.customerId = appliedFilters.customerId;
     if (appliedFilters.status) params.status = appliedFilters.status;
-    const res = await api.get("/sales-on-approval", { signal, params });
-    return res.data?.data || [];
+    return fetchAllRows("/sales-on-approval", { signal, params });
   }, [appliedFilters]);
   const { data: resultRows, loading: searching, reload: reloadSales } = useAsyncQuery(fetchSales, {
     onError: () => toast.error("Failed to search approval inbox"),

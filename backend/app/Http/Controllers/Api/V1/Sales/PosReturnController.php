@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Api\V1\Sales;
 
-use App\Support\BusinessDay;
 use App\Exceptions\PosReturnNotReturnableException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Sales\StorePosReturnRequest;
@@ -15,8 +14,10 @@ use App\Models\Product;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Pos\PosReturnWriter;
 use App\Services\Sales\GiftCreditService;
+use App\Support\BusinessDay;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 
 class PosReturnController extends Controller
@@ -66,12 +67,12 @@ class PosReturnController extends Controller
         $query = $this->filteredQuery($request);
 
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
-            $items = $query->orderBy('return_date', 'desc')->limit(2000)->get();
+            [$items, $whole] = WholeList::read($query, $request, ['return_date' => 'desc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $items->map(fn ($r) => $this->withDisplayReturnNo($r))->values(),
-                'total' => $items->count(),
+                ...$whole,
             ]);
         }
 

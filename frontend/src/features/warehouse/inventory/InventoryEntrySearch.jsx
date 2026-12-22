@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { Trash2, Pencil } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import Toast from "@/shared/components/Toast";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
@@ -188,8 +189,7 @@ const InventoryEntrySearch = () => {
             selectedRowKeys={selectedRows}
             onExportRows={async () => {
               try {
-                const res = await api.get("/inventory-entries", { params: { all: "true" } });
-                return res.data?.data || [];
+                return fetchAllRows("/inventory-entries");
               } catch {
                 const res = await api.get("/inventory-entries");
                 return res.data?.data || [];

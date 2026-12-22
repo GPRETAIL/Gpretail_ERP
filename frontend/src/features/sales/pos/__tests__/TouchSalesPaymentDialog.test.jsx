@@ -42,7 +42,7 @@ it("with the payment dialog ticked, Save asks how it is paid and sends the cash 
   mocks.post.mockResolvedValue({ data: { data: { id: 1, bill_no: "261118-0001" } } });
   render(<MemoryRouter><TransferActivityProvider><TouchSales /></TransferActivityProvider></MemoryRouter>);
   const search = await screen.findByPlaceholderText(/Search product, barcode/);
-  await waitFor(() => expect(mocks.get).toHaveBeenCalledWith("/barcodes/physical-stock", { params: { all: true } }));
+  await waitFor(() => expect(mocks.get).toHaveBeenCalledWith("/barcodes/physical-stock", { params: { view: "picker", all: "true", batch: 1 } }));
   fireEvent.change(search, { target: { value: "s" } });
   fireEvent.click((await screen.findAllByRole("button", { name: "Add To Cart" }))[0]);
 

@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api\V1\Warehouse;
 
 use App\Http\Controllers\Controller;
+use App\Models\StoreLocalNode;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -80,7 +82,7 @@ class PhoneUploadController extends Controller
         $store = $session->store_id ? DB::table('stores')->where('id', $session->store_id)->value('name') : null;
 
         return response()->json(['success' => true, 'data' => ['user' => $user, 'store' => $store, 'status' => $session->status,
-            'expires_at' => \Illuminate\Support\Carbon::parse($session->expires_at)->toIso8601String()]]);
+            'expires_at' => Carbon::parse($session->expires_at)->toIso8601String()]]);
     }
 
     /** Phone (no sign-in): the invoice photo or PDF. Sending again replaces the earlier file. */
@@ -115,7 +117,7 @@ class PhoneUploadController extends Controller
 
     private function expired(object $session): bool
     {
-        return \Illuminate\Support\Carbon::parse($session->expires_at)->isPast();
+        return Carbon::parse($session->expires_at)->isPast();
     }
 
     /**
@@ -127,7 +129,7 @@ class PhoneUploadController extends Controller
         if (config('sync.node_role') !== 'local' || ! ($ip = $this->lanIp())) {
             return null;
         }
-        $counter = (string) \App\Models\StoreLocalNode::where('enabled', true)->value('counter_url');
+        $counter = (string) StoreLocalNode::where('enabled', true)->value('counter_url');
         $parts = parse_url($counter) ?: [];
 
         return ($parts['scheme'] ?? 'http').'://'.$ip.(isset($parts['port']) ? ':'.$parts['port'] : '');

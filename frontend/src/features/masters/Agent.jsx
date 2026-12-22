@@ -8,6 +8,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Box, Stack, Card, Typography, Button } from "@mui/material";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import PageHeader from "@/shared/components/PageHeader";
@@ -361,8 +362,8 @@ const Agent = () => {
                   rows={searchResults.map((row, index) => ({ ...row, __serial: index + 1 }))}
                   selectedRowKeys={selectedRows}
                   onExportRows={async () => {
-                    const res = await api.get("/agents", { params: { all: "true" } });
-                    return (res.data?.data || []).map((row, index) => ({
+                    const all = await fetchAllRows("/agents");
+                    return all.map((row, index) => ({
                       ...row,
                       __serial: index + 1,
                     }));

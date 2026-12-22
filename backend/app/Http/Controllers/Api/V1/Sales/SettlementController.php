@@ -11,6 +11,7 @@ use App\Models\Settlement;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Sales\BusinessDate;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -32,12 +33,12 @@ class SettlementController extends Controller
         }
 
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
-            $items = $query->orderBy('settlement_date', 'desc')->get();
+            [$items, $whole] = WholeList::read($query, $request, ['settlement_date' => 'desc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $items,
-                'total' => $items->count(),
+                ...$whole,
             ]);
         }
 
@@ -136,7 +137,13 @@ class SettlementController extends Controller
             ]));
         }
 
-        $sales = $query->orderBy('sale_date', 'desc')->when(! $request->boolean('all'), fn ($q) => $q->limit(50))->get();
+        if ($request->boolean('all')) {
+            [$sales, $whole] = WholeList::read($query, $request, ['sale_date' => 'desc']);
+
+            return response()->json(['success' => true, 'data' => $sales, ...$whole]);
+        }
+
+        $sales = $query->orderBy('sale_date', 'desc')->limit(50)->get();
 
         return response()->json([
             'success' => true,

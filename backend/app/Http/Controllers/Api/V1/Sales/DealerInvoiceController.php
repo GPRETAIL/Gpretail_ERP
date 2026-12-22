@@ -20,6 +20,7 @@ use App\Services\Inventory\StockService;
 use App\Services\Sales\DealerBalances;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -104,11 +105,11 @@ class DealerInvoiceController extends Controller
     private function listing(Request $request, $query, string $resource, string $dateColumn, string $numberColumn): JsonResponse
     {
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
-            $items = $query->orderBy($dateColumn, 'desc')->limit(2000)->get();
+            [$items, $whole] = WholeList::read($query, $request, [$dateColumn => 'desc']);
 
             $balances = $resource === 'dealer_invoices' ? app(DealerBalances::class)->forInvoices($items->pluck('id')->all()) : [];
 
-            return response()->json(['success' => true, 'data' => $items->map(fn ($doc) => $this->present($doc, $balances[$doc->id] ?? null)), 'total' => $items->count()]);
+            return response()->json(['success' => true, 'data' => $items->map(fn ($doc) => $this->present($doc, $balances[$doc->id] ?? null)), ...$whole]);
         }
 
         $result = $this->paginationService->paginate($query, $resource, $request, [

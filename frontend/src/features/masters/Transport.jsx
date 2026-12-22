@@ -7,6 +7,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Box, Stack, Typography, Button } from "@mui/material";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import UploadImportButton from "@/shared/components/UploadImportButton";
@@ -188,8 +189,7 @@ const Transport = () => {
               rows={data}
               selectedRowKeys={selectedRows}
               onExportRows={async () => {
-                const res = await api.get("/transports", { params: { all: "true" } });
-                return res.data?.data || [];
+                return fetchAllRows("/transports");
               }}
               fileName="transports"
               buttonClassName="topbar-action-btn topbar-action-export"

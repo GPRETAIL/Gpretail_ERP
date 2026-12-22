@@ -30,7 +30,7 @@ beforeEach(() => {
 
 it("generates drafts, then saves the reviewed quantity before approving", async () => {
   wrap(<PurchaseOrders />);
-  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/purchase-orders", { params: { status: "DRAFT" } }));
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/purchase-orders", { params: { status: "DRAFT", all: "true", batch: 1 } }));
   fireEvent.click(screen.getByRole("button", { name: "Generate now" }));
   await waitFor(() => expect(api.post).toHaveBeenCalledWith("/purchase-orders/generate"));
 

@@ -38,7 +38,7 @@ it("lists in-stock products once per variant and saves through the POS checkout 
   render(<MemoryRouter><TransferActivityProvider><TouchSales /></TransferActivityProvider></MemoryRouter>);
 
   const search = await screen.findByPlaceholderText(/Search product, barcode/);
-  await waitFor(() => expect(mocks.get).toHaveBeenCalledWith("/barcodes/physical-stock", { params: { all: true } }));
+  await waitFor(() => expect(mocks.get).toHaveBeenCalledWith("/barcodes/physical-stock", { params: { view: "picker", all: "true", batch: 1 } }));
   fireEvent.change(search, { target: { value: "s" } });
   const addButtons = await screen.findAllByRole("button", { name: "Add To Cart" });
   expect(addButtons).toHaveLength(1); // one shirt variant; the saree has no stock

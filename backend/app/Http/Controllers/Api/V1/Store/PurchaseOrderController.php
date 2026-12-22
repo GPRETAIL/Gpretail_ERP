@@ -9,6 +9,7 @@ use App\Models\PurchaseOrderItem;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Inventory\ReorderService;
 use App\Services\Tenancy\StoreQuery;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -25,12 +26,11 @@ class PurchaseOrderController extends Controller
 
     public function index(Request $request)
     {
-        $orders = PurchaseOrder::with(['supplier:id,name', 'creator:id,name', 'approver:id,name'])->withCount('items')->withSum('items as received_qty', 'received_qty')
+        [$orders, $whole] = WholeList::read(PurchaseOrder::with(['supplier:id,name', 'creator:id,name', 'approver:id,name'])->withCount('items')->withSum('items as received_qty', 'received_qty')
             ->when($request->filled('status'), fn ($q) => $q->where('status', strtoupper($request->input('status'))))
-            ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', (int) $request->input('supplier_id')))
-            ->orderByDesc('id')->limit(2000)->get();
+            ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', (int) $request->input('supplier_id'))), $request, ['id' => 'desc']);
 
-        return response()->json(['success' => true, 'data' => $orders, 'total' => $orders->count()]);
+        return response()->json(['success' => true, 'data' => $orders, ...$whole]);
     }
 
     public function show(int|string $id)

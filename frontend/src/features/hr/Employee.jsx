@@ -7,6 +7,7 @@ import { ArrowLeft, PlusCircle, Save, Search, Trash2, Upload } from "lucide-reac
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
@@ -1325,8 +1326,7 @@ const Employee = () => {
                   rows={searchResults}
                   selectedRowKeys={selectedRows}
                   onExportRows={async () => {
-                    const res = await api.get("/employees", { params: { all: "true" } });
-                    return res.data?.data || [];
+                    return fetchAllRows("/employees");
                   }}
                   fileName="employees"
                   buttonClassName="topbar-action-btn topbar-action-export"

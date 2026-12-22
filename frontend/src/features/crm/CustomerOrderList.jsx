@@ -9,6 +9,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Box, Button, Stack, Typography } from "@mui/material";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
@@ -232,12 +233,12 @@ const CustomerOrderList = () => {
             enableServerSearch
             onServerSearch={grid.onServerSearch}
             onExportRows={async ({ query, field }) => {
-              const params = { all: "true" };
+              const params = {};
               const trimmed = String(query || "").trim();
               if (trimmed) params.search = trimmed;
               if (field && field !== "all") params.field = field;
-              const res = await api.get("/customer-orders", { params });
-              return (res.data?.data || []).map(mapOrderRow);
+              const rows = await fetchAllRows("/customer-orders", { params });
+              return rows.map(mapOrderRow);
             }}
             onRowClick={(row) => navigate(`/crm/customer-orders/${row.id}`)}
             renderActions={(row, { selectedCount } = {}) => (

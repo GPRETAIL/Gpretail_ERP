@@ -13,6 +13,7 @@ use App\Services\Crm\LoyaltyLedger;
 use App\Services\Crm\LoyaltyTiers;
 use App\Services\Sales\BusinessDate;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -74,9 +75,9 @@ class LoyaltyController extends Controller
         }
 
         if ($request->boolean('all') || in_array($request->input('limit'), ['500', '1000', 500, 1000])) {
-            $items = $query->orderByDesc('created_at')->limit(2000)->get();
+            [$items, $whole] = WholeList::read($query, $request, ['created_at' => 'desc']);
 
-            return response()->json(['success' => true, 'data' => $items, 'total' => $items->count()]);
+            return response()->json(['success' => true, 'data' => $items, ...$whole]);
         }
 
         $result = $this->paginationService->paginate($query, 'stock_transactions', $request, [

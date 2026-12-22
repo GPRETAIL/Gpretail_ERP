@@ -7,7 +7,8 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useSelector } from "react-redux";
-import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
+import RowsLoadingNote from "@/shared/components/RowsLoadingNote";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import { Box, Stack, Typography, Button, alpha } from "@mui/material";
@@ -33,10 +34,7 @@ const toNumber = (value) => {
 
 const round2 = (value) => Math.round((Number(value) || 0) * 100) / 100;
 
-const getAllRows = async (url) => {
-  const res = await api.get(url, { params: { all: "true" } });
-  return res.data?.data || [];
-};
+const getAllRows = (url) => fetchAllRows(url);
 
 const buildReportMeta = (key, title) => ({ key, title });
 
@@ -1556,6 +1554,7 @@ const WarehouseReports = () => {
               />
             ) : null}
             >
+            {reportLoading ? <RowsLoadingNote /> : null}
             <FilterableDataTable
               key={`${selectedReport.key}${appliedSummary ? `_${appliedSummary.label}` : ""}`}
               rows={tableRows}

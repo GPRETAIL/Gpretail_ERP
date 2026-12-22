@@ -9,9 +9,12 @@ use App\Models\CustomerOrder;
 use App\Models\LoyaltyTransaction;
 use App\Models\PosReturn;
 use App\Models\PosSale;
+use App\Services\Crm\LoyaltyLedger;
+use App\Services\Crm\LoyaltyTiers;
 use App\Services\Tenancy\StoreQuery;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -109,9 +112,9 @@ class CustomerController extends Controller
 
         // ?all=true — for dropdowns & export
         if ($request->boolean('all') || in_array($request->input('limit'), ['500', '1000', 500, 1000])) {
-            $items = $query->orderBy('name')->limit(2000)->get();
+            [$items, $whole] = WholeList::read($query, $request, ['name' => 'asc']);
 
-            return response()->json(['success' => true, 'data' => $items, 'total' => $items->count()]);
+            return response()->json(['success' => true, 'data' => $items, ...$whole]);
         }
 
         // 3. Adaptive Server-Side Pagination
@@ -347,8 +350,8 @@ class CustomerController extends Controller
                 ],
                 'loyalty' => [
                     'availablePoints' => $availablePoints,
-                    'tier' => app(\App\Services\Crm\LoyaltyTiers::class)->forCustomer((int) $customer->store_id, $customer),
-                    'expiringPoints' => app(\App\Services\Crm\LoyaltyLedger::class)->expiring($customer, 3),
+                    'tier' => app(LoyaltyTiers::class)->forCustomer((int) $customer->store_id, $customer),
+                    'expiringPoints' => app(LoyaltyLedger::class)->expiring($customer, 3),
                     'lifetimePoints' => (int) LoyaltyTransaction::where('customer_id', $id)->whereIn('type', ['EARN', 'BONUS'])->sum('points'),
                     'redeemedPoints' => $redeemedPoints,
                     'redemptionCount' => $redeemedCount,

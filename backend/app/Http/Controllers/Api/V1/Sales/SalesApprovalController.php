@@ -17,6 +17,7 @@ use App\Services\Documents\DocumentNumberService;
 use App\Services\Sales\BusinessDate;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -72,12 +73,12 @@ class SalesApprovalController extends Controller
         $query = $this->filteredQuery($request);
 
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
-            $items = $query->orderBy('approval_date', 'desc')->limit(2000)->get();
+            [$items, $whole] = WholeList::read($query, $request, ['approval_date' => 'desc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $items->map(fn ($approval) => $this->present($approval)),
-                'total' => $items->count(),
+                ...$whole,
             ]);
         }
 

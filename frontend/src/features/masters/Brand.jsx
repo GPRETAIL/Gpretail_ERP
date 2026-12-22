@@ -8,6 +8,7 @@ import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
 import { Box, Stack, Card, Typography, Button, Table, TableBody, TableRow, TableCell, IconButton, alpha } from "@mui/material";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import { apiErrorMessage } from "@/shared/api/apiErrorMessage";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
@@ -406,8 +407,7 @@ const Brand = ({ initialCreate = false }) => {
                   rows={searchResults}
                   selectedRowKeys={selectedRows}
                   onExportRows={async () => {
-                    const res = await api.get("/brands", { params: { all: "true" } });
-                    return res.data?.data || [];
+                    return fetchAllRows("/brands");
                   }}
                   fileName="brands"
                   buttonClassName="topbar-action-btn topbar-action-export"

@@ -6,6 +6,7 @@ import { toast } from "react-toastify";
 import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
 import { PackageCheck, Printer, RefreshCw, Tag, Truck, X } from "lucide-react";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import PageHeader from "@/shared/components/PageHeader";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
@@ -34,8 +35,7 @@ export default function StoreTransfers({ mode = "all" }) {
 
   const load = useCallback(async () => {
     try {
-      const res = await api.get("/stock-outwards", { params: { all: true, direction: incoming ? "incoming" : undefined, status: status || undefined } });
-      setRows(res.data?.data || []);
+      setRows(await fetchAllRows("/stock-outwards", { params: { direction: incoming ? "incoming" : undefined, status: status || undefined } }));
     } catch (err) {
       toast.error(err?.response?.data?.message || "Failed to load transfers");
     } finally {

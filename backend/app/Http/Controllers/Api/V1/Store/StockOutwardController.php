@@ -14,6 +14,7 @@ use App\Services\Inventory\StoreTransferMapper;
 use App\Services\Inventory\VariantResolverService;
 use App\Services\Tenancy\StoreContext;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -56,12 +57,12 @@ class StockOutwardController extends Controller
         }
 
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
-            $items = $query->orderBy('outward_date', 'desc')->orderByDesc('id')->limit(2000)->get();
+            [$items, $whole] = WholeList::read($query, $request, ['outward_date' => 'desc', 'id' => 'desc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $items,
-                'total' => $items->count(),
+                ...$whole,
             ]);
         }
 

@@ -15,6 +15,7 @@ use App\Services\Documents\DocumentNumberService;
 use App\Services\Sales\BusinessDate;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -70,12 +71,12 @@ class CustomerOrderController extends Controller
         $query = $this->filteredQuery($request);
 
         if ($request->boolean('all') || in_array($request->input('limit'), ['500', '1000', 500, 1000])) {
-            $items = $query->orderBy('order_date', 'desc')->orderBy('id', 'desc')->limit(2000)->get();
+            [$items, $whole] = WholeList::read($query, $request, ['order_date' => 'desc', 'id' => 'desc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $items,
-                'total' => $items->count(),
+                ...$whole,
             ]);
         }
 

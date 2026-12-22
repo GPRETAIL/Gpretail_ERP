@@ -12,6 +12,7 @@ use App\Services\Reports\Scheduled\ScheduledReportCatalog;
 use App\Services\Sales\GiftCreditService;
 use App\Services\Sales\IncentiveCalculator;
 use App\Services\Tenancy\StoreQuery;
+use App\Support\WholeList;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -97,7 +98,7 @@ class StoreReports
             ->leftJoin('sizes as s', 's.id', '=', 'v.size_id')
             ->select('a.audit_no', 'a.audit_date', 'a.status', 'p.name as product_name', 'p.code as product_code', 's.name as size_name', 'p.cost_price',
                 'i.system_qty', 'i.counted_qty', 'i.difference_qty', 'i.notes')
-            ->orderByDesc('a.audit_date')->orderBy('a.audit_no')->limit(20000)->get()
+            ->orderByDesc('a.audit_date')->orderBy('a.audit_no')->pipe(fn ($q) => WholeList::capped($q, 20000))
             ->map(fn ($row) => [
                 'audit_no' => $row->audit_no, 'audit_date' => substr((string) $row->audit_date, 0, 10), 'status' => $row->status,
                 'product_name' => $row->product_name, 'product_code' => $row->product_code, 'size' => $row->size_name ?? '-',
@@ -114,7 +115,7 @@ class StoreReports
             ->join('customers as c', 'c.id', '=', 't.customer_id')
             ->leftJoin('pos_sales as s', 's.id', '=', 't.pos_sale_id')
             ->select('t.created_at', 'c.name as customer_name', 'c.phone', 'c.loyalty_card_number', 's.invoice_no', 's.grand_total', 't.points', 't.amount', 't.balance_after')
-            ->orderByDesc('t.created_at')->limit(20000)->get()
+            ->orderByDesc('t.created_at')->pipe(fn ($q) => WholeList::capped($q, 20000))
             ->map(fn ($row) => [
                 'redeemed_at' => substr((string) $row->created_at, 0, 16), 'customer_name' => $row->customer_name, 'mobile_no' => $row->phone ?? '-',
                 'card_no' => $row->loyalty_card_number ?? '-', 'bill_no' => $row->invoice_no ?? '-', 'bill_amount' => (float) $row->grand_total,
@@ -137,7 +138,7 @@ class StoreReports
         $zone = config('app.business_timezone');
         $text = fn ($value) => is_array($value) ? ($value['email'] ?? $value['name'] ?? json_encode($value)) : (string) $value;
 
-        return ReportScheduleRun::with('schedule:id,name,report_key')->orderByDesc('started_at')->orderByDesc('id')->limit(2000)->get()->map(function (ReportScheduleRun $run) use ($labels, $zone, $text) {
+        return ReportScheduleRun::with('schedule:id,name,report_key')->orderByDesc('started_at')->orderByDesc('id')->pipe(fn ($q) => WholeList::capped($q, 2000))->map(function (ReportScheduleRun $run) use ($labels, $zone, $text) {
             $key = $run->schedule?->report_key;
             $sent = array_map($text, $run->recipients ?? []);
             $skipped = array_map($text, $run->skipped_recipients ?? []);
@@ -174,7 +175,7 @@ class StoreReports
      */
     private function giftCreditIssues(array $kinds): Collection
     {
-        $credits = GiftCredit::with('customer:id,name,phone')->whereIn('kind', $kinds)->orderByDesc('issued_on')->orderByDesc('id')->limit(20000)->get();
+        $credits = GiftCredit::with('customer:id,name,phone')->whereIn('kind', $kinds)->orderByDesc('issued_on')->orderByDesc('id')->pipe(fn ($q) => WholeList::capped($q, 20000));
         $returns = PosReturn::whereIn('id', $credits->pluck('source_pos_return_id')->filter()->unique())->pluck('return_no', 'id');
         $sales = PosSale::whereIn('id', $credits->pluck('source_pos_sale_id')->filter()->unique())->get(['id', 'invoice_no'])->keyBy('id');
         $service = app(GiftCreditService::class);
@@ -203,7 +204,7 @@ class StoreReports
     private function giftCreditUses(array $kinds): Collection
     {
         $uses = GiftCreditRedemption::with('giftCredit.customer:id,name,phone')->whereNull('reversed_at')
-            ->whereHas('giftCredit', fn ($q) => $q->whereIn('kind', $kinds))->orderByDesc('redeemed_on')->orderByDesc('id')->limit(20000)->get();
+            ->whereHas('giftCredit', fn ($q) => $q->whereIn('kind', $kinds))->orderByDesc('redeemed_on')->orderByDesc('id')->pipe(fn ($q) => WholeList::capped($q, 20000));
         $sales = PosSale::with('customer:id,name,phone')->whereIn('id', $uses->pluck('pos_sale_id')->unique())->get(['id', 'invoice_no', 'customer_id'])->keyBy('id');
         $service = app(GiftCreditService::class);
 
@@ -240,7 +241,7 @@ class StoreReports
             ->where('i.is_gift', true)->where('s.status', '!=', 'CANCELLED')
             ->select('s.invoice_no', 's.sale_date', 'c.name as customer_name', 'c.phone as customer_phone', 'u.name as billed_by', 'p.name as product_name', 'p.code as product_code',
                 'p.cost_price', 'i.quantity', 'i.unit_mrp', 'i.sales_man_name')
-            ->orderByDesc('s.sale_date')->orderByDesc('i.id')->limit(20000)->get()
+            ->orderByDesc('s.sale_date')->orderByDesc('i.id')->pipe(fn ($q) => WholeList::capped($q, 20000))
             ->map(fn ($row) => [
                 'sale_date' => LedgerPoster::businessDate($row->sale_date),
                 'bill_no' => (new PosSale(['invoice_no' => $row->invoice_no]))->bill_no,
@@ -294,7 +295,7 @@ class StoreReports
             ->leftJoin('sizes as s', 's.id', '=', 'v.size_id')
             ->select('b.variant_id', 'b.reference_type', 'b.received_at', 'b.received_qty', 'b.remaining_qty', 'b.cost_price',
                 'p.name as product_name', 'p.code as product_code', 'p.master_details', 'v.design_no', 's.name as size_name')
-            ->orderBy('b.received_at')->orderBy('b.id')->limit(50000)->get();
+            ->orderBy('b.received_at')->orderBy('b.id')->pipe(fn ($q) => WholeList::capped($q, 50000));
     }
 
     private function bucket(int $days): string

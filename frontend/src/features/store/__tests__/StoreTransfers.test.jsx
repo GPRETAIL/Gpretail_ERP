@@ -28,7 +28,7 @@ beforeEach(() => {
 
 it("receives an incoming transfer with damage recorded and only good stock confirmed", async () => {
   render(<MemoryRouter><TransferActivityProvider><StoreTransfers mode="incoming" /></TransferActivityProvider></MemoryRouter>);
-  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/stock-outwards", { params: { all: true, direction: "incoming", status: "DISPATCHED" } }));
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/stock-outwards", { params: { all: "true", batch: 1, direction: "incoming", status: "DISPATCHED" } }));
   fireEvent.click(await screen.findByRole("button", { name: "Receive" }));
   const dialog = await screen.findByRole("dialog");
   fireEvent.change(within(dialog).getByLabelText("Received Cotton Shirt"), { target: { value: "8" } });

@@ -2,14 +2,15 @@
 
 namespace App\Http\Controllers\Api\V1\Warehouse;
 
-use App\Services\Documents\DocumentNumberService;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Warehouse\StorePhysicalStockRequest;
 use App\Models\PhysicalStock;
 use App\Models\PhysicalStockItem;
+use App\Services\Documents\DocumentNumberService;
 use App\Services\Inventory\StockService;
 use App\Services\Inventory\VariantResolverService;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -31,12 +32,12 @@ class PhysicalStockController extends Controller
         }
 
         if ($request->boolean('all') || $request->input('limit') == 500 || $request->input('limit') == 1000) {
-            $items = $query->orderBy('audit_date', 'desc')->limit(2000)->get();
+            [$items, $whole] = WholeList::read($query, $request, ['audit_date' => 'desc']);
 
             return response()->json([
                 'success' => true,
                 'data' => $items,
-                'total' => $items->count(),
+                ...$whole,
             ]);
         }
 
