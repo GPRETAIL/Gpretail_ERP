@@ -11,7 +11,7 @@ const MM_PER_INCH = 25.4;
 // slices tall content across A4 pages when needed.
 const renderReceiptHtmlToPdf = async (html, { paperSize } = {}) => {
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-    import("html2canvas"),
+    import("html2canvas-pro"),
     import("jspdf"),
   ]);
   const isA4 = String(paperSize || "").toUpperCase() === "A4";

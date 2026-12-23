@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 
 const dependencies = vi.hoisted(() => ({ canvasLoads: 0, pdfLoads: 0 }));
-vi.mock("html2canvas", () => {
+vi.mock("html2canvas-pro", () => {
   dependencies.canvasLoads++;
   return { default: vi.fn() };
 });

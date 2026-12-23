@@ -7,7 +7,7 @@ const addPageMock = vi.fn();
 const outputMock = vi.fn(() => new Blob(["%PDF-1.4"], { type: "application/pdf" }));
 const jsPdfCtorMock = vi.fn();
 
-vi.mock("html2canvas", () => ({
+vi.mock("html2canvas-pro", () => ({
   default: (...args) => html2canvasMock(...args),
 }));
 

@@ -1,4 +1,4 @@
-import html2canvas from "html2canvas";
+import html2canvas from "html2canvas-pro";
 
 const PX_PER_MM = 96 / 25.4;
 // Thermal receipt printers are commonly 203 DPI natively. At scale 2 the rendered source is only

@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { downloadHtmlAsPdf } from "@/features/printing/utils/htmlToPdf";
 
-vi.mock("html2canvas", () => ({ default: vi.fn() }));
+vi.mock("html2canvas-pro", () => ({ default: vi.fn() }));
 vi.mock("jspdf", () => { throw new Error("PDF module unavailable"); });
 
 it("reports a deferred PDF import failure without leaving a receipt iframe behind", async () => {

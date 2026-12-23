@@ -25,7 +25,7 @@
     "@zxing/browser": "^0.2.1",
     "axios": "^1.23.0",
     "exceljs": "^4.4.0",
-    "html2canvas": "^1.4.1",
+    "html2canvas-pro": "2.6.6",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
     "lucide-react": "^1.95.0",
@@ -60,6 +60,7 @@
     "vitest": "^5.1.2"
   },
   "overrides": {
+    "html2canvas": "npm:html2canvas-pro@2.6.6",
     "unzipper": "0.12.5",
     "glob": "^15.0.9",
     "uuid": "^11.1.1"

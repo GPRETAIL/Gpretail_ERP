@@ -28,7 +28,7 @@ const fakeCanvas = {
   toDataURL: vi.fn(() => "data:image/png;base64,rendered"),
 };
 
-vi.mock("html2canvas", () => ({
+vi.mock("html2canvas-pro", () => ({
   default: (...args) => html2canvasMock(...args),
 }));
 
