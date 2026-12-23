@@ -138,6 +138,8 @@ const PosReturn = () => {
   const [billLookup, setBillLookup] = useState("");
   const [sourceSale, setSourceSale] = useState(null);
   const [cart, setCart] = useState([]);
+  const cartRef = useRef(cart);
+  useEffect(() => { cartRef.current = cart; }, [cart]);
   const [latestPosDocument, setLatestPosDocument] = useState(null);
 
   const [loading, setLoading] = useState(true);
@@ -318,6 +320,7 @@ const PosReturn = () => {
         variantId: item.variantId ?? null,
         barcodeId: item.barcodeId ?? null,
         barcode: item.barcode || "",
+        singlePiece: item.singlePiece === true,
         productName: item.productName || "",
         standaloneLine: isStandalone,
         qty: Math.max(1, toInt(item.qty, 1)),
@@ -359,22 +362,25 @@ const PosReturn = () => {
         toast.error("Cart is tied to a bill. Reset before barcode-only return.");
         return false;
       }
-      if (!prev?.standalone) {
-        setSourceSale({ standalone: true, id: null, billNo: null });
-        setCart(nextCartLines);
-        return true;
+      const sameLine = (l, nl) => l.stockId === nl.stockId && l.variantId === nl.variantId && l.barcodeId === nl.barcodeId; // another size or label is its own line
+      const repeat = nextCartLines.find((nl) => nl.singlePiece && cartRef.current.some((l) => sameLine(l, nl)));
+      if (repeat) {
+        toast.error(`${repeat.barcode} is already in this return. This label is for one piece.`);
+        setBillLookup("");
+        return false;
       }
+      if (!prev?.standalone) setSourceSale({ standalone: true, id: null, billNo: null });
       setCart((cartPrev) => {
         const next = [...cartPrev];
         for (const nl of nextCartLines) {
-          const idx = next.findIndex((l) => l.stockId === nl.stockId && l.variantId === nl.variantId && l.barcodeId === nl.barcodeId); // another size or label is its own line
+          const idx = next.findIndex((l) => sameLine(l, nl));
           if (idx >= 0) {
             const existing = next[idx];
             next[idx] = {
               ...nl,
               lineId: existing.lineId,
               maxQty: nl.maxQty,
-              qty: Math.min(Math.max(existing.qty, 1), nl.maxQty),
+              qty: nl.singlePiece ? existing.qty : Math.min(existing.qty + nl.qty, nl.maxQty), // scanned again: one more
             };
           } else {
             next.push(nl);
@@ -851,12 +857,12 @@ const PosReturn = () => {
                     <InfoHint label={sourceSale.billNo ? "About this bill return" : "About barcode-only returns"} sx={{ my: -0.5 }}>
                       {sourceSale.billNo ? (
                         <>
-                          <p>Source bill #{formatSaleBillNo(sourceSale.billNo)}. Change the line qty (up to sold minus prior returns), or scan another barcode from the same bill to add lines, then save.</p>
+                          <p>Source bill #{formatSaleBillNo(sourceSale.billNo)}. Change the line qty (up to sold minus prior returns), remove the items that are not coming back, then save.</p>
                           <p>The return slip prints and the return stays unsettled until settled.</p>
                         </>
                       ) : (
                         <>
-                          <p>There is no source bill, so qty is not limited by a sale.</p>
+                          <p>There is no source bill, so qty is not limited by a sale. Scan the same item again to add one more.</p>
                           <p>The refund uses the item's current price and tax, which can differ from what the customer paid.</p>
                           <p>Reset before switching to loading a bill by number.</p>
                         </>

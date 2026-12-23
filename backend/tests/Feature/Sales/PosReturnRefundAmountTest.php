@@ -56,9 +56,15 @@ class PosReturnRefundAmountTest extends TestCase
             ->assertJsonPath('data.id', $productId)->assertJsonPath('data.variantId', $variant->id)->assertJsonPath('data.stock_qty', 5);
         $line = $this->getJson('/api/pos-returns/return-product-barcode?barcode=VAR-4-8B0B047C')->assertOk()
             ->assertJsonPath('data.items.0.variantId', $variant->id)->assertJsonPath('data.items.0.barcode', 'VAR-4-8B0B047C')
-            ->assertJsonPath('data.items.0.price', 100)->json('data.items.0');
+            ->assertJsonPath('data.items.0.price', 100)->assertJsonPath('data.items.0.singlePiece', false)->json('data.items.0');
         $this->postJson('/api/pos-returns', ['standalone' => true, 'items' => [$line]])->assertSuccessful()->assertJsonPath('data.total_refund', '100.00');
         $this->assertEquals(6, Stock::where('variant_id', $variant->id)->value('quantity'));
+
+        // The fixture's label is shared by a PACK item; the same label on a PIECE item stands for one piece.
+        $scan = '/api/pos-returns/return-product-barcode?barcode=TEMP-PERF-0001';
+        $this->getJson($scan)->assertJsonPath('data.items.0.singlePiece', false);
+        Product::withoutGlobalScopes()->whereKey($productId)->update(['selling_mode' => 'PIECE']);
+        $this->getJson($scan)->assertJsonPath('data.items.0.singlePiece', true);
     }
 
     public function test_another_stores_variant_code_and_an_empty_scan_are_not_found(): void

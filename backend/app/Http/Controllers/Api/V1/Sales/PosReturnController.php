@@ -246,6 +246,8 @@ class PosReturnController extends Controller
                     'productId' => $product->id,
                     'variantId' => $label ? $label->variant_id : $variant?->id,
                     'barcodeId' => $label?->id,
+                    // A label printed for one single piece: scanning it twice is still one piece.
+                    'singlePiece' => $label && strtoupper((string) ($product->selling_mode ?: 'PIECE')) === 'PIECE',
                     'barcode' => $label->barcode ?? $variant->barcode ?? $product->barcode,
                     'productName' => $product->name,
                     'qty' => 1,
