@@ -12,7 +12,17 @@ umask 077
 SSH_DIR=$(mktemp -d)
 trap 'rm -f -- "$SSH_DIR/known_hosts" "$SSH_DIR/deploy_key"; rmdir -- "$SSH_DIR"' EXIT
 # Only trust the ED25519 key whose fingerprint the operator configured.
-ssh-keyscan -T 15 -p "$SSH_PORT" -t ed25519 "$SSH_HOST" > "$SSH_DIR/known_hosts"
+# The host sometimes does not answer SSH for a while. Nothing on the server has been touched yet, so asking again is safe.
+for attempt in 1 2 3 4 5; do
+  ssh-keyscan -T 15 -p "$SSH_PORT" -t ed25519 "$SSH_HOST" > "$SSH_DIR/known_hosts" || true
+  [[ -s "$SSH_DIR/known_hosts" ]] && break
+  echo "The server did not answer on its SSH port (try $attempt of 5)"
+  [[ "$attempt" = 5 ]] || sleep $((attempt * ${SSH_RETRY_SECONDS:-15}))
+done
+if [[ ! -s "$SSH_DIR/known_hosts" ]]; then
+  echo '::error::The server did not answer on its SSH port after 5 tries. Nothing was changed on the server. Check SSH access in Hostinger, then re-run this job'
+  exit 1
+fi
 ACTUAL_FINGERPRINT=$(ssh-keygen -lf "$SSH_DIR/known_hosts" -E sha256 | awk '{print $2}')
 EXPECTED_FINGERPRINT=$(printf '%s' "$HOST_KEY_FINGERPRINT" | tr -d '\r\n')
 if [[ "$ACTUAL_FINGERPRINT" != "$EXPECTED_FINGERPRINT" ]]; then
