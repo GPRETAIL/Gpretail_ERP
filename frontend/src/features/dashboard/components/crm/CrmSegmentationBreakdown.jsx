@@ -1,9 +1,18 @@
 import { TYPE } from "@/shared/theme/typeScale";
 import React from "react";
 import { PieChart } from "lucide-react";
-import { Box, Stack, Typography } from "@mui/material";
+import { useNavigate } from "react-router-dom";
+import { Box, Button, Stack, Typography } from "@mui/material";
+import { kpiTarget } from "@/features/dashboard/utils/dashboardLinks";
 
-export default function CrmSegmentationBreakdown({ summary = {}, segmentation = {}, performance = {} }) {
+/** Customer groups as counted by the CRM Analyser page, in its order. */
+const GROUPS = [
+  ["champions", "success.main"], ["loyal", "success.main"], ["active", "info.main"], ["new", "info.main"],
+  ["attention", "warning.main"], ["at_risk", "warning.main"], ["lost", "error.main"], ["one_bill", "text.secondary"],
+];
+
+export default function CrmSegmentationBreakdown({ segmentation = {}, performance = {} }) {
+  const navigate = useNavigate();
   return (
     <Box
       sx={{
@@ -20,57 +29,31 @@ export default function CrmSegmentationBreakdown({ summary = {}, segmentation = 
           <Box sx={{ color: "primary.main", display: "inline-flex" }}>
             <PieChart size={16} />
           </Box>
-          Customer Segmentation
+          Customer Groups
         </Typography>
-        <Typography sx={{ fontSize: TYPE.small, color: "text.disabled" }}>Total: {summary.total_customers || 0}</Typography>
+        <Button size="small" onClick={() => navigate(kpiTarget("crm.groups"))} sx={{ fontSize: 12, fontWeight: 600, p: 0, minWidth: "auto", "&:hover": { bgcolor: "transparent", textDecoration: "underline" } }}>
+          CRM Analyser
+        </Button>
       </Stack>
 
-      <Stack spacing={1.5}>
-        <Box sx={{ borderRadius: "7px", border: "1px solid", borderColor: "divider", bgcolor: "action.hover", p: 1.5 }}>
-          <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
-            <Typography sx={{ fontSize: 12, fontWeight: 600, color: "text.secondary" }}>Champions</Typography>
-            <Typography sx={{ fontSize: 12, fontWeight: 700, color: "primary.main" }}>
-              {segmentation.champions?.count || 0} ({segmentation.champions?.pct || 0}%)
-            </Typography>
+      <Stack spacing={0.75}>
+        {GROUPS.filter(([key]) => segmentation[key]).map(([key, color]) => (
+          <Stack key={key} direction="row" sx={{ alignItems: "center", justifyContent: "space-between", borderRadius: "7px", border: "1px solid", borderColor: "divider", bgcolor: "action.hover", px: 1.5, py: 0.75 }}>
+            <Typography sx={{ fontSize: 12, fontWeight: 600, color: "text.secondary" }}>{segmentation[key].label}</Typography>
+            <Typography sx={{ fontSize: 12, fontWeight: 700, color }}>{segmentation[key].count} ({segmentation[key].pct}%)</Typography>
           </Stack>
-        </Box>
-
-        <Box sx={{ borderRadius: "7px", border: "1px solid", borderColor: "divider", bgcolor: "action.hover", p: 1.5 }}>
-          <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
-            <Typography sx={{ fontSize: 12, fontWeight: 600, color: "text.secondary" }}>Loyal</Typography>
-            <Typography sx={{ fontSize: 12, fontWeight: 700, color: "#4f46e5" }}>
-              {segmentation.loyal?.count || 0} ({segmentation.loyal?.pct || 0}%)
-            </Typography>
-          </Stack>
-        </Box>
-
-        <Box sx={{ borderRadius: "7px", border: "1px solid", borderColor: "divider", bgcolor: "action.hover", p: 1.5 }}>
-          <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
-            <Typography sx={{ fontSize: 12, fontWeight: 600, color: "text.secondary" }}>At Risk</Typography>
-            <Typography sx={{ fontSize: 12, fontWeight: 700, color: "#9333ea" }}>
-              {segmentation.at_risk?.count || 0} ({segmentation.at_risk?.pct || 0}%)
-            </Typography>
-          </Stack>
-        </Box>
-
-        <Box sx={{ borderRadius: "7px", border: "1px solid", borderColor: "divider", bgcolor: "action.hover", p: 1.5 }}>
-          <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
-            <Typography sx={{ fontSize: 12, fontWeight: 600, color: "text.secondary" }}>Lost / Inactive</Typography>
-            <Typography sx={{ fontSize: 12, fontWeight: 700, color: "success.main" }}>
-              {segmentation.lost?.count || 0} ({segmentation.lost?.pct || 0}%)
-            </Typography>
-          </Stack>
-        </Box>
+        ))}
+        <Typography sx={{ fontSize: TYPE.small, color: "text.secondary" }}>Share of customers who have a POS bill.</Typography>
       </Stack>
 
       <Box sx={{ borderTop: "1px solid", borderColor: "divider", pt: 1.5 }}>
         <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
           <Typography sx={{ fontSize: 12, fontWeight: 600, color: "text.secondary" }}>On-Time Delivery Rate</Typography>
-          <Typography sx={{ fontSize: 12, fontWeight: 600, color: "success.main" }}>{performance.on_time_delivery_rate || "98.2%"}</Typography>
+          <Typography sx={{ fontSize: 12, fontWeight: 600, color: "success.main" }}>{performance.on_time_delivery_rate || "-"}</Typography>
         </Stack>
         <Stack direction="row" sx={{ mt: 0.5, alignItems: "center", justifyContent: "space-between" }}>
           <Typography sx={{ fontSize: 12, color: "text.secondary" }}>Customer Retention</Typography>
-          <Typography sx={{ fontSize: 12, color: "text.secondary" }}>{performance.customer_retention_rate || "89.4%"}</Typography>
+          <Typography sx={{ fontSize: 12, color: "text.secondary" }}>{performance.customer_retention_rate || "-"}</Typography>
         </Stack>
       </Box>
     </Box>

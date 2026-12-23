@@ -117,6 +117,7 @@ const CustomerProfile = lazy(() => import("@/features/crm/CustomerProfile"));
 const CustomerOrderList = lazy(() => import("@/features/crm/CustomerOrderList"));
 const CustomerOrderForm = lazy(() => import("@/features/crm/CustomerOrderForm"));
 const BillReprint = lazy(() => import("@/features/sales/bill-reprint/BillReprint"));
+const CrmAnalyser = lazy(() => import("@/features/crm/CrmAnalyser"));
 const LoyaltyManagement = lazy(() => import("@/features/crm/LoyaltyManagement"));
 const GiftVoucher = lazy(() => import("@/features/crm/GiftVoucher"));
 const GiftCoupon = lazy(() => import("@/features/crm/GiftCoupon"));
@@ -293,6 +294,7 @@ export const protectedLayoutRoutes = [
   { path: "/crm/customer-orders/:id", render: () => <CustomerOrderForm /> },
   // CRM > Bill Print became Sales > Bill Reprint (every sales document, not only customer orders).
   { path: "/crm/bill-print", render: () => <Navigate to="/sales/bill-reprint?types=customer_order" replace /> },
+  { path: "/crm/analyser", render: () => <CrmAnalyser /> },
   { path: "/crm/loyalty-management", render: () => <LoyaltyManagement /> },
   { path: "/crm/gift-voucher", render: () => <GiftVoucher /> },
   { path: "/crm/gift-coupon", render: () => <GiftCoupon /> },

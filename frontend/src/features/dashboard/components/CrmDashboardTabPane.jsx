@@ -84,7 +84,7 @@ export default function CrmDashboardTabPane({ active, fromDate, toDate, companyI
         key: "segmentation",
         title: "Customer Segmentation",
         component: CrmSegmentationBreakdown,
-        props: { summary, segmentation, performance },
+        props: { segmentation, performance },
         defaultLayout: { x: 0, y: 4, w: 4, h: 6, minW: 3, minH: 4 },
       },
       {

@@ -1,6 +1,6 @@
 # Plan: Physical Stock Audit, CRM Analyser, Application Settings
 
-Status: Physical Stock Audit is built. CRM Analyser and Application Settings are next. Researched 23 December 2026.
+Status: Physical Stock Audit and CRM Analyser are built. Application Settings is next. Researched 23 December 2026.
 
 ## What was compared
 
@@ -54,10 +54,10 @@ Later, not in the first version: repeat counts on a schedule, and counting witho
 
 ## 2. CRM Analyser
 
-What exists: the CRM dashboard shows four group counts (Champions, Loyal, At Risk, Lost), but not who is in them. It also
-counts every bill whatever its status, which must be corrected so both screens agree.
+Built. Before it, the CRM dashboard showed four group counts from bills of every status, but not who was in them. Both screens
+now use `CustomerAnalyser`, and each store can set the days and bills of its groups (Rules, for managers and admins).
 
-How it will work:
+How it works:
 
 - **Groups**: New, Active, Loyal, Champions, Needs attention, At risk, Lost, One bill only. Rules are shown on the page.
 - **Customer list** for each group: last visit, number of bills, total spent, average bill, usual gap between visits, points.

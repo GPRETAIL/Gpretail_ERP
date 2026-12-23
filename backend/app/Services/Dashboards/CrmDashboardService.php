@@ -2,16 +2,16 @@
 
 namespace App\Services\Dashboards;
 
+use App\Services\Crm\CustomerAnalyser;
+use App\Services\Tenancy\StoreQuery;
 use App\Support\BusinessDay;
-use App\Models\Customer;
-use App\Models\LoyaltyTransaction;
-use App\Models\Store;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
-use App\Services\Tenancy\StoreQuery;
 
 class CrmDashboardService
 {
+    public function __construct(private readonly CustomerAnalyser $analyser) {}
+
     /**
      * Resolve store / company filtering for the authenticated user.
      */
@@ -61,7 +61,7 @@ class CrmDashboardService
         $orderStatusBreakdown = $this->getOrderStatusBreakdown($storeId, $from, $to);
         $topCustomers = $this->getTopCustomers($storeId, 5);
         $recentOrders = $this->getRecentOrders($storeId, 10);
-        $upcomingEvents = $this->getUpcomingCustomerEvents($storeId, 7);
+        $upcomingEvents = $this->getUpcomingCustomerEvents(7);
         $timelineChart = $this->getCrmTimelineChart($storeId, $from, $to);
         $performance = $this->getPerformanceMetrics($storeId, $from, $to);
 
@@ -178,13 +178,7 @@ class CrmDashboardService
             ->count();
 
         // 5. Birthdays / Anniversaries Today
-        $now = Carbon::now();
-        $celebrationsToday = StoreQuery::table('customers')
-            ->where(function ($q) use ($now) {
-                $q->where(fn ($sub) => $sub->whereMonth('date_of_birth', $now->month)->whereDay('date_of_birth', $now->day))
-                    ->orWhere(fn ($sub) => $sub->whereMonth('marriage_date', $now->month)->whereDay('marriage_date', $now->day));
-            })
-            ->count();
+        $celebrationsToday = $this->analyser->celebrations(1)->count();
 
         // 6. High Points Inactive Customers (> 500 pts, no order in 60 days)
         $inactivePointsMembers = StoreQuery::table('customers')
@@ -250,84 +244,16 @@ class CrmDashboardService
         ];
     }
 
-    /**
-     * Customer Segmentation Breakdown -- RFM-lite (Recency/Frequency/Monetary),
-     * computed from real pos_sales history. Previously 4 hardcoded WHERE-clause
-     * buckets (customer_type LIKE, loyalty_points threshold) with no actual
-     * behavioral scoring; this replaces them with quartile-ranked RFM segments.
-     *
-     * Quartiles are computed in PHP over one grouped-by-customer query (row
-     * count = distinct customers with sales, not raw transactions, so this
-     * stays small even at real scale) rather than via SQL NTILE(), avoiding a
-     * MariaDB-version dependency (NTILE needs 10.2+) for a dataset this size.
-     */
+    /** Customer groups, by the same rules as the CRM Analyser page. */
     public function getCustomerSegmentation(?int $storeId): array
     {
-        $rows = StoreQuery::table('pos_sales')
-            ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
-            ->whereNotNull('customer_id')
-            ->selectRaw('
-                customer_id,
-                DATEDIFF(NOW(), MAX(sale_date)) as recency_days,
-                COUNT(*) as frequency,
-                SUM(grand_total) as monetary
-            ')
-            ->groupBy('customer_id')
-            ->get();
+        return $this->analyser->groups($this->analyser->rules($this->rulesStore($storeId)), $storeId);
+    }
 
-        $labels = [
-            'champions' => 'Champions',
-            'loyal' => 'Loyal',
-            'at_risk' => 'At Risk',
-            'lost' => 'Lost / Inactive',
-        ];
-        $counts = ['champions' => 0, 'loyal' => 0, 'at_risk' => 0, 'lost' => 0];
-        $total = StoreQuery::table('customers')->count() ?: 1;
-
-        if ($rows->isNotEmpty()) {
-            $n = $rows->count();
-            // 0 = best quartile, 3 = worst, after sorting each metric so index 0
-            // is the most desirable value for that metric.
-            $quartileOf = function ($sorted) use ($n) {
-                $map = [];
-                foreach ($sorted->values() as $i => $row) {
-                    $map[$row->customer_id] = min(3, (int) floor(($i * 4) / $n));
-                }
-
-                return $map;
-            };
-
-            $recencyQ = $quartileOf($rows->sortBy('recency_days'));       // lower days = better = rank 0
-            $frequencyQ = $quartileOf($rows->sortByDesc('frequency'));    // higher freq = better = rank 0
-            $monetaryQ = $quartileOf($rows->sortByDesc('monetary'));      // higher spend = better = rank 0
-
-            foreach ($rows as $row) {
-                $r = $recencyQ[$row->customer_id];
-                $f = $frequencyQ[$row->customer_id];
-                $m = $monetaryQ[$row->customer_id];
-
-                if ($r <= 1 && $f <= 1) {
-                    $counts['champions']++;
-                } elseif ($f <= 1) {
-                    $counts['loyal']++;
-                } elseif ($r >= 2 && $m <= 1) {
-                    $counts['at_risk']++;
-                } else {
-                    $counts['lost']++;
-                }
-            }
-        }
-
-        $result = [];
-        foreach ($counts as $key => $count) {
-            $result[$key] = [
-                'label' => $labels[$key],
-                'count' => $count,
-                'pct' => round(($count / $total) * 100, 1),
-            ];
-        }
-
-        return $result;
+    /** The store whose group rules apply: the selected store, else the filtered one; none when looking at all stores. */
+    private function rulesStore(?int $storeId): ?int
+    {
+        return ((int) request()->attributes->get('store_context_id', 0)) ?: $storeId;
     }
 
     /**
@@ -356,35 +282,16 @@ class CrmDashboardService
         ];
     }
 
-    /**
-     * Top Valuable Customers -- ranked and valued by actual pos_sales history,
-     * not `customer_orders` (a niche custom-order table). The previous version
-     * both undercounted nearly every regular retail customer (whose
-     * transactions live in pos_sales, not customer_orders) and ignored
-     * $storeId entirely despite accepting it as a parameter.
-     */
+    /** Customers who spent the most: their POS bills less refunds, as on the CRM Analyser page. */
     public function getTopCustomers(?int $storeId, int $limit = 5): array
     {
-        $salesSub = $storeId ? 'pos_sales.customer_id = customers.id AND pos_sales.store_id = '.(int) $storeId : 'pos_sales.customer_id = customers.id';
-
-        $customers = StoreQuery::table('customers')
-            ->select([
-                'customers.id',
-                'customers.name',
-                'customers.code',
-                DB::raw('COALESCE(customers.phone, "-") as phone'),
-                'customers.loyalty_points',
-                'customers.current_balance',
-                'customers.credit_limit',
-                'customers.customer_type',
-                DB::raw("(SELECT COUNT(*) FROM pos_sales WHERE {$salesSub}) as orders_count"),
-                DB::raw("(SELECT COALESCE(SUM(grand_total), 0) FROM pos_sales WHERE {$salesSub}) as total_spent"),
-            ])
-            ->orderByDesc(DB::raw("(SELECT COALESCE(SUM(grand_total), 0) FROM pos_sales WHERE {$salesSub})"))
-            ->limit($limit)
-            ->get();
-
-        return $customers->toArray();
+        return $this->analyser->customers($this->analyser->rules($this->rulesStore($storeId)), $storeId)
+            ->orderByDesc('spent')->limit($limit)->get()
+            ->map(fn ($customer) => [
+                'id' => $customer->id, 'name' => $customer->name, 'code' => $customer->code, 'phone' => $customer->phone ?: '-',
+                'loyalty_points' => $customer->loyalty_points, 'current_balance' => $customer->current_balance,
+                'orders_count' => (int) $customer->bills, 'total_spent' => round((float) $customer->spent, 2),
+            ])->all();
     }
 
     /**
@@ -414,53 +321,13 @@ class CrmDashboardService
         return $orders->toArray();
     }
 
-    /**
-     * Upcoming Birthdays / Anniversaries in next X days
-     */
-    public function getUpcomingCustomerEvents(?int $storeId, int $daysAhead = 7): array
+    /** Birthdays and anniversaries from today for the next $daysAhead days, soonest first. */
+    public function getUpcomingCustomerEvents(int $daysAhead = 7): array
     {
-        $now = Carbon::now();
-        $events = StoreQuery::table('customers')
-            ->where(function ($q) {
-                $q->whereNotNull('date_of_birth')->orWhereNotNull('marriage_date');
-            })
-            ->select([
-                'id',
-                'name',
-                DB::raw('COALESCE(phone, "-") as phone'),
-                'date_of_birth',
-                'marriage_date',
-                'loyalty_points',
-            ])
-            ->limit(10)
-            ->get()
-            ->map(function ($c) use ($now) {
-                $isBday = false;
-                $isAnniv = false;
-                if (! empty($c->date_of_birth)) {
-                    $dob = Carbon::parse($c->date_of_birth);
-                    if ($dob->month === $now->month && abs($dob->day - $now->day) <= 3) {
-                        $isBday = true;
-                    }
-                }
-                if (! empty($c->marriage_date)) {
-                    $m = Carbon::parse($c->marriage_date);
-                    if ($m->month === $now->month && abs($m->day - $now->day) <= 3) {
-                        $isAnniv = true;
-                    }
-                }
-
-                return [
-                    'id' => $c->id,
-                    'name' => $c->name,
-                    'phone' => $c->phone,
-                    'event_type' => $isBday ? 'Birthday' : ($isAnniv ? 'Anniversary' : 'Loyalty Reward'),
-                    'event_date' => $isBday ? Carbon::parse($c->date_of_birth)->format('M d') : ($isAnniv ? Carbon::parse($c->marriage_date)->format('M d') : 'Active'),
-                    'points' => (float) $c->loyalty_points,
-                ];
-            });
-
-        return $events->toArray();
+        return $this->analyser->celebrations($daysAhead)->take(10)->map(fn ($row) => [
+            'id' => $row['customer_id'], 'name' => $row['name'], 'phone' => $row['phone'] ?: '-', 'event_type' => $row['event'],
+            'event_date' => Carbon::parse($row['date'])->format('M d'), 'points' => $row['points'],
+        ])->all();
     }
 
     /**
@@ -568,6 +435,7 @@ class CrmDashboardService
         $prevCustomerIds = StoreQuery::table('pos_sales')
             ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
             ->whereNotNull('customer_id')
+            ->whereNotIn('status', CustomerAnalyser::NOT_SALES)
             ->whereBetween('sale_date', BusinessDay::range($prevFrom, $prevTo))
             ->distinct()
             ->pluck('customer_id');
@@ -575,6 +443,7 @@ class CrmDashboardService
         $retainedCount = $prevCustomerIds->isEmpty() ? 0 : StoreQuery::table('pos_sales')
             ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
             ->whereIn('customer_id', $prevCustomerIds)
+            ->whereNotIn('status', CustomerAnalyser::NOT_SALES)
             ->whereBetween('sale_date', BusinessDay::range($periodFrom, $periodTo))
             ->distinct()
             ->count('customer_id');

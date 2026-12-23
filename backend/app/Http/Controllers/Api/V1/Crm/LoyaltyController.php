@@ -11,7 +11,6 @@ use App\Models\Store;
 use App\Services\Crm\LoyaltyExpiry;
 use App\Services\Crm\LoyaltyLedger;
 use App\Services\Crm\LoyaltyTiers;
-use App\Services\Sales\BusinessDate;
 use App\Support\PaginationService;
 use App\Support\WholeList;
 use Illuminate\Http\JsonResponse;
@@ -183,17 +182,9 @@ class LoyaltyController extends Controller
     }
 
     /** Customers with points expiring in the next $days days (default 30), soonest first. */
-    public function expiring(Request $request): JsonResponse
+    public function expiring(Request $request, LoyaltyExpiry $expiry): JsonResponse
     {
-        $days = max(1, min(365, (int) $request->input('days', 30)));
-        $rows = DB::table('loyalty_transactions as t')->join('customers as c', 'c.id', '=', 't.customer_id')
-            ->where('t.store_id', $this->storeId($request))->whereIn('t.type', LoyaltyLedger::IN)->where('t.remaining', '>', 0)
-            ->whereBetween('t.expires_at', [BusinessDate::today()->toDateString(), BusinessDate::today()->addDays($days)->toDateString()])
-            ->selectRaw('t.customer_id, c.name, c.phone, MIN(t.expires_at) as expires_at, SUM(t.remaining) as points')
-            ->groupBy('t.customer_id', 'c.name', 'c.phone')->orderBy('expires_at')->limit(500)->get();
-
-        return response()->json(['success' => true, 'data' => $rows->map(fn ($r) => ['customer_id' => (int) $r->customer_id, 'name' => $r->name, 'phone' => $r->phone,
-            'expires_at' => substr((string) $r->expires_at, 0, 10), 'points' => (int) $r->points])]);
+        return response()->json(['success' => true, 'data' => $expiry->upcoming($this->storeId($request), max(1, min(365, (int) $request->input('days', 30))))]);
     }
 
     private function bonusRule(Request $request): array

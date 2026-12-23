@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\Crm\CustomerAnalyserController;
 use App\Http\Controllers\Api\V1\Crm\CustomerController;
 use App\Http\Controllers\Api\V1\Crm\CustomerOrderController;
 use App\Http\Controllers\Api\V1\Crm\CustomerPriceController;
@@ -31,6 +32,13 @@ Route::post('loyalty/bonus-rules', [LoyaltyController::class, 'storeBonusRule'])
 Route::put('loyalty/bonus-rules/{id}', [LoyaltyController::class, 'updateBonusRule'])->whereNumber('id');
 Route::delete('loyalty/bonus-rules/{id}', [LoyaltyController::class, 'destroyBonusRule'])->whereNumber('id');
 Route::get('loyalty/expiring', [LoyaltyController::class, 'expiring']);
+// CRM Analyser
+Route::get('crm/analyser', [CustomerAnalyserController::class, 'index']);
+Route::get('crm/analyser/customers', [CustomerAnalyserController::class, 'customers']);
+Route::get('crm/analyser/returning', [CustomerAnalyserController::class, 'returning']);
+Route::get('crm/analyser/celebrations', [CustomerAnalyserController::class, 'celebrations']);
+Route::get('crm/analyser/points', [CustomerAnalyserController::class, 'points']);
+Route::put('crm/analyser/rules', [CustomerAnalyserController::class, 'saveRules']);
 // Customer Orders
 Route::post('customer-orders/bulk', [CustomerOrderController::class, 'bulk']);
 Route::get('customer-orders/next-order-no', [CustomerOrderController::class, 'nextOrderNo']);

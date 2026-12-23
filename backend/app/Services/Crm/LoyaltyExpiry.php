@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\Store;
 use App\Services\Messaging\MessageGateway;
 use App\Services\Sales\BusinessDate;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -34,6 +35,18 @@ class LoyaltyExpiry
         }
 
         return ['customers' => $customers->count(), 'points' => $points, 'reminded' => $this->remind($storeId)];
+    }
+
+    /** Customers with points expiring in the next $days days, soonest first (at most 500). */
+    public function upcoming(int $storeId, int $days): Collection
+    {
+        return DB::table('loyalty_transactions as t')->join('customers as c', 'c.id', '=', 't.customer_id')
+            ->where('t.store_id', $storeId)->whereIn('t.type', LoyaltyLedger::IN)->where('t.remaining', '>', 0)
+            ->whereBetween('t.expires_at', [BusinessDate::today()->toDateString(), BusinessDate::today()->addDays($days)->toDateString()])
+            ->selectRaw('t.customer_id, c.name, c.phone, MIN(t.expires_at) as expires_at, SUM(t.remaining) as points')
+            ->groupBy('t.customer_id', 'c.name', 'c.phone')->orderBy('expires_at')->limit(500)->get()
+            ->map(fn ($r) => ['customer_id' => (int) $r->customer_id, 'name' => $r->name, 'phone' => $r->phone,
+                'expires_at' => substr((string) $r->expires_at, 0, 10), 'points' => (int) $r->points]);
     }
 
     /** Customers whose points expire exactly REMIND_DAYS from today (so each expiry date is reminded once). */

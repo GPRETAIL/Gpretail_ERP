@@ -49,8 +49,8 @@ const mockCrmData = {
   segmentation: {
     champions: { label: "Champions", count: 210, pct: 8.6 },
     loyal: { label: "Loyal", count: 350, pct: 14.3 },
-    at_risk: { label: "At Risk", count: 120, pct: 4.9 },
-    lost: { label: "Lost / Inactive", count: 180, pct: 7.3 },
+    at_risk: { label: "At risk", count: 120, pct: 4.9 },
+    lost: { label: "Lost", count: 180, pct: 7.3 },
   },
   top_customers: [
     { id: 1, name: "Rajesh Kumar", phone: "9876543210", loyalty_points: 3500, orders_count: 8, total_spent: 120000, current_balance: 0 },
@@ -136,7 +136,7 @@ describe("Main Dashboard CRM Tab", () => {
       expect(api.get).toHaveBeenCalledWith("/crm/dashboard", expect.any(Object));
       expect(screen.getByText("Total Customers")).toBeDefined();
       expect(screen.getByText("2,450")).toBeDefined();
-      expect(screen.getByText("Customer Segmentation")).toBeDefined();
+      expect(screen.getByText("Customer Groups")).toBeDefined();
       expect(screen.getByText("Champions")).toBeDefined();
       expect(screen.getAllByText("Rajesh Kumar").length).toBeGreaterThan(0);
     }, { timeout: 10000 }); // The tab pane and the overview charts both load lazily.

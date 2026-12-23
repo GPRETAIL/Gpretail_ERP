@@ -9,13 +9,14 @@ use App\Models\CustomerOrder;
 use App\Models\LoyaltyTransaction;
 use App\Models\PosReturn;
 use App\Models\PosSale;
+use App\Services\Crm\CustomerAnalyser;
 use App\Services\Crm\LoyaltyLedger;
 use App\Services\Crm\LoyaltyTiers;
 use App\Services\Tenancy\StoreQuery;
+use App\Support\BusinessDay;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use App\Support\WholeList;
-use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -291,21 +292,16 @@ class CustomerController extends Controller
     {
         $customer = Customer::findOrFail($id);
 
-        $sales = PosSale::where('customer_id', $id)->orderByDesc('sale_date');
+        // As on the CRM Analyser: cancelled bills do not count and refunds are taken off.
+        $sales = PosSale::where('customer_id', $id)->whereNotIn('status', CustomerAnalyser::NOT_SALES)->orderByDesc('sale_date');
         $ordersCount = $sales->count();
-        $lifetimeSpend = (float) (clone $sales)->sum('grand_total');
+        $lifetimeSpend = (float) (clone $sales)->sum('grand_total') - app(CustomerAnalyser::class)->refunded((int) $id);
         $averageAmount = $ordersCount > 0 ? $lifetimeSpend / $ordersCount : 0;
         $lastVisit = (clone $sales)->value('sale_date');
 
-        $visitDates = (clone $sales)->pluck('sale_date')->map(fn ($d) => Carbon::parse($d))->sortDesc()->values();
-        $averageVisitGapDays = null;
-        if ($visitDates->count() > 1) {
-            $gaps = [];
-            for ($i = 0; $i < $visitDates->count() - 1; $i++) {
-                $gaps[] = $visitDates[$i]->diffInDays($visitDates[$i + 1]);
-            }
-            $averageVisitGapDays = round(array_sum($gaps) / count($gaps), 1);
-        }
+        // Days between visits; several bills on one shop day are one visit.
+        $visits = (clone $sales)->reorder()->selectRaw('MIN(sale_date) as first_visit, MAX(sale_date) as last_visit, COUNT(DISTINCT '.BusinessDay::dateSql('sale_date').') as visit_days')->toBase()->first();
+        $averageVisitGapDays = app(CustomerAnalyser::class)->usualGap($visits);
 
         // The balance is kept exact by LoyaltyLedger (earned, redeemed, taken back, expired).
         $availablePoints = (int) Customer::whereKey($id)->value('loyalty_points');
@@ -320,7 +316,8 @@ class CustomerController extends Controller
             ->with('items.product')
             ->orderByDesc('sale_date')
             ->limit(50)
-            ->get(['id', 'invoice_no', 'sale_date', 'total_items', 'subtotal', 'discount_amount', 'tax_amount', 'grand_total', 'status', 'payment_mode']);
+            ->get(['id', 'invoice_no', 'sale_date', 'total_items', 'subtotal', 'discount_amount', 'tax_amount', 'grand_total', 'status', 'payment_mode'])
+            ->each->setAppends(['bill_no']); // the other added fields load more records for every bill
 
         $customerOrders = CustomerOrder::where('customer_id', $id)
             ->orderByDesc('order_date')

@@ -15,6 +15,7 @@ describe("menu", () => {
 
   it("shows Physical Stock Audit and leaves out a page that is not built", () => {
     expect(pages).toContain("/store/physical-stock-audit");
+    expect(pages).toContain("/crm/analyser");
     expect(pages).not.toContain("/store/price-changer");
   });
 

@@ -59,7 +59,6 @@ const NOT_BUILT = new Set([
   "/warehouse/courier",
   "/warehouse/grn",
   "/warehouse/job-work",
-  "/crm/analyser",
   "/crm/send-sms",
   "/crm/feedback-dashboard",
   "/crm/feedback-questions",

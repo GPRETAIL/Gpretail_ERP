@@ -1,6 +1,6 @@
 # API reference
 
-Every endpoint under `/api`, grouped by module (797 endpoints). Generated from
+Every endpoint under `/api`, grouped by module (803 endpoints). Generated from
 `php artisan route:list --sort=definition --json`; regenerate it after changing routes.
 
 - Each signed-in endpoint is also served under `/api/v1/...` with the same behaviour.
@@ -14,7 +14,7 @@ Every endpoint under `/api`, grouped by module (797 endpoints). Generated from
 
 - [Analytical](#analytical) (2)
 - [Auth](#auth) (25)
-- [Crm](#crm) (41)
+- [Crm](#crm) (47)
 - [Dashboards](#dashboards) (26)
 - [Finance](#finance) (33)
 - [Hr](#hr) (185)
@@ -87,6 +87,12 @@ Every endpoint under `/api`, grouped by module (797 endpoints). Generated from
 | PUT | `/api/loyalty/bonus-rules/{id}` | LoyaltyController@updateBonusRule | yes |
 | DELETE | `/api/loyalty/bonus-rules/{id}` | LoyaltyController@destroyBonusRule | yes |
 | GET | `/api/loyalty/expiring` | LoyaltyController@expiring | yes |
+| GET | `/api/crm/analyser` | CustomerAnalyserController@index | yes |
+| GET | `/api/crm/analyser/customers` | CustomerAnalyserController@customers | yes |
+| GET | `/api/crm/analyser/returning` | CustomerAnalyserController@returning | yes |
+| GET | `/api/crm/analyser/celebrations` | CustomerAnalyserController@celebrations | yes |
+| GET | `/api/crm/analyser/points` | CustomerAnalyserController@points | yes |
+| PUT | `/api/crm/analyser/rules` | CustomerAnalyserController@saveRules | yes |
 | POST | `/api/customer-orders/bulk` | CustomerOrderController@bulk | yes |
 | GET | `/api/customer-orders/next-order-no` | CustomerOrderController@nextOrderNo | yes |
 | POST | `/api/customer-orders/customer-quick-create` | CustomerOrderController@customerQuickCreate | yes |

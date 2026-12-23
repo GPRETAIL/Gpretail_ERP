@@ -66,7 +66,7 @@ class MobileAccess
         'SizeController' => '/masters/product-attributes', 'ProductAttributeController' => '/masters/product-attributes',
         'SupplierController' => '/masters/supplier', 'AgentController' => '/masters/agent', 'TransportController' => '/masters/transport',
         'CustomerController' => '/crm/customer', 'CustomerPriceController' => '/crm/customer', 'CustomerOrderController' => '/crm/customer-orders',
-        'CrmDashboardController' => '/crm/customer', 'LoyaltyController' => '/crm/loyalty-management',
+        'CrmDashboardController' => '/crm/customer', 'LoyaltyController' => '/crm/loyalty-management', 'CustomerAnalyserController' => '/crm/analyser',
         'FinanceDashboardController' => '/finance/dashboard', 'HrDashboardController' => '/hrms/dashboard', 'SupplierPaymentController' => '/finance/supplier-payment',
         'AnalyticalDashboardController' => '/dashboard/analytical', 'ProductPurchaseAnalyticsController' => '/dashboard/analytical',
         'AttendanceController' => '/hrms/employee-in-out', 'EmployeeController' => '/hrms/employee', 'HrConfigurationController' => '/hrms/hr-configuration',
