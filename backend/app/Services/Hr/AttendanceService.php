@@ -61,19 +61,22 @@ class AttendanceService
         return Carbon::now(self::timezone())->toDateString();
     }
 
+    /** The settings of a store that has saved none. */
+    public const SETTINGS = ['shift_start' => '09:30', 'late_cutoff' => '10:00', 'default_working_hour_id' => null, 'lat' => null, 'lng' => null, 'radius_m' => null, 'selfie_required' => false];
+
     /** The attendance settings of the employee's store, with the geofence (lat, lng, radius_m). */
     public function settings(?int $storeId): array
     {
-        $settings = $storeId ? (Store::find($storeId)?->attendance_settings ?? []) : [];
+        $settings = [...self::SETTINGS, ...array_filter($storeId ? (Store::find($storeId)?->attendance_settings ?? []) : [], fn ($value) => $value !== null)];
 
         return [
-            'shift_start' => $settings['shift_start'] ?? '09:30',
-            'late_cutoff' => $settings['late_cutoff'] ?? '10:00',
-            'default_working_hour_id' => $settings['default_working_hour_id'] ?? null,
+            'shift_start' => $settings['shift_start'],
+            'late_cutoff' => $settings['late_cutoff'],
+            'default_working_hour_id' => $settings['default_working_hour_id'],
             'lat' => isset($settings['lat']) ? (float) $settings['lat'] : null,
             'lng' => isset($settings['lng']) ? (float) $settings['lng'] : null,
             'radius_m' => isset($settings['radius_m']) ? (int) $settings['radius_m'] : null,
-            'selfie_required' => (bool) ($settings['selfie_required'] ?? false),
+            'selfie_required' => (bool) $settings['selfie_required'],
         ];
     }
 

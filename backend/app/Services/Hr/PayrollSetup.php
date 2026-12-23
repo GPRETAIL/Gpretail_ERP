@@ -6,6 +6,8 @@ use App\Models\HrDepartment;
 use App\Models\HrPayrollSetting;
 use App\Models\HrSalaryComponent;
 use App\Models\HrSalaryStructureLine;
+use App\Services\Settings\ApplicationSettings;
+use App\Services\Settings\SettingHistory;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -87,6 +89,7 @@ class PayrollSetup
 
     public function saveSettings(int $storeId, array $settings): array
     {
+        $before = $this->settings($storeId);
         $merged = array_replace_recursive(self::DEFAULTS, $settings);
         $merged['pt']['slabs'] = array_values($settings['pt']['slabs'] ?? []); // Replaced as a whole, never merged by index.
         $merged['pt']['months'] = array_values($settings['pt']['months'] ?? []);
@@ -98,6 +101,7 @@ class PayrollSetup
             $merged['tax_years'] = $existing['tax_years'];
         }
         HrPayrollSetting::withoutGlobalScopes()->updateOrCreate(['store_id' => $storeId], ['settings' => $merged]);
+        SettingHistory::record($storeId, 'payroll', ApplicationSettings::flat($before), ApplicationSettings::flat($merged));
 
         return $merged;
     }

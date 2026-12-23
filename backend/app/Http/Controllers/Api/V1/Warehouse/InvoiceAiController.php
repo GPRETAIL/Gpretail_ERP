@@ -21,6 +21,7 @@ use App\Services\Documents\DocumentNumberService;
 use App\Services\Documents\InvoiceOcrService;
 use App\Services\Inventory\StockService;
 use App\Services\Inventory\VariantResolverService;
+use App\Services\Settings\InvoiceMargins;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -192,11 +193,6 @@ class InvoiceAiController extends Controller
         ]);
     }
 
-    /** Default margins on the purchase rate for new prices (selling price and MRP), remembered per store. */
-    public const DEFAULT_MARGINS = ['selling_percent' => 25.0, 'mrp_percent' => 35.0];
-
-    private const MARGINS_KEY = 'price_margins';
-
     /** The sizes (variants) of an existing product, for the line's Size picker: stock is kept per size. */
     public function productVariants(int $productId)
     {
@@ -211,36 +207,7 @@ class InvoiceAiController extends Controller
     /** The store's saved margins (the page's starting values). */
     public function margins()
     {
-        return response()->json(['success' => true, 'data' => $this->storedMargins()]);
-    }
-
-    private function storedMargins(): array
-    {
-        $saved = Schema::hasTable('system_configurations')
-            ? json_decode((string) SystemConfiguration::where('group', 'invoice_ai')->where('key', self::MARGINS_KEY)->value('value'), true)
-            : null;
-
-        return array_map('floatval', array_merge(self::DEFAULT_MARGINS, array_intersect_key(is_array($saved) ? $saved : [], self::DEFAULT_MARGINS)));
-    }
-
-    /** The margins this invoice used become the store's default for the next one. SystemConfiguration is store-scoped. */
-    private function saveMargins(mixed $input): array
-    {
-        $margins = $this->storedMargins();
-        if (! is_array($input)) {
-            return $margins;
-        }
-        foreach (array_keys(self::DEFAULT_MARGINS) as $key) {
-            if (isset($input[$key]) && is_numeric($input[$key])) {
-                $margins[$key] = round((float) $input[$key], 2);
-            }
-        }
-        if (Schema::hasTable('system_configurations')) {
-            SystemConfiguration::updateOrCreate(['group' => 'invoice_ai', 'key' => self::MARGINS_KEY],
-                ['config_key' => self::MARGINS_KEY, 'group_name' => 'invoice_ai', 'value' => json_encode($margins)]);
-        }
-
-        return $margins;
+        return response()->json(['success' => true, 'data' => InvoiceMargins::stored()]);
     }
 
     private static function withMargin(float $rate, float $percent): float
@@ -285,7 +252,7 @@ class InvoiceAiController extends Controller
                 $transportData = $request->input('transport', []);
                 $itemsData = $request->input('items', []);
                 $generateBarcodes = $request->boolean('generate_barcodes', true);
-                $margins = $this->saveMargins($request->input('margins'));
+                $margins = InvoiceMargins::save($request->input('margins'));
                 $newProductIds = [];
                 $pricesUpdated = [];
 

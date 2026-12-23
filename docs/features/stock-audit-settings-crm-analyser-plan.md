@@ -1,6 +1,6 @@
 # Plan: Physical Stock Audit, CRM Analyser, Application Settings
 
-Status: Physical Stock Audit and CRM Analyser are built. Application Settings is next. Researched 23 December 2026.
+Status: Physical Stock Audit, CRM Analyser and Application Settings are built. Researched 23 December 2026.
 
 ## What was compared
 

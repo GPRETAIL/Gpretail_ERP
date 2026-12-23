@@ -4,7 +4,7 @@ import useAsyncQuery from "@/shared/hooks/useAsyncQuery";
 import { EMPTY_ARRAY } from "@/shared/utils/emptyValues";
 import React, { useCallback, useState } from "react";
 
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Box, Button, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
 import api from "@/shared/api/apiClient";
@@ -42,7 +42,9 @@ const OWN_TABS = ["settings", "tiers", "bonuses", "expiring"];
 
 const LoyaltyManagement = () => {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState("balances");
+  // The tab is in the address, so Application Settings can link straight to Settings or Tiers.
+  const [params, setParams] = useSearchParams();
+  const activeTab = TABS.some((tab) => tab.key === params.get("tab")) ? params.get("tab") : "balances";
   const [search, setSearch] = useState("");
   const [adjusting, setAdjusting] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -87,7 +89,7 @@ const LoyaltyManagement = () => {
               <Box
                 component="button"
                 key={tab.key}
-                onClick={() => setActiveTab(tab.key)}
+                onClick={() => setParams({ tab: tab.key }, { replace: true })}
                 sx={{
                   px: 1.5, py: 1, border: 0, borderBottom: "2px solid", fontWeight: 500, fontSize: "inherit",
                   cursor: "pointer", bgcolor: "transparent", fontFamily: "inherit",

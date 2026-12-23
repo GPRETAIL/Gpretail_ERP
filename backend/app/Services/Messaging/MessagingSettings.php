@@ -3,6 +3,8 @@
 namespace App\Services\Messaging;
 
 use App\Models\SystemConfiguration;
+use App\Services\Settings\SettingHistory;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Crypt;
 use Throwable;
 
@@ -75,6 +77,8 @@ class MessagingSettings
                 'value' => $secrets ? Crypt::encryptString(json_encode($secrets)) : null, 'config_value' => $secrets ? 'encrypted' : null,
                 'extra_data' => ['plain' => $plain, 'last_test' => $current['last_test']]],
         );
+        // Any change to the channel counts, a new key included; only the channel's name is noted.
+        SettingHistory::record($storeId, 'messaging', [$channel => Arr::except($current, 'last_test')], [$channel => Arr::except($this->channel($storeId, $channel), 'last_test')]);
     }
 
     public function recordTest(int $storeId, string $channel, bool $ok, string $message): void

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\Platform\StoreActivationController;
+use App\Http\Controllers\Api\V1\Settings\ApplicationSettingsController;
 use App\Http\Controllers\Api\V1\Settings\BackupController;
 use App\Http\Controllers\Api\V1\Settings\LoginSessionController;
 use App\Http\Controllers\Api\V1\Settings\MessagingSettingsController;
@@ -47,6 +48,8 @@ Route::post('companies', [StoreController::class, 'store']);
 Route::get('companies', [StoreController::class, 'index']);
 Route::get('admin/monitoring/companies', [StoreController::class, 'index']);
 Route::post('admin/notify', [SettingsController::class, 'notify']);
+
+Route::get('application-settings', [ApplicationSettingsController::class, 'index']);
 
 // Backups - real synchronous local-storage backup/restore engine
 Route::get('backups/overview', [BackupController::class, 'overview']);

@@ -11,6 +11,8 @@ use App\Models\Store;
 use App\Services\Crm\LoyaltyExpiry;
 use App\Services\Crm\LoyaltyLedger;
 use App\Services\Crm\LoyaltyTiers;
+use App\Services\Settings\ApplicationSettings;
+use App\Services\Settings\SettingHistory;
 use App\Support\PaginationService;
 use App\Support\WholeList;
 use Illuminate\Http\JsonResponse;
@@ -103,13 +105,17 @@ class LoyaltyController extends Controller
             'max_percent' => 'required|numeric|min:1|max:100', 'expiry_months' => 'required|integer|min:1|max:120', 'otp_required' => 'required|boolean',
         ]);
         $storeId = $this->storeId($request);
+        $before = $ledger->settings($storeId);
         Store::query()->withoutGlobalScopes()->whereKey($storeId)->update([
             'loyalty_enabled' => $data['enabled'], 'loyalty_point_value' => $data['spend_per_point'], 'loyalty_redeem_value' => $data['redeem_value'],
             'loyalty_redeem_min_points' => $data['min_points'], 'loyalty_max_redeem_percent' => $data['max_percent'],
             'loyalty_redeem_window_months' => $data['expiry_months'], 'loyalty_otp_required' => $data['otp_required'],
         ]);
 
-        return response()->json(['success' => true, 'message' => 'Loyalty settings saved.', 'data' => $ledger->settings($storeId)]);
+        $saved = $ledger->settings($storeId);
+        SettingHistory::record($storeId, 'loyalty', $before, $saved);
+
+        return response()->json(['success' => true, 'message' => 'Loyalty settings saved.', 'data' => $saved]);
     }
 
     /** A manual correction of a customer's points, with the reason (kept in the ledger). */
@@ -144,6 +150,7 @@ class LoyaltyController extends Controller
         $data = $request->validate(['tiers' => 'present|array|max:10', 'tiers.*.name' => 'required|string|max:60|distinct',
             'tiers.*.min_spend' => 'required|numeric|min:0|max:999999999|distinct', 'tiers.*.multiplier' => 'required|numeric|min:1|max:10']);
         $storeId = $this->storeId($request);
+        $before = ApplicationSettings::tierList($tiers->tiers($storeId));
         DB::transaction(function () use ($data, $storeId) {
             LoyaltyTier::query()->withoutGlobalScopes()->where('store_id', $storeId)->delete();
             foreach ($data['tiers'] as $tier) {
@@ -151,7 +158,10 @@ class LoyaltyController extends Controller
             }
         });
 
-        return response()->json(['success' => true, 'message' => 'Tiers saved.', 'data' => $tiers->tiers($storeId)->sortBy('min_spend')->values()]);
+        $saved = $tiers->tiers($storeId)->sortBy('min_spend')->values();
+        SettingHistory::record($storeId, 'loyalty', ['tiers' => $before], ['tiers' => ApplicationSettings::tierList($saved)]);
+
+        return response()->json(['success' => true, 'message' => 'Tiers saved.', 'data' => $saved]);
     }
 
     public function bonusRules(Request $request): JsonResponse

@@ -11,7 +11,7 @@ class BusinessPermissions
 
     private const TRANSACTIONS = ['PosSaleController', 'PosReturnController', 'CustomerOrderController', 'DealerInvoiceController', 'PurchaseInvoiceController', 'PurchaseReturnController', 'DirectPurchaseController', 'InventoryEntryController', 'SalesApprovalController', 'StockOutwardController', 'SupplierPaymentController', 'SettlementController', 'CashRegisterController', 'TransportEntryController', 'BarcodeController', 'PurchaseOrderController', 'PosOfflineController', 'DeliveryController', 'DealerReceiptController', 'BillReprintController', 'LoyaltyRedeemController', 'GiftCreditController', 'GiftVoucherController', 'GiftCouponController'];
 
-    private const ADMINISTRATION = ['ThemeWorkspaceController', 'BackupController', 'SettingsController', 'ConfigurationController', 'CompanyController', 'StoreController', 'UserAccessController', 'StoreActivationController', 'SyncController', 'LoginSessionController', 'MessagingSettingsController', 'ReportScheduleController'];
+    private const ADMINISTRATION = ['ApplicationSettingsController', 'ThemeWorkspaceController', 'BackupController', 'SettingsController', 'ConfigurationController', 'CompanyController', 'StoreController', 'UserAccessController', 'StoreActivationController', 'SyncController', 'LoginSessionController', 'MessagingSettingsController', 'ReportScheduleController'];
 
     /** Dropdown lists the counter, CRM and HR screens load; every other configuration key (remote support, AI keys) stays admin-only. */
     private const MASTER_LIST_ACTIONS = ['storeType', 'showType', 'updateType', 'destroyType', 'bulkImport'];

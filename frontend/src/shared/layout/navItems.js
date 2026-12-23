@@ -103,7 +103,6 @@ const NOT_BUILT = new Set([
   "/masters/tailor",
   "/masters/attribute-filter",
   "/settings/number-configuration",
-  "/settings/application-settings",
   "/settings/margin-controller",
   "/settings/reorder-configuration",
   "/settings/data-migration",

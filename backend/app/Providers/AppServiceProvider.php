@@ -9,6 +9,7 @@ use App\Services\Accounting\LedgerPoster;
 use App\Services\Auth\LoginSessions;
 use App\Services\Notifications\RealtimeService;
 use App\Services\Platform\SyncIds;
+use App\Services\Settings\SettingHistory;
 use App\Services\Tenancy\StoreModelScope;
 use App\Services\Tenancy\StoreSchema;
 use App\Support\Database\RetryingMariaDbConnector;
@@ -66,6 +67,8 @@ class AppServiceProvider extends ServiceProvider
             $model::saved(fn () => $this->app->make(RequestMemo::class)->flush());
             $model::deleted(fn () => $this->app->make(RequestMemo::class)->flush());
         }
+        // Application Settings shows who last changed each setting kept on the store.
+        Store::updated(fn (Store $store) => SettingHistory::storeSaved($store));
         // N+1: a relation loaded one row at a time on models fetched as a list. Tests fail on it; anywhere
         // else it still loads, and is written once per model and relation to the performance log.
         Model::preventLazyLoading();

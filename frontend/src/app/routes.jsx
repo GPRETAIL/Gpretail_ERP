@@ -78,6 +78,7 @@ const ConfigureLocalServer = lazy(() => import("@/features/settings/ConfigureLoc
 const PrintingConfiguration = lazy(() => import("@/features/settings/PrintingConfiguration"));
 const BackupCenter = lazy(() => import("@/features/settings/BackupCenter"));
 const RemoteSupport = lazy(() => import("@/features/settings/RemoteSupport"));
+const ApplicationSettings = lazy(() => import("@/features/settings/application/ApplicationSettings"));
 const MessagingSettings = lazy(() => import("@/features/settings/messaging/MessagingSettings"));
 const Scheduler = lazy(() => import("@/features/settings/scheduler/Scheduler"));
 const UserAccess = lazy(() => import("@/features/settings/users/UserAccess"));
@@ -241,6 +242,7 @@ export const protectedLayoutRoutes = [
   { path: "/settings/printing-configuration", render: () => <PrintingConfiguration /> },
   { path: "/settings/backup", render: () => <BackupCenter /> },
   { path: "/settings/remote-support", render: () => <RemoteSupport /> },
+  { path: "/settings/application-settings", render: () => <ApplicationSettings /> },
   { path: "/settings/messaging", render: () => <MessagingSettings /> },
   { path: "/settings/scheduler", render: () => <Scheduler /> },
   { path: "/remote-support", render: () => <RemoteSupport /> },
