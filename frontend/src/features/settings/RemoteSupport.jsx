@@ -438,7 +438,7 @@ export default function RemoteSupport() {
                       <Typography variant="body2" color="text.secondary">
                         {supportDevice === "android"
                           ? <>Before sharing, open <strong>Settings</strong> then <strong>ID/Relay server</strong> in RustDesk and enter these, or the technician cannot find your phone:</>
-                          : <>Keep the downloaded file&apos;s name as it is: the name tells the tool which support server to use. If the tool shows &quot;please set up your own server&quot; at the bottom, close it and download it again here. You can also enter these in the tool under <strong>Settings</strong>, <strong>Network</strong>, <strong>Unlock Network Settings</strong>, <strong>ID/Relay server</strong>:</>}
+                          : <>Keep the downloaded file&apos;s name as it is: the name tells the tool which support server to use. If the tool shows &quot;please set up your own server&quot; at the bottom, the technician cannot find your computer. Close every open copy of the tool, download it again here and open the new file. An old copy that is still open, or RustDesk installed on this computer, is used instead of the new file. You can also enter these in the tool under <strong>Settings</strong>, <strong>Network</strong>, <strong>Unlock Network Settings</strong>, <strong>ID/Relay server</strong>:</>}
                       </Typography>
                       {[["ID server", SUPPORT_SERVER], ["Key", SUPPORT_KEY]].map(([label, value]) => (
                         <Box key={label} sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.5, minWidth: 0 }}>
