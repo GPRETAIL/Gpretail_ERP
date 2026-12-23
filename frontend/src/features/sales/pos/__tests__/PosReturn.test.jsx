@@ -31,3 +31,22 @@ it("opens with no bill selected and loads a bill by the number printed on the re
   fireEvent.click(screen.getByRole("button", { name: "About this bill return" }));
   expect(await screen.findByText(/Source bill #/)).toBeInTheDocument();
 });
+
+it("keeps two sizes of one item as separate return lines, and one line when the same size is scanned again", async () => {
+  api.get.mockImplementation(async (url, options) => {
+    const code = options?.params?.barcode;
+    return { data: { data: url === "/pos-returns/next-return-no" ? { returnNo: "RR/1" }
+      : url === "/pos-returns/return-product-barcode" ? { standalone: true, items: [{ productId: 4, variantId: code === "VAR-4-1" ? 1 : 2, barcodeId: null, barcode: code, productName: "New check", qty: 1, price: 100 }] } : [] } };
+  });
+  render(<MemoryRouter><PosReturn /></MemoryRouter>);
+  const lookup = await screen.findByPlaceholderText("Bill (SB/…) or product barcode");
+  for (const code of ["VAR-4-1", "VAR-4-2", "VAR-4-2"]) {
+    const calls = api.get.mock.calls.length;
+    fireEvent.change(lookup, { target: { value: code } });
+    fireEvent.keyDown(lookup, { key: "Enter" });
+    await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(calls));
+    await screen.findByText(code);
+    await waitFor(() => expect(lookup).toHaveValue(""));
+  }
+  expect(screen.getAllByText("New check")).toHaveLength(2);
+});

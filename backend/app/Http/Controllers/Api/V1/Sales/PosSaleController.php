@@ -145,7 +145,9 @@ class PosSaleController extends Controller
             ]);
         }
 
-        $product = Product::with(['category', 'brand', 'tax', 'stocks'])
+        // The size/variant's own code (VAR-...), which the item list shows.
+        $variant = ProductVariant::findByCode((string) $barcode);
+        $product = $variant?->product ?? Product::with(['category', 'brand', 'tax', 'stocks'])
             ->where('barcode', $barcode)
             ->orWhere('code', $barcode)
             ->orWhere('sku', $barcode)
@@ -161,16 +163,18 @@ class PosSaleController extends Controller
                 'id' => $product->id,
                 'name' => $product->name,
                 'code' => $product->code,
-                'barcode' => $product->barcode,
+                'barcode' => $variant->barcode ?? $product->barcode,
                 'barcodeId' => null,
-                'variantId' => null,
-                'sellingMode' => strtoupper((string) ($product->selling_mode ?: 'PIECE')),
-                'requiresQuantityPrompt' => false,
+                'variantId' => $variant?->id,
+                'sellingMode' => $sellingMode = strtoupper((string) ($product->selling_mode ?: 'PIECE')),
+                'requiresQuantityPrompt' => $variant && in_array($sellingMode, ['PACK', 'CUT'], true),
                 'sku' => $product->sku,
                 'selling_price' => (float) $product->selling_price,
                 'mrp' => (float) $product->mrp,
                 'tax_rate' => $product->tax ? $product->tax->rateForPrice((float) $product->selling_price) : 0.00,
-                'stock_qty' => $product->is_service ? Product::SERVICE_STOCK : (float) ($product->stocks->sum('quantity') ?? 0),
+                'stock_qty' => $product->is_service ? Product::SERVICE_STOCK : (float) ($variant
+                    ? Stock::where('store_id', $storeId)->where('variant_id', $variant->id)->value('quantity')
+                    : $product->stocks->sum('quantity')),
                 'isService' => (bool) $product->is_service,
                 'product' => $product,
             ],

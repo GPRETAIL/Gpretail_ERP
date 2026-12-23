@@ -11,6 +11,7 @@ use App\Models\PosReturn;
 use App\Models\PosReturnItem;
 use App\Models\PosSale;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Pos\PosReturnWriter;
 use App\Services\Sales\GiftCreditService;
@@ -212,40 +213,21 @@ class PosReturnController extends Controller
 
     public function sourceByBarcode(Request $request)
     {
-        $barcode = $request->input('barcode');
+        $barcode = trim((string) $request->input('barcode'));
 
         // Not filtered by is_active - a standalone return is precisely the
         // case where a PIECE unit's barcode was deactivated when it sold;
         // scanning it here to return it is expected to find it regardless.
-        $barcodeRow = Barcode::where('barcode', $barcode)->with(['product.tax', 'variant'])->first();
-
-        if ($barcodeRow && $barcodeRow->product) {
-            $product = $barcodeRow->product;
-
-            return response()->json([
-                'success' => true,
-                'data' => [
-                    'standalone' => true,
-                    'items' => [[
-                        'productId' => $product->id,
-                        'variantId' => $barcodeRow->variant_id,
-                        'barcodeId' => $barcodeRow->id,
-                        'barcode' => $barcodeRow->barcode,
-                        'productName' => $product->name,
-                        'qty' => 1,
-                        'maxQty' => null,
-                        'price' => (float) $barcodeRow->selling_price,
-                        'tax' => $product->tax ? (float) $product->tax->rate : 0,
-                        'cost' => (float) $product->cost_price,
-                        'discount' => 0,
-                    ]],
-                ],
-            ]);
+        $label = $barcode === '' ? null : Barcode::where('barcode', $barcode)->with('product.tax')->first();
+        $product = $label?->product;
+        $variant = null;
+        if (! $product && $barcode !== '') {
+            // The size/variant's own code (VAR-...), then the item's code.
+            $variant = ProductVariant::findByCode($barcode);
+            $product = $variant?->product ?? Product::with('tax')
+                ->where(fn ($q) => $q->where('barcode', $barcode)->orWhere('code', $barcode)->orWhere('sku', $barcode))
+                ->first();
         }
-
-        $product = Product::with('tax')
-            ->where(fn ($q) => $q->where('barcode', $barcode)->orWhere('code', $barcode)->orWhere('sku', $barcode))
-            ->first();
 
         if (! $product) {
             return response()->json([
@@ -254,20 +236,22 @@ class PosReturnController extends Controller
             ], 404);
         }
 
+        $price = (float) ($label ? $label->selling_price : ((float) $product->selling_price ?: $variant?->selling_price));
+
         return response()->json([
             'success' => true,
             'data' => [
                 'standalone' => true,
                 'items' => [[
                     'productId' => $product->id,
-                    'variantId' => null,
-                    'barcodeId' => null,
-                    'barcode' => $product->barcode,
+                    'variantId' => $label ? $label->variant_id : $variant?->id,
+                    'barcodeId' => $label?->id,
+                    'barcode' => $label->barcode ?? $variant->barcode ?? $product->barcode,
                     'productName' => $product->name,
                     'qty' => 1,
                     'maxQty' => null,
-                    'price' => (float) $product->selling_price,
-                    'tax' => $product->tax ? (float) $product->tax->rate : 0,
+                    'price' => $price,
+                    'tax' => $product->tax ? $product->tax->rateForPrice($price) : 0,
                     'cost' => (float) $product->cost_price,
                     'discount' => 0,
                 ]],

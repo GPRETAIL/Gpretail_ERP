@@ -367,7 +367,7 @@ const PosReturn = () => {
       setCart((cartPrev) => {
         const next = [...cartPrev];
         for (const nl of nextCartLines) {
-          const idx = next.findIndex((l) => l.stockId === nl.stockId);
+          const idx = next.findIndex((l) => l.stockId === nl.stockId && l.variantId === nl.variantId && l.barcodeId === nl.barcodeId); // another size or label is its own line
           if (idx >= 0) {
             const existing = next[idx];
             next[idx] = {
@@ -422,7 +422,7 @@ const PosReturn = () => {
           const ok = mergeStandaloneBarcodeIntoCart(barcodeData);
           if (ok) {
             setBillLookup("");
-            toast.success("Product added (pricing from catalogue / last sold barcode)");
+            toast.success("Product added at its current price");
           }
           return ok;
         };
@@ -857,7 +857,7 @@ const PosReturn = () => {
                       ) : (
                         <>
                           <p>There is no source bill, so qty is not limited by a sale.</p>
-                          <p>Pricing matches your stock/product setup. If there is none, the last POS line for that barcode is used.</p>
+                          <p>The refund uses the item's current price and tax, which can differ from what the customer paid.</p>
                           <p>Reset before switching to loading a bill by number.</p>
                         </>
                       )}

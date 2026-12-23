@@ -2,6 +2,10 @@
 
 namespace Tests\Feature\Sales;
 
+use App\Models\Product;
+use App\Models\ProductVariant;
+use App\Models\Stock;
+use App\Models\Store;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
@@ -37,5 +41,37 @@ class PosReturnRefundAmountTest extends TestCase
         Sanctum::actingAs($fixture['user']);
         $this->postJson('/api/pos-returns', ['standalone' => true, 'items' => [['productId' => $fixture['items'][0]['productId'], 'qty' => 2, 'price' => 100, 'tax' => 5]]])
             ->assertSuccessful()->assertJsonPath('data.total_refund', '210.00');
+    }
+
+    public function test_a_variants_own_code_is_found_sold_and_returned_to_that_variant(): void
+    {
+        $fixture = PosPerformanceFixture::create(1);
+        Sanctum::actingAs($fixture['user']);
+        $productId = $fixture['items'][0]['productId'];
+        $variant = ProductVariant::create(['product_id' => $productId, 'sku' => 'VAR-4-8B0B047C', 'barcode' => 'VAR-4-8B0B047C', 'cost_price' => 0, 'selling_price' => 0, 'mrp' => 0]);
+        $variant->forceFill(['store_id' => $fixture['store']->id])->saveQuietly();
+        Stock::create(['store_id' => $fixture['store']->id, 'product_id' => $productId, 'variant_id' => $variant->id, 'quantity' => 5, 'available_quantity' => 5]);
+
+        $this->getJson('/api/pos-sales/barcode-lookup?barcode=VAR-4-8B0B047C')->assertOk()
+            ->assertJsonPath('data.id', $productId)->assertJsonPath('data.variantId', $variant->id)->assertJsonPath('data.stock_qty', 5);
+        $line = $this->getJson('/api/pos-returns/return-product-barcode?barcode=VAR-4-8B0B047C')->assertOk()
+            ->assertJsonPath('data.items.0.variantId', $variant->id)->assertJsonPath('data.items.0.barcode', 'VAR-4-8B0B047C')
+            ->assertJsonPath('data.items.0.price', 100)->json('data.items.0');
+        $this->postJson('/api/pos-returns', ['standalone' => true, 'items' => [$line]])->assertSuccessful()->assertJsonPath('data.total_refund', '100.00');
+        $this->assertEquals(6, Stock::where('variant_id', $variant->id)->value('quantity'));
+    }
+
+    public function test_another_stores_variant_code_and_an_empty_scan_are_not_found(): void
+    {
+        $fixture = PosPerformanceFixture::create(1);
+        $other = Store::create(['name' => 'Other', 'code' => 'OTHER', 'is_active' => true]);
+        $product = Product::create(['name' => 'Elsewhere', 'code' => 'ELSE', 'selling_price' => 10, 'mrp' => 10, 'is_active' => true]);
+        $product->forceFill(['company_id' => $other->id])->saveQuietly();
+        ProductVariant::create(['product_id' => $product->id, 'sku' => 'VAR-9-1', 'barcode' => 'VAR-9-1', 'cost_price' => 0, 'selling_price' => 0, 'mrp' => 0])
+            ->forceFill(['store_id' => $other->id])->saveQuietly();
+        Sanctum::actingAs($fixture['user']);
+        $this->getJson('/api/pos-returns/return-product-barcode?barcode=VAR-9-1')->assertNotFound();
+        $this->getJson('/api/pos-sales/barcode-lookup?barcode=VAR-9-1')->assertNotFound();
+        $this->getJson('/api/pos-returns/return-product-barcode?barcode=')->assertNotFound();
     }
 }

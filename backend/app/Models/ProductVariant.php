@@ -39,6 +39,13 @@ class ProductVariant extends Model
         return $this->belongsTo(Product::class);
     }
 
+    /** The variant whose own barcode or SKU this is, with its product, if that product belongs to the current store. */
+    public static function findByCode(string $code): ?self
+    {
+        return static::with(['product.category', 'product.brand', 'product.tax'])->whereHas('product')
+            ->where(fn ($q) => $q->where('barcode', $code)->orWhere('sku', $code))->first();
+    }
+
     /** @return BelongsTo<Size, $this> */
     public function size(): BelongsTo
     {
