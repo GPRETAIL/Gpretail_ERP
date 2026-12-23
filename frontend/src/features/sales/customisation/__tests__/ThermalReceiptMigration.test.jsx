@@ -112,7 +112,7 @@ it("offers A4, previews the tax invoice that prints, and saves it", async () => 
   const page = screen.getByTitle("A4 invoice preview").getAttribute("srcdoc");
   expect(page).toContain("TAX INVOICE");
   expect(page).toContain("Existing shop message");
-  expect(screen.getByText(/Bills print as a tax invoice on A4 paper/)).toBeInTheDocument();
+  expect(screen.getByText(/Bills print as a full-page tax invoice, in the standard A4 layout/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
   await waitFor(() => expect(api.put).toHaveBeenCalledWith("/sales-customization", expect.objectContaining({ receiptWidthInches: "A4" })));
 });

@@ -42,13 +42,13 @@ describe("fetchReceiptCompanyInfo", () => {
     const { fetchReceiptCompanyInfo } = await importFresh();
     const info = await fetchReceiptCompanyInfo(0);
 
-    expect(info).toEqual({ storeName: "", storeAddress: "", storePhone: "", storeGstNo: "" });
+    expect(info).toEqual({ storeName: "", storeAddress: "", storePhone: "", storeGstNo: "", storeEmail: "", storePan: "", storeState: "" });
     expect(getMock).not.toHaveBeenCalled();
   });
 
   it("fetches and normalizes company info on a cache miss", async () => {
     getMock.mockResolvedValue({
-      data: { data: { name: "SRI BALAJI TEXTILE", address: "Main Bazaar", contact_no: "9876543210", gst_no: "33AAAAA0000A1Z5" } },
+      data: { data: { name: "SRI BALAJI TEXTILE", address: "Main Bazaar", contact_no: "9876543210", gst_no: "33AAAAA0000A1Z5", email: "shop@example.test", state: "Tamil Nadu", tan_pan: "MUMA12345B" } },
     });
     const { fetchReceiptCompanyInfo } = await importFresh();
 
@@ -60,6 +60,9 @@ describe("fetchReceiptCompanyInfo", () => {
       storeAddress: "Main Bazaar",
       storePhone: "9876543210",
       storeGstNo: "33AAAAA0000A1Z5",
+      storeEmail: "shop@example.test",
+      storePan: "AAAAA0000A", // the box held a TAN, so the PAN comes from the GSTIN
+      storeState: "Tamil Nadu",
     });
   });
 
@@ -71,7 +74,7 @@ describe("fetchReceiptCompanyInfo", () => {
 
     const info = await fetchReceiptCompanyInfo(7);
 
-    expect(info).toEqual({ storeName: "Fallback Name", storeAddress: "", storePhone: "111", storeGstNo: "GST1" });
+    expect(info).toEqual({ storeName: "Fallback Name", storeAddress: "", storePhone: "111", storeGstNo: "GST1", storeEmail: "", storePan: "", storeState: "" });
   });
 
   // The whole point of this module: every receipt print previously re-fetched company info from
@@ -106,7 +109,7 @@ describe("fetchReceiptCompanyInfo", () => {
     const { fetchReceiptCompanyInfo } = await importFresh();
 
     const failed = await fetchReceiptCompanyInfo(7);
-    expect(failed).toEqual({ storeName: "", storeAddress: "", storePhone: "", storeGstNo: "" });
+    expect(failed).toEqual({ storeName: "", storeAddress: "", storePhone: "", storeGstNo: "", storeEmail: "", storePan: "", storeState: "" });
 
     const recovered = await fetchReceiptCompanyInfo(7);
     expect(recovered.storeName).toBe("Recovered");

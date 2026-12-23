@@ -1,4 +1,5 @@
 import QRCode from "qrcode";
+import { normalizeDocumentDesign } from "@/features/printing/utils/documentDesign";
 import { COUPON_RULE_DEFAULT, normalizeCouponRule } from "./couponRule";
 
 /** Roles the tenant admin can allow to change the POS billing date (Sales Customisation, Manual mode). */
@@ -623,6 +624,7 @@ export const normalizeSalesReceiptCustomization = (value = {}) => {
     couponRule: normalizeCouponRule(value.couponRule),
     paymentDialogPages: (Array.isArray(value.paymentDialogPages) ? value.paymentDialogPages : []).filter((page) => PAYMENT_DIALOG_PAGES.includes(page)),
     posReceiptPrintCopies: normalizePosReceiptPrintCopies(value.posReceiptPrintCopies),
+    documentDesign: normalizeDocumentDesign(value.documentDesign), // Document Invoices; null prints the standard layout
     generalFields,
     taxFields,
     productFields,

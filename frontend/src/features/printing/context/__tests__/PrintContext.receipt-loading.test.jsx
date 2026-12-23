@@ -13,7 +13,7 @@ vi.mock("@/features/printing/utils/localPrinterService", () => ({
 vi.mock("@/features/printing/utils/escposReceiptBuilder", () => ({
   isEscposReceiptEligible: mocks.eligible, buildEscposReceiptJob: () => ({ kind: "escpos_raw_v1" }),
 }));
-vi.mock("@/features/printing/utils/renderPrintableHtml", () => ({ renderPrintableHtmlToImageJob: mocks.rasterize, renderPrintableHtmlToA4Pages: mocks.a4Pages }));
+vi.mock("@/features/printing/utils/renderPrintableHtml", () => ({ renderPrintableHtmlToImageJob: mocks.rasterize, renderPrintableHtmlToPages: mocks.a4Pages }));
 const Controls = ({ paperSize }) => {
   const { printReceipt, connected } = usePrintContext();
   return <button disabled={!connected} onClick={() => printReceipt({ total: 100, paperSize }, {

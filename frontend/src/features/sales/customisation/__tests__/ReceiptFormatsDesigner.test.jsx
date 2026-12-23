@@ -1,13 +1,16 @@
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { Provider } from "react-redux";
 import { configureStore } from "@reduxjs/toolkit";
 import authReducer from "@/features/auth/authSlice";
 import ReceiptFormatsDesigner from "@/features/sales/customisation/ReceiptFormatsDesigner";
 import { toast } from "react-toastify";
+import api from "@/shared/api/apiClient";
 import { fetchReceiptCompanyInfo } from "@/features/printing/utils/receiptCompanyInfo";
 
 vi.mock("@/features/printing/utils/receiptCompanyInfo", () => ({ fetchReceiptCompanyInfo: vi.fn() }));
+
+vi.mock("@/shared/api/apiClient", () => ({ default: { get: vi.fn(), put: vi.fn() } }));
 
 vi.mock("react-toastify", () => ({
   toast: {
@@ -39,6 +42,8 @@ describe("ReceiptFormatsDesigner", () => {
     localStorage.clear();
     sessionStorage.clear();
     fetchReceiptCompanyInfo.mockResolvedValue({ storeName: "Coffee Branch", storeAddress: "Store Road", storePhone: "1234567890", storeGstNo: "TEST-GST" });
+    api.get.mockResolvedValue({ data: { data: { receiptWidthInches: "2.5" } } });
+    api.put.mockImplementation((_url, payload) => Promise.resolve({ data: { data: { receiptWidthInches: "2.5", documentDesign: payload.documentDesign } } }));
     store = createTestStore();
   });
 
@@ -49,124 +54,71 @@ describe("ReceiptFormatsDesigner", () => {
       </Provider>
     );
 
-  it("previews the selected store instead of sample company names or the tenant administrator", async () => {
+  const preview = () => screen.getByTitle("Document preview").getAttribute("srcdoc");
+  const loaded = () => screen.findByText(/Not in use yet/);
+
+  it("previews the selected store with sample documents, never the sample bank or company of the old page", async () => {
     sessionStorage.setItem("activeStoreId", "7");
-    localStorage.setItem("vynerix_print_format_settings_v1", JSON.stringify({ footer: { signatoryFirm: "For Vinoth Enterprises Pvt Ltd" } }));
-    const { container } = renderComponent();
-    await waitFor(() => expect(container.querySelector("#vynerix-printable-invoice").textContent).toContain("Coffee Branch"));
-    expect(fetchReceiptCompanyInfo).toHaveBeenCalledWith("7");
-    expect(container.querySelector("#vynerix-printable-invoice").textContent).not.toContain("Vinoth Enterprises");
-    expect(container.querySelector("#vynerix-printable-invoice").textContent).toContain("For Coffee Branch");
+    localStorage.setItem("vynerix_print_format_settings_v1", JSON.stringify({
+      pdfFormat: "a4", template: "tally", columns: [{ id: "hsn_sac", enabled: false }], watermark: { enabled: true, text: "VYNERIX ERP" },
+      footer: { showBankDetails: true, bankDetails: { bankName: "HDFC Bank", accountNo: "50200034981245" }, signatoryFirm: "For Vinoth Enterprises Pvt Ltd" },
+    }));
+    renderComponent();
+    await loaded();
+    await waitFor(() => expect(preview()).toContain("Coffee Branch"));
+    expect(api.get).toHaveBeenCalledWith("/sales-customization", { params: { company_id: "7" } });
+    expect(preview()).toContain("dz-strip"); // the old Tally choice is the starting point
+    expect(preview()).not.toMatch(/HDFC|50200034981245|Vinoth Enterprises|VYNERIX ERP|HSN\/SAC/);
+    expect(preview()).toContain("SAMPLE-006");
   });
 
-  it("uses Vynerix for an unconfigured preview and prevents printing it as a store", async () => {
+  it("does not print for a store whose details are missing", async () => {
     fetchReceiptCompanyInfo.mockResolvedValue({ storeName: "" });
-    const { container } = renderComponent();
-    expect(container.querySelector("#vynerix-printable-invoice").textContent).toContain("Vynerix");
+    renderComponent();
+    await loaded();
     fireEvent.click(screen.getByText("Test Print"));
     expect(toast.error).toHaveBeenCalledWith("Select a store and load its details before printing.");
   });
 
-  it("renders page title, controls, and invoice preview container", () => {
+  it("offers only the documents the app prints", async () => {
     renderComponent();
-
-    expect(screen.getByText("Print Formats")).toBeInTheDocument();
-    expect(screen.getByText("Document Invoice Formats")).toBeInTheDocument();
-    expect(screen.getByText("Test Print")).toBeInTheDocument();
-    expect(screen.getByText("Save Format")).toBeInTheDocument();
-    expect(screen.getByText("Template Type")).toBeInTheDocument();
-    expect(screen.getByText("Transaction Type")).toBeInTheDocument();
-    expect(screen.getByText("Page Size")).toBeInTheDocument();
+    await loaded();
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Preview" }));
+    const options = within(screen.getByRole("listbox")).getAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual(["POS Bill", "Dealer Invoice", "Dealer Return", "Dealer Receipt", "Customer Order"]);
+    fireEvent.click(options[3]);
+    expect(preview()).toContain("Payment Receipt");
   });
 
-  it("toggles between Portrait and Landscape orientations", () => {
+  it("saves the design for the store and says when POS bills still print on receipt paper", async () => {
     renderComponent();
+    await loaded();
+    expect(screen.getByText(/POS bills print on receipt paper/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Landscape" }));
+    fireEvent.click(screen.getByRole("button", { name: "A5" }));
+    fireEvent.click(screen.getByRole("button", { name: "Invoice Template" }));
+    fireEvent.click(screen.getByRole("button", { name: /Glass Template/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Format" }));
+    await screen.findByText(/print in the saved design/);
+    expect(api.put).toHaveBeenCalledWith("/sales-customization", expect.objectContaining({
+      companyId: "1", settingsSection: "documents", documentDesign: expect.objectContaining({ template: "glass", pageSize: "A5", orientation: "landscape" }),
+    }));
+    expect(Object.keys(api.put.mock.calls[0][1])).toEqual(["companyId", "settingsSection", "documentDesign"]);
 
-    const landscapeButton = screen.getByRole("button", { name: /Landscape/i });
-    fireEvent.click(landscapeButton);
-
-    expect(screen.getAllByText(/LANDSCAPE/i).length).toBeGreaterThan(0);
-
-    const portraitButton = screen.getByRole("button", { name: /Portrait/i });
-    fireEvent.click(portraitButton);
-
-    expect(screen.getAllByText(/PORTRAIT/i).length).toBeGreaterThan(0);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Use Standard Layout" }));
+    await loaded();
+    expect(api.put.mock.calls[1][1].documentDesign).toBeNull();
   });
 
-  it("opens invoice template drawer and allows selecting a template", () => {
+  it("does not allow saving over a design that could not be loaded", async () => {
+    api.get.mockRejectedValueOnce(new Error("offline"));
     renderComponent();
-
-    // Click on Invoice Template row
-    const templateRow = screen.getByText("Invoice Template");
-    fireEvent.click(templateRow);
-
-    // Drawer opens showing template choices
-    expect(screen.getByText("Select Invoice Template")).toBeInTheDocument();
-    expect(screen.getAllByText("Glass Template").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("GST Tax Invoice").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Tally Template").length).toBeGreaterThan(0);
-
-    // Select Glass Template from the drawer list
-    const glassOptions = screen.getAllByText("Glass Template");
-    fireEvent.click(glassOptions[glassOptions.length - 1]);
-
-    // Close drawer via Back button
-    const backButton = screen.getByRole("button", { name: "Back" });
-    fireEvent.click(backButton);
-
-    expect(screen.queryByText("Select Invoice Template")).not.toBeInTheDocument();
-  });
-
-  it("saves format settings to localStorage and shows toast notification", () => {
-    renderComponent();
-
-    const saveButton = screen.getByRole("button", { name: /Save Format/i });
-    fireEvent.click(saveButton);
-
-    expect(toast.success).toHaveBeenCalledWith(
-      "Print & Invoice format settings saved successfully!"
-    );
-  });
-
-  it("displays all 6 transaction types in dropdown and switches to Receipt A4 format", () => {
-    renderComponent();
-
-    // The transaction type selector is present
-    const txnLabel = screen.getByText("Transaction Type");
-    expect(txnLabel).toBeInTheDocument();
-
-    // Click on the transaction type trigger to open dropdown
-    fireEvent.click(txnLabel);
-
-    // Verify all 6 options are present in the dropdown
-    expect(screen.getAllByText("Income Transaction").length).toBeGreaterThan(0);
-    expect(screen.getByText("Estimate / Quote")).toBeInTheDocument();
-    expect(screen.getByText("Delivery Challan")).toBeInTheDocument();
-    expect(screen.getByText("Expense Transaction")).toBeInTheDocument();
-    expect(screen.getByText("Sale Order")).toBeInTheDocument();
-    expect(screen.getByText("Receipt")).toBeInTheDocument();
-
-    // Select 'Receipt'
-    const receiptOption = screen.getByText("Receipt");
-    fireEvent.click(receiptOption);
-
-    // Verify A4 Receipt Voucher elements are now rendered
-    expect(screen.getAllByText(/PAYMENT RECEIPT/i).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Total Amount Received/i)).toBeInTheDocument();
-    expect(screen.getByText(/Bill \/ Invoice Settlement Allocation/i)).toBeInTheDocument();
-    expect(screen.getByText(/Customer Account Balance Snapshot/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/RCP-2026-0842/i).length).toBeGreaterThan(0);
-  });
-
-  it("switches to Estimate / Quote and updates document title", () => {
-    renderComponent();
-
-    const txnLabel = screen.getByText("Transaction Type");
-    fireEvent.click(txnLabel);
-
-    const estimateOption = screen.getByText("Estimate / Quote");
-    fireEvent.click(estimateOption);
-
-    expect(screen.getAllByText(/ESTIMATE \/ QUOTATION/i).length).toBeGreaterThan(0);
+    await screen.findByText(/could not be loaded/);
+    expect(screen.getByRole("button", { name: "Save Format" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
+    await loaded();
+    expect(screen.getByRole("button", { name: "Save Format" })).toBeEnabled();
   });
 });

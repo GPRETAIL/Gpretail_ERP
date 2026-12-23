@@ -2,13 +2,13 @@ import { useState } from "react";
 import { Box, Button, Stack, Typography } from "@mui/material";
 import SalesSettingsEditor from "./components/SalesSettingsEditor";
 import DocumentFormatsDesigner from "./DocumentFormatsDesigner";
-import { loadPrintFormatSettings } from "./utils/printFormatDefaults";
+import { lastChoiceWasThermal } from "./utils/printFormatDefaults";
 
 export default function ReceiptFormatsDesigner() {
   const [dirty, setDirty] = useState(false);
   const [section, setSection] = useState(() => {
     const requested = new URLSearchParams(window.location.search).get("section");
-    return requested === "thermal" || (!requested && loadPrintFormatSettings().pdfFormat === "thermal") ? "thermal" : "documents";
+    return requested === "thermal" || (!requested && lastChoiceWasThermal()) ? "thermal" : "documents";
   });
   const changeSection = next => {
     if (next === section) return;

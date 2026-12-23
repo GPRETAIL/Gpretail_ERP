@@ -7,8 +7,8 @@ import { fetchSalesReceiptCustomization } from "@/features/sales/customisation/u
 
 /**
  * Sales > Bill Reprint: where each document type is read from and how it prints. POS bills and returns use the
- * store's own receipt (thermal or A4, from Sales Customisation); dealer documents and customer orders use the A4
- * layout in documentPrintHtml.js. Every reprint carries the small DUPLICATE mark (reprintStamp.js).
+ * store's own receipt (thermal or A4, from Sales Customisation); dealer documents and customer orders use the store's
+ * Document Invoices design, or the A4 layout in documentPrintHtml.js when none is saved. Every reprint carries the small DUPLICATE mark (reprintStamp.js).
  */
 export const REPRINT_TYPES = [
   { value: "pos_sale", label: "POS bill", detail: (id) => `/pos-sales/${id}`, docType: "pos_sale_receipt" },
@@ -72,7 +72,7 @@ export const buildReprint = async (api, row, stamp) => {
     };
   }
 
-  const html = buildDocumentPrintHtml(row.type, doc, { companyInfo });
+  const html = buildDocumentPrintHtml(row.type, doc, { companyInfo, design: customization?.documentDesign });
   return {
     html: stamp ? markReprint(html, stamp, { paper: "a4" }) : html,
     receiptData: null, printMode, docType: type.docType, label, isReceipt: false, storeName: companyInfo.storeName, paperSize: "A4",

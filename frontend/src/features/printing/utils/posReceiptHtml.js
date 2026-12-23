@@ -13,6 +13,7 @@ import {
   shouldShowSalesReceiptDiscountColumn,
   wrapSalesReceiptText,
 } from "@/features/sales/customisation/utils/salesReceiptCustomisation";
+import { buildDesignedDocumentHtml } from "./designedDocumentHtml";
 
 const toNum = (value, fallback = 0) => {
   const parsed = Number(value);
@@ -459,26 +460,24 @@ const buildA4SaleInvoiceHtml = (receiptData, customization) => {
 // thermal receipt layout - every existing call site (live print, "Last Bill" reprint, PDF download)
 // picks up the right template automatically with no changes needed at the call site.
 /** Loyalty points on a bill (from the sale's `loyalty`): redeemed, earned and the balance after it. */
-export const loyaltyRowsHtml = (loyalty) => {
-  if (!loyalty) return "";
-  const row = (label, value) => `<div class="totals-row"><span>${label}</span><span>${escapeHtml(String(value))}</span></div>`;
-  return [
-    Number(loyalty.redeemed) > 0 ? row("Points Redeemed", loyalty.redeemed) : "",
-    Number(loyalty.earned) > 0 ? row("Points Earned", loyalty.earned) : "",
-    row("Points Balance", Number(loyalty.balance) || 0),
-  ].join("");
-};
+const loyaltyRows = (loyalty) => (loyalty ? [
+  Number(loyalty.redeemed) > 0 && ["Points Redeemed", String(loyalty.redeemed)],
+  Number(loyalty.earned) > 0 && ["Points Earned", String(loyalty.earned)],
+  ["Points Balance", String(Number(loyalty.balance) || 0)],
+].filter(Boolean) : []);
+const rowsHtml = (rows) => rows.map(([label, value]) => `<div class="totals-row"><span>${escapeHtml(label)}</span><span>${escapeHtml(value)}</span></div>`).join("");
+
+export const loyaltyRowsHtml = (loyalty) => rowsHtml(loyaltyRows(loyalty));
 
 const VOUCHER_LABELS = { GIFT_VOUCHER: "Gift Voucher", CREDIT_NOTE: "Credit Note", COUPON: "Coupon" };
 
 /** What a bill took from gift vouchers, credit notes and coupons, and what is left on each (a coupon is used whole). */
-export const voucherRowsHtml = (vouchers) => {
-  const row = (label, value) => `<div class="totals-row"><span>${escapeHtml(label)}</span><span>${escapeHtml(value)}</span></div>`;
-  return (Array.isArray(vouchers) ? vouchers : []).map((used) => [
-    row(`${VOUCHER_LABELS[used.kind] || "Voucher"} ${used.display_number || used.number || ""}`, Number(used.amount || 0).toFixed(2)),
-    used.kind === "COUPON" ? "" : row("Balance Left On It", Number(used.balance_after || 0).toFixed(2)),
-  ].join("")).join("");
-};
+const voucherRows = (vouchers) => (Array.isArray(vouchers) ? vouchers : []).flatMap((used) => [
+  [`${VOUCHER_LABELS[used.kind] || "Voucher"} ${used.display_number || used.number || ""}`, Number(used.amount || 0).toFixed(2)],
+  ...(used.kind === "COUPON" ? [] : [["Balance Left On It", Number(used.balance_after || 0).toFixed(2)]]),
+]);
+
+export const voucherRowsHtml = (vouchers) => rowsHtml(voucherRows(vouchers));
 
 /** Coupons this bill earned: the number to show on a later bill, its value, last day and the smallest bill it can be used on. */
 export const couponIssuedHtml = (coupons, { divider = false } = {}) => {
@@ -494,10 +493,63 @@ export const couponIssuedHtml = (coupons, { divider = false } = {}) => {
   ].join("")).join("");
 };
 
+/** The bill's facts for the store's own design, with the same figures as the standard A4 invoice below it. */
+export const saleBillDocument = (receiptData, customization) => {
+  const at = receiptData.dateTime ? new Date(receiptData.dateTime) : new Date();
+  const store = receiptData.storeDetails || {};
+  const billCode = String(receiptData.billBarcode || receiptData.billNo || "").trim();
+  const discount = toNum(receiptData.discountAmount, 0);
+  const amountRow = (label, value, kind) => ({ label, value: toNum(value, 0), kind });
+  const optional = (label, value) => (toNum(value, 0) > 0 ? [amountRow(label, value)] : []);
+  const returned = receiptData.returnItems || [];
+
+  return {
+    title: "Tax Invoice", number: receiptData.billNo || "",
+    date: at.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }),
+    company: {
+      name: receiptData.storeName || "Store", address: receiptData.storeAddress, phone: receiptData.storePhone, gstin: receiptData.storeGstNo,
+      email: store.storeEmail, pan: store.storePan, state: store.storeState,
+    },
+    partyLabel: "Bill To", party: { name: receiptData.customerName || "Walking customer" },
+    details: [
+      ["Time", at.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })],
+      ["Cashier", receiptData.cashierName], ["Counter", receiptData.counterName], ["Payment Mode", receiptData.paymentMethod],
+    ],
+    lines: (receiptData.items || []).map((item) => ({
+      name: String(item.name || "-").trim(), code: item.code, hsn: item.hsnCode, qty: item.qty, rate: item.rate, discount: item.discountAmount,
+      taxable: item.baseAmount, gstRate: item.taxPerc, gst: item.taxAmount, total: item.amount,
+    })),
+    totals: [
+      amountRow("Subtotal", receiptData.billAmount),
+      ...(discount > 0 ? [amountRow("Discount", -discount)] : []),
+      amountRow("Total GST", receiptData.taxAmount),
+      amountRow("Grand Total", receiptData.total, "grand"),
+      ...optional("Paid", receiptData.paidAmount), ...optional("Balance Due", receiptData.balanceAmount),
+      ...optional("Refund", receiptData.refundAmount), ...optional("Change", receiptData.changeAmount),
+      ...[...loyaltyRows(receiptData.loyalty), ...voucherRows(receiptData.vouchers)].map(([label, value]) => ({ label, value })),
+    ],
+    taxRows: buildSalesReceiptTaxRows(receiptData.items || []).map((row) => ({
+      label: /\d/.test(row.label) ? row.label : `${row.label} ${toNum(row.taxPerc, 0)}%`, taxable: row.baseAmount, cells: [["GST", row.taxAmount]],
+    })),
+    wordsAmount: toNum(receiptData.total, 0), savings: discount,
+    returned: returned.length ? {
+      title: `Returned Items${receiptData.appliedReturnNo ? ` - ${receiptData.appliedReturnNo}` : ""}`,
+      lines: returned.map((item) => ({ name: item.name, qty: item.qty, total: Math.abs(toNum(item.amount, 0)) })),
+    } : null,
+    couponHtml: couponIssuedHtml(receiptData.couponsIssued),
+    message: receiptData.message || DEFAULT_SALES_RECEIPT_MESSAGE,
+    paymentQrHtml: receiptData.paymentQrMarkup || "",
+    codeHtml: wrapSvgMarkupAsImg(receiptData.billCodeMarkup || (billCode ? buildReceiptCodeMarkupSync(billCode, customization, "bill") : "")),
+  };
+};
+
 export const buildPosSaleReceiptHtml = (receiptData, customization) => {
   const isA4 =
     String(receiptData?.paperSize || "").toUpperCase() === "A4"
     || String(customization?.receiptWidthInches || "").toUpperCase() === "A4";
+  if (isA4 && customization?.documentDesign) {
+    return buildDesignedDocumentHtml(saleBillDocument(receiptData, customization), customization.documentDesign);
+  }
   return isA4
     ? buildA4SaleInvoiceHtml(receiptData, customization)
     : buildThermalSaleReceiptHtml(receiptData, customization);

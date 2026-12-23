@@ -1,4 +1,6 @@
 import html2canvas from "html2canvas-pro";
+import { readPageSetup } from "./documentDesign";
+import { WATERMARK_PX } from "./designedDocumentHtml";
 
 const PX_PER_MM = 96 / 25.4;
 // Thermal receipt printers are commonly 203 DPI natively. At scale 2 the rendered source is only
@@ -145,10 +147,33 @@ const waitForLayout = async (container) => {
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 };
 
-const A4_WIDTH_MM = 210;
-const A4_HEIGHT_MM = 297;
-const A4_MARGIN_MM = 14; // same as the A4 invoice's @page margin, so both ways of printing match
-const A4_RENDER_SCALE = 3; // 288 DPI
+// The standard A4 invoice: 14 mm margins, the same as its @page rule, so both ways of printing match.
+const STANDARD_PAGE = { widthMm: 210, heightMm: 297, margins: { top: 14, right: 14, bottom: 14, left: 14 }, watermark: null };
+const PAGE_RENDER_SCALE = 3; // 288 DPI
+
+const drawWatermark = (ctx, page, watermark, scale) => {
+  ctx.save();
+  ctx.globalAlpha = watermark.opacity / 100;
+  ctx.fillStyle = "#6b7280";
+  ctx.font = `bold ${WATERMARK_PX * scale}px Arial, "Nirmala UI", sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.translate(page.width / 2, page.height / 2);
+  ctx.rotate(-Math.PI / 6);
+  ctx.fillText(watermark.text.toUpperCase(), 0, 0, page.width);
+  ctx.restore();
+};
+
+const turnUpright = (page) => {
+  const turned = document.createElement("canvas");
+  turned.width = page.height;
+  turned.height = page.width;
+  const ctx = turned.getContext("2d");
+  ctx.translate(turned.width, 0);
+  ctx.rotate(Math.PI / 2);
+  ctx.drawImage(page, 0, 0);
+  return turned;
+};
 
 /** Where each page starts and ends. A block (row, totals, QR) that would be cut moves whole to the next page. */
 export const splitIntoPages = (totalHeight, pageHeight, blocks) => {
@@ -170,10 +195,14 @@ export const splitIntoPages = (totalHeight, pageHeight, blocks) => {
   return pages;
 };
 
-/** An A4 bill as one image per 210 x 297 mm sheet, margins included. */
-export const renderPrintableHtmlToA4Pages = async (html, { scale = A4_RENDER_SCALE } = {}) => {
+/**
+ * A full-page bill or document as one image per sheet, margins included: the sheet of the store's design, else A4.
+ * upright: turns landscape pages to portrait, because paper goes into the printer that way.
+ */
+export const renderPrintableHtmlToPages = async (html, { scale = PAGE_RENDER_SCALE, upright = false, type = "image/png" } = {}) => {
+  const { widthMm, heightMm, margins, watermark } = readPageSetup(html) || STANDARD_PAGE;
   const { container, renderTarget } = mountPrintable(html, (doc) => doc.body);
-  const contentWidth = Math.floor((A4_WIDTH_MM - 2 * A4_MARGIN_MM) * PX_PER_MM);
+  const contentWidth = Math.floor((widthMm - margins.left - margins.right) * PX_PER_MM);
   container.style.width = `${contentWidth}px`;
   container.style.padding = "0";
   renderTarget.style.margin = "0"; // it is a <body>: the browser's own 8px margin would push the last line off the image
@@ -189,18 +218,24 @@ export const renderPrintableHtmlToA4Pages = async (html, { scale = A4_RENDER_SCA
       scale, useCORS: true, backgroundColor: "#ffffff", width: contentWidth, height, logging: false,
     });
 
-    const margin = Math.round(A4_MARGIN_MM * PX_PER_MM * scale);
-    return splitIntoPages(height, (A4_HEIGHT_MM - 2 * A4_MARGIN_MM) * PX_PER_MM, blocks).map(({ start, end }) => {
+    const px = (mm) => Math.round(mm * PX_PER_MM * scale);
+    return splitIntoPages(height, (heightMm - margins.top - margins.bottom) * PX_PER_MM, blocks).map(({ start, end }) => {
       const page = document.createElement("canvas");
-      page.width = Math.round(A4_WIDTH_MM * PX_PER_MM * scale);
-      page.height = Math.round(A4_HEIGHT_MM * PX_PER_MM * scale);
+      page.width = px(widthMm);
+      page.height = px(heightMm);
       const ctx = page.getContext("2d");
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, page.width, page.height);
       const top = Math.round(start * scale);
       const slice = Math.min(source.height, Math.round(end * scale)) - top;
-      ctx.drawImage(source, 0, top, source.width, slice, margin, margin, source.width, slice);
-      return { imageDataUrl: page.toDataURL("image/png"), pageWidthMm: A4_WIDTH_MM, pageHeightMm: A4_HEIGHT_MM };
+      ctx.drawImage(source, 0, top, source.width, slice, px(margins.left), px(margins.top), source.width, slice);
+      if (watermark) drawWatermark(ctx, page, watermark, scale);
+      const turn = upright && widthMm > heightMm;
+      return {
+        imageDataUrl: (turn ? turnUpright(page) : page).toDataURL(type, 0.95),
+        pageWidthMm: turn ? heightMm : widthMm,
+        pageHeightMm: turn ? widthMm : heightMm,
+      };
     });
   } finally {
     container.remove();

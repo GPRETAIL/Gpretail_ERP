@@ -10,6 +10,7 @@ use App\Services\Platform\RegisteredServerProbe;
 use App\Services\Sales\CashRegisterService;
 use App\Services\Sales\GiftCreditService;
 use App\Services\Tenancy\StoreContext;
+use App\Support\DocumentDesign;
 use App\Support\EmployeeStickerSize;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -168,7 +169,7 @@ class SettingsController extends Controller
         $storeId = $this->resolveStoreId($request, null);
 
         if ($request->isMethod('post') || $request->isMethod('put')) {
-            $request->validate(['settingsSection' => ['sometimes', 'in:sales,receipt']]);
+            $request->validate(['settingsSection' => ['sometimes', 'in:sales,receipt,documents']]);
             if (! $storeId) {
                 return response()->json(['success' => false, 'message' => 'companyId is required'], 422);
             }
@@ -184,7 +185,11 @@ class SettingsController extends Controller
                 if ($request->has('settingsSection')) {
                     $salesKeys = ['billNumberReset', 'billNumberOverride', 'settlementNumberReset', 'settlementNumberOverride', 'saleSaveAs', 'posPaymentDialogVisible', 'posSalespersonScan', 'deliveryVerifyAll', 'billingDateAfterClosing', 'billingDateChangers', 'reprintReasonAfter', 'reprintCopyLabels', 'requireCashOpening', 'cashOpeningCheck', 'creditNoteExpiryDays', 'voucherExpiryDays', 'giftCreditRedeemVisible', 'couponRule', 'paymentDialogPages', 'employeeSticker'];
                     $receiptKeys = ['showBarcodeOnBill', 'showBarcodeOnReturnSlip', 'receiptCodeType', 'showDiscountOnReceipt', 'discountDisplayMode', 'showTaxTableOnReceipt', 'receiptWidthInches', 'thankYouMessage', 'receiptFontFamily', 'receiptFormat', 'printMode', 'paymentQrMode', 'paymentUpiId', 'paymentQrImageUrl', 'paymentQrSize', 'posReceiptPrintCopies', 'generalFields', 'taxFields', 'productFields'];
-                    $allowed = $request->input('settingsSection') === 'sales' ? $salesKeys : $receiptKeys;
+                    $allowed = match ($request->input('settingsSection')) {
+                        'sales' => $salesKeys,
+                        'documents' => ['documentDesign'],
+                        default => $receiptKeys,
+                    };
                     $incoming = array_intersect_key($incoming, array_flip($allowed));
                     if (array_key_exists('cashOpeningCheck', $incoming) && ! in_array($incoming['cashOpeningCheck'], CashRegisterService::CASH_OPENING_MODES, true)) {
                         unset($incoming['cashOpeningCheck']);
@@ -192,6 +197,10 @@ class SettingsController extends Controller
                     // Employee sticker size: numbers inside the allowed ranges, or null for "same as product stickers".
                     if (array_key_exists('employeeSticker', $incoming)) {
                         $incoming['employeeSticker'] = EmployeeStickerSize::sanitize($incoming['employeeSticker']);
+                    }
+                    // The Document Invoices design, or null to go back to the standard layout.
+                    if (array_key_exists('documentDesign', $incoming)) {
+                        $incoming['documentDesign'] = DocumentDesign::sanitize($incoming['documentDesign']);
                     }
                     // The coupon rule: each number kept inside its range, anything missing back to its default.
                     if (array_key_exists('couponRule', $incoming)) {

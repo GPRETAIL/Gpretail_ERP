@@ -147,6 +147,7 @@ export const buildPosOldSaleReceiptPayload = ({
     receiptCustomization,
     storeName:
       requireReceiptStoreName(companyInfo),
+    storeDetails: companyInfo,
     storeAddress: companyInfo?.storeAddress || "",
     storePhone: companyInfo?.storePhone || "",
     storeGstNo: companyInfo?.storeGstNo || "",

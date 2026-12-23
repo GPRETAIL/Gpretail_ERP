@@ -1,3 +1,5 @@
+import { readPageSetup } from "./documentDesign";
+
 const PX_PER_INCH = 96;
 const MM_PER_INCH = 25.4;
 
@@ -9,7 +11,22 @@ const MM_PER_INCH = 25.4;
 // Thermal receipt widths get a single continuous page sized to the actual rendered content height
 // (no page breaks) so the PDF looks like the physical receipt; A4 keeps the standard page size and
 // slices tall content across A4 pages when needed.
+/** A document in the store's own design: the same pages, margins and paper as its printout. */
+const renderDesignedPdf = async (html) => {
+  const [{ renderPrintableHtmlToPages }, { jsPDF }] = await Promise.all([import("./renderPrintableHtml"), import("jspdf")]);
+  const pages = await renderPrintableHtmlToPages(html, { scale: 2, type: "image/jpeg" });
+  const sheet = ({ pageWidthMm: w, pageHeightMm: h }) => [[w, h], w > h ? "landscape" : "portrait"];
+  const [format, orientation] = sheet(pages[0]);
+  const pdf = new jsPDF({ unit: "mm", format, orientation });
+  pages.forEach((page, index) => {
+    if (index) pdf.addPage(...sheet(page));
+    pdf.addImage(page.imageDataUrl, "JPEG", 0, 0, page.pageWidthMm, page.pageHeightMm);
+  });
+  return pdf;
+};
+
 const renderReceiptHtmlToPdf = async (html, { paperSize } = {}) => {
+  if (readPageSetup(html)) return renderDesignedPdf(html);
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
     import("html2canvas-pro"),
     import("jspdf"),

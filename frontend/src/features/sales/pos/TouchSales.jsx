@@ -605,6 +605,7 @@ const TouchSales = () => {
         storeAddress: companyInfo.storeAddress,
         storePhone: companyInfo.storePhone,
         storeGstNo: companyInfo.storeGstNo,
+        storeDetails: companyInfo,
         billNo: displayBillNo,
         billBarcode: displayBillNo,
         dateTime: saleAt,

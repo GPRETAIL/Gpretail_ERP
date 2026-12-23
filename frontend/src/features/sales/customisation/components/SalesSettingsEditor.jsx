@@ -8,6 +8,7 @@ import { useSelector } from "react-redux";
 import { toast } from "react-toastify";
 import api from "@/shared/api/apiClient";
 import { fetchReceiptCompanyInfo } from "@/features/printing/utils/receiptCompanyInfo";
+import { readPageSetup } from "@/features/printing/utils/documentDesign";
 import { buildPosSaleReceiptHtml } from "@/features/printing/utils/posReceiptHtml";
 import { salesSettingsSectionPatch } from "@/features/sales/customisation/utils/salesSettingsSections";
 import {
@@ -383,10 +384,13 @@ const PreviewMetaLine = ({ line }) => {
   );
 };
 
-const A4_PAGE_PX = { width: 794, height: 1123, margin: 53 }; // 210 x 297 mm with the invoice's 14 mm margin
+const PX_PER_MM = 96 / 25.4;
+const STANDARD_A4 = { widthMm: 210, heightMm: 297, margins: { top: 14, right: 14, bottom: 14, left: 14 } }; // the standard invoice's @page
 
-/** The invoice that prints, shown as a whole A4 sheet shrunk to the width available. */
+/** The invoice that prints, shown as a whole sheet shrunk to the width available. */
 const A4InvoicePreview = ({ html }) => {
+  const { widthMm, heightMm, margins: m } = readPageSetup(html) || STANDARD_A4;
+  const page = { width: Math.round(widthMm * PX_PER_MM), height: Math.round(heightMm * PX_PER_MM) };
   const [width, setWidth] = useState(0);
   const measure = useCallback((node) => {
     if (!node || typeof ResizeObserver === "undefined") return undefined;
@@ -394,23 +398,23 @@ const A4InvoicePreview = ({ html }) => {
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  const scale = width ? Math.min(1, width / A4_PAGE_PX.width) : 0.5;
+  const scale = width ? Math.min(1, width / page.width) : 0.5;
 
   return (
     <Box sx={{ ...baseCardSx, height: "100%", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
       <Box sx={{ flexShrink: 0, borderBottom: 1, borderColor: "divider", bgcolor: "action.hover", px: 2, py: 1.5 }}>
         <Typography sx={{ fontSize: 12.25, fontWeight: 600, color: "text.primary" }}>Receipt Preview</Typography>
-        <Typography sx={{ fontSize: TYPE.small, color: "text.secondary" }}>Sample bill on A4 paper (210 x 297 mm)</Typography>
+        <Typography sx={{ fontSize: TYPE.small, color: "text.secondary" }}>Sample bill ({widthMm} x {heightMm} mm)</Typography>
       </Box>
       <Box role="region" aria-label="Receipt preview contents" tabIndex={0} sx={{ flex: 1, minHeight: 0, overflow: "auto", bgcolor: "action.hover", p: "14px" }}>
         <Box ref={measure} sx={{ width: "100%" }}>
-          <Box sx={{ width: A4_PAGE_PX.width * scale, height: A4_PAGE_PX.height * scale, mx: "auto", overflow: "hidden", boxShadow: 2, bgcolor: "#ffffff" }}>
+          <Box sx={{ width: page.width * scale, height: page.height * scale, mx: "auto", overflow: "hidden", boxShadow: 2, bgcolor: "#ffffff" }}>
             <Box
               component="iframe"
               title="A4 invoice preview"
               sandbox=""
-              srcDoc={html.replace("</style>", `@media screen { body { padding: ${A4_PAGE_PX.margin}px !important; } }</style>`)}
-              sx={{ width: A4_PAGE_PX.width, height: A4_PAGE_PX.height, border: 0, transform: `scale(${scale})`, transformOrigin: "0 0" }}
+              srcDoc={html.replace("</style>", `@media screen { body { padding: ${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm !important; } }</style>`)}
+              sx={{ width: page.width, height: page.height, border: 0, transform: `scale(${scale})`, transformOrigin: "0 0" }}
             />
           </Box>
         </Box>
@@ -570,7 +574,7 @@ const ReceiptPreview = ({ companyInfo, settings }) => {
     return (
       <A4InvoicePreview
         html={buildPosSaleReceiptHtml({
-          storeName: sampleStoreName, storeAddress: sampleAddress, storePhone: samplePhone, storeGstNo: sampleGst,
+          storeName: sampleStoreName, storeAddress: sampleAddress, storePhone: samplePhone, storeGstNo: sampleGst, storeDetails: companyInfo,
           billNo: billBarcode, billBarcode, billCodeMarkup, paymentQrMarkup, dateTime: sampleDate,
           cashierName: "Admin", counterName: "Main Counter", customerName: "Walking customer", paymentMethod,
           items: taxable, billAmount: sum("baseAmount") + sum("discountAmount"), discountAmount: sum("discountAmount"),
@@ -1372,7 +1376,7 @@ export default function SalesSettingsEditor({ section = "sales", onDirtyChange }
             </Box>
             <Typography sx={{ mt: 1.5, borderRadius: "10.5px", border: "1px dashed", borderColor: "divider", bgcolor: "action.hover", px: 2, py: 1.5, fontSize: TYPE.small, lineHeight: 1.4, color: "text.secondary" }}>
               {settings.receiptWidthInches === "A4"
-                ? "Bills print as a tax invoice on A4 paper (210 x 297 mm). It has its own layout, so Receipt / Invoice Format and the column choices apply to the inch sizes only. To print without the print dialog, set your A4 printer's function to A4 size in Settings > Printing Configuration."
+                ? `Bills print as a full-page tax invoice, in ${settings.documentDesign ? "the design saved in Document Invoices" : "the standard A4 layout. To change it, save a design in Document Invoices"}. Receipt / Invoice Format and the column choices apply to the inch sizes only. To print without the print dialog, set your A4 printer's function to A4 size in Settings > Printing Configuration.`
                 : "Leave all sizes unselected to keep the current default receipt size."}
             </Typography>
           </Box>

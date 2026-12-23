@@ -7,5 +7,5 @@ export const SALES_BEHAVIOUR_KEYS = [
 export const salesSettingsSectionPatch = (settings, section) => Object.fromEntries(
   Object.entries(settings).filter(([key]) => section === "sales"
     ? SALES_BEHAVIOUR_KEYS.includes(key)
-    : !SALES_BEHAVIOUR_KEYS.includes(key))
+    : key !== "documentDesign" && !SALES_BEHAVIOUR_KEYS.includes(key)) // the design is saved by Document Invoices
 );

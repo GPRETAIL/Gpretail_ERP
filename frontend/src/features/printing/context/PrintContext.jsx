@@ -11,6 +11,7 @@ import {
   printWithLocalService,
 } from "@/features/printing/utils/localPrinterService";
 import { loadSalesReceiptCustomization } from "@/features/sales/customisation/utils/salesReceiptCustomisation";
+import { readPageSetup } from "@/features/printing/utils/documentDesign";
 import { buildEscposReceiptJob, isEscposReceiptEligible } from "@/features/printing/utils/escposReceiptBuilder";
 
 const PrintContext = createContext(null);
@@ -226,17 +227,18 @@ export const PrintProvider = ({ children }) => {
           let receiptData = job.receiptData;
           let label = job.label;
           let escposHandled = false;
-          const a4 = shouldRenderReceiptAsImage(job) && isA4Receipt(job, loadSalesReceiptCustomization(job.companyId));
+          const a4 = Boolean(readPageSetup(job.html)) // any document in the store's own design
+            || (shouldRenderReceiptAsImage(job) && isA4Receipt(job, loadSalesReceiptCustomization(job.companyId)));
 
           if (a4) {
-            // Full A4 sheets. No fallback to the plain receipt below: that one is for a paper roll.
-            const { renderPrintableHtmlToA4Pages } = await import("@/features/printing/utils/renderPrintableHtml");
+            // Full sheets. No fallback to the plain receipt below: that one is for a paper roll.
+            const { renderPrintableHtmlToPages } = await import("@/features/printing/utils/renderPrintableHtml");
             html = "";
             receiptData = null;
             label = {
               kind: "rendered_sheet_v1",
               jobName: String(job.label || "Invoice").trim() || "Invoice",
-              pages: await renderPrintableHtmlToA4Pages(job.html),
+              pages: await renderPrintableHtmlToPages(job.html, { upright: true }),
             };
           }
 

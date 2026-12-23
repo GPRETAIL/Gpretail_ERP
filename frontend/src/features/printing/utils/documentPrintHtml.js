@@ -1,3 +1,5 @@
+import { buildDesignedDocumentHtml } from "./designedDocumentHtml";
+
 /**
  * A4 print layout for the sales documents that have no receipt template of their own: dealer invoices (tax
  * invoice), dealer returns (credit note), dealer receipts (payment receipt) and customer orders. Store header from
@@ -139,10 +141,73 @@ ${String(doc.status).toUpperCase() === "CANCELLED" ? `<div style="margin-top:10p
 ${doc.notes ? `<div style="margin-top:8px;font-size:11px">Note: ${esc(doc.notes)}</div>` : ""}${signature(company)}`);
 };
 
-/** The A4 HTML for a dealer invoice / dealer return / dealer receipt / customer order. */
-export const buildDocumentPrintHtml = (type, doc, { companyInfo } = {}) => {
+const partyOf = (doc) => {
+  const c = doc.customer || {};
+  return { name: c.billing_name || doc.customer_name || c.name || "", address: c.address ? [c.address, c.city, c.pincode].filter(Boolean).join(", ") : "", phone: c.phone, gstin: c.gstin };
+};
+const isCancelled = (doc) => String(doc.status || "").toUpperCase() === "CANCELLED";
+
+/** A dealer document's or order's facts for the store's own design, with the same figures as the standard layout above. */
+export const salesDocument = (type, doc, info) => {
+  const company = {
+    name: info.storeName, address: info.storeAddress, phone: info.storePhone, gstin: info.storeGstNo,
+    email: info.storeEmail, pan: info.storePan, state: info.storeState,
+  };
+  const note = doc.remarks || doc.notes;
+  const base = { title: DOCUMENT_TITLES[type], company, party: partyOf(doc), cancelled: isCancelled(doc) };
+  if (type === "dealer_receipt") {
+    const cheque = doc.cheque_date ? dateText(doc.cheque_date) : "";
+    return {
+      ...base, number: doc.bill_no || doc.receipt_no, date: dateText(doc.receipt_date), partyLabel: "Received From",
+      details: [["Payment Mode", doc.mode], ["Reference", doc.reference_no], ["Cheque Date", cheque]],
+      payment: {
+        amount: num(doc.amount), text: `Received with thanks from ${partyOf(doc).name || "the customer"}${doc.mode ? ` by ${doc.mode}` : ""}.`,
+        allocations: (doc.allocations || []).map((a) => ({ number: a.bill_no, amount: num(a.amount) })),
+      },
+      notes: [note && `Note: ${note}`],
+    };
+  }
+
+  const isReturn = type === "dealer_return";
+  const isOrder = type === "customer_order";
+  const lines = (doc.items || []).map((item) => ({ ...documentLine(item), code: item.barcode || item.product?.barcode || item.product?.code || "" }));
+  const amount = (label, value, kind) => ({ label, value: num(value), kind });
+  const totals = [amount("Taxable Value", round2(lines.reduce((s, l) => s + l.taxable, 0))), amount("GST", round2(lines.reduce((s, l) => s + l.tax, 0)))];
+  if (num(doc.other_charges)) totals.push(amount("Other Charges", doc.other_charges));
+  if (isOrder && num(doc.discount_amount)) totals.push(amount("Discount", -num(doc.discount_amount)));
+  const total = num(isOrder ? doc.net_amount ?? doc.total_amount : doc.grand_total ?? doc.amount);
+  totals.push(amount(isOrder ? "Order Total" : isReturn ? "Credit Total" : "Invoice Total", total, "grand"));
+  if (isOrder) totals.push(amount("Advance Paid", doc.advance_paid), amount("Balance Due", doc.balance_due, "strong"));
+  if (type === "dealer_invoice") {
+    totals.push(amount("Paid", doc.paid_amount));
+    if (num(doc.returned)) totals.push(amount("Returned", doc.returned));
+    totals.push(amount("Balance Due", doc.balance, "strong"));
+  }
+  const payments = type === "dealer_invoice" ? (doc.payments || []).map((p) => `${p.mode} ₹${money(p.amount)}${p.reference_no ? ` (${p.reference_no})` : ""}`).join(", ") : "";
+
+  return {
+    ...base,
+    number: isReturn ? doc.return_no : isOrder ? doc.order_no : doc.bill_no || doc.invoice_no,
+    date: dateText(isReturn ? doc.return_date : isOrder ? doc.order_date : doc.invoice_date || doc.sale_at),
+    partyLabel: isReturn ? "Credit To" : "Bill To",
+    details: [
+      ["Against Invoice", isReturn ? doc.dealer_invoice?.bill_no || doc.dealer_invoice?.invoice_no : ""],
+      ["Delivery By", isOrder ? dateText(doc.delivery_date) : ""],
+    ],
+    lines: lines.map((l) => ({ name: l.name, detail: l.detail, code: l.code, hsn: l.hsn, qty: l.quantity, rate: l.price, discount: l.discount, taxable: l.taxable, gstRate: l.rate, gst: l.tax, total: l.total })),
+    totals,
+    taxRows: gstSummary(lines).map((r) => ({ rate: r.rate, taxable: r.taxable, cells: [["CGST", r.tax / 2], ["SGST", r.tax / 2], ["Total GST", r.tax]] })),
+    wordsAmount: total,
+    savings: isReturn ? 0 : round2(lines.reduce((s, l) => s + l.discount, 0) + (isOrder ? num(doc.discount_amount) : 0)),
+    notes: [payments && `Payments: ${payments}`, note && `Note: ${note}`],
+  };
+};
+
+/** The page for a dealer invoice / dealer return / dealer receipt / customer order: the store's own design, else the standard A4 layout. */
+export const buildDocumentPrintHtml = (type, doc, { companyInfo, design } = {}) => {
   const company = { storeName: "", storeAddress: "", storePhone: "", storeGstNo: "", ...(companyInfo || {}) };
-  if (type === "dealer_receipt") return receiptDocument(doc || {}, company);
   if (!DOCUMENT_TITLES[type]) throw new Error(`No print layout for ${type}`);
+  if (design) return buildDesignedDocumentHtml(salesDocument(type, doc || {}, company), design);
+  if (type === "dealer_receipt") return receiptDocument(doc || {}, company);
   return goodsDocument(type, doc || {}, company);
 };

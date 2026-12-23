@@ -146,6 +146,7 @@ export const buildSimplePosSaleReceiptData = async (
     storeAddress: companyInfo?.storeAddress || "",
     storePhone: companyInfo?.storePhone || "",
     storeGstNo: companyInfo?.storeGstNo || "",
+    storeDetails: companyInfo,
     billNo: displayBillNo,
     billBarcode: displayBillNo,
     dateTime: savedSale?.sale_date || new Date().toISOString(),
@@ -260,7 +261,8 @@ export const buildPosSaleReceiptHtmlForSale = async (
     fetchSalesReceiptCustomization(api, companyId, { fallbackToLocal: true }),
   ]);
   // A device may print on a different paper width than the store's receipt setting (a phone's own printer).
-  const receiptCustomization = receiptWidthInches ? { ...storeCustomization, receiptWidthInches } : storeCustomization;
+  // Mobile bills keep the standard layout, not the store's Document Invoices design.
+  const receiptCustomization = { ...storeCustomization, documentDesign: null, ...(receiptWidthInches ? { receiptWidthInches } : {}) };
 
   const receiptData = await buildSimplePosSaleReceiptData(savedSale, {
     authUser,
