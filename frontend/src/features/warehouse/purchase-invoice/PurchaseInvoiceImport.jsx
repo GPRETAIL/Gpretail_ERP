@@ -111,6 +111,7 @@ export default function PurchaseInvoiceImport() {
   const [taxes, setTaxes] = useState([]);
   // Selling price and MRP for lines without printed prices: purchase rate + these %, remembered per store.
   const [margins, setMargins] = useState(DEFAULT_MARGINS);
+  const [onePrice, setOnePrice] = useState("");
   // Existing products offered in each line's picker, with their current prices.
   const [productOptions, setProductOptions] = useState([]);
   // The line table needs ~1000px beside the document preview; below a very wide screen each line is a card.
@@ -464,6 +465,14 @@ export default function PurchaseInvoiceImport() {
       price_source: "margin",
     })));
   };
+
+  // One selling price on every line, whatever its purchase rate. An MRP below it is raised to it.
+  const applyOnePriceToAll = () => {
+    const price = Math.round(Number(onePrice) * 100) / 100;
+    if (!(price > 0)) return;
+    setItems((prev) => prev.map((it) => ({ ...it, selling_price: price, mrp: Math.max(Number(it.mrp || 0), price), price_source: "manual" })));
+  };
+  const belowRate = items.filter((it) => Number(it.selling_price) > 0 && Number(it.selling_price) < Number(it.rate)).length;
 
   const searchProducts = _useCallback(async (query) => {
     try {
@@ -1918,6 +1927,27 @@ export default function PurchaseInvoiceImport() {
                           On the purchase rate. Lines without printed prices use it; existing products take the new prices when you approve.
                         </Typography>
                       </Stack>
+                      <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { xs: "stretch", sm: "center" }, mt: 1.5 }}>
+                        <TextField
+                          label="One selling price ₹"
+                          type="number"
+                          size="small"
+                          value={onePrice}
+                          onChange={(e) => setOnePrice(e.target.value)}
+                          slotProps={{ htmlInput: { min: 0, step: "any" } }}
+                          sx={{ width: { xs: "100%", sm: 170 }, flexShrink: 0 }}
+                        />
+                        <Button size="small" variant="contained" onClick={applyOnePriceToAll} disabled={!items.length || !(Number(onePrice) > 0)}
+                          sx={{ textTransform: "none", flexShrink: 0 }}>
+                          Same price on all lines
+                        </Button>
+                        <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                          Sells every item at this price, such as 140. An MRP below it is raised to match. You can still change a line afterwards.
+                        </Typography>
+                      </Stack>
+                      {belowRate > 0 && (
+                        <Alert severity="warning" sx={{ mt: 1.5, py: 0 }}>{belowRate} line(s) sell below their purchase rate.</Alert>
+                      )}
                     </Box>
 
                     {compactLines ? (

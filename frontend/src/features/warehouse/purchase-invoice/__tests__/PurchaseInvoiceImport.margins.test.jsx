@@ -61,3 +61,25 @@ it("sends the margins with the purchase so they become the store's default", asy
     margins: { selling_percent: 40, mrp_percent: 60 },
   })));
 });
+
+it("puts one selling price on every line, never above the MRP, and warns when it is below the purchase rate", async () => {
+  await extract();
+  const apply = screen.getByRole("button", { name: "Same price on all lines" });
+  expect(apply).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("One selling price ₹"), { target: { value: "180" } });
+  fireEvent.click(apply);
+  expect(screen.getByLabelText("Line 1 Selling price").value).toBe("180");
+  expect(screen.getByLabelText("Line 2 Selling price").value).toBe("180");
+  expect(screen.getByLabelText("Line 2 MRP").value).toBe("199");
+  expect(screen.getByText("1 line(s) sell below their purchase rate.")).toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText("One selling price ₹"), { target: { value: "210" } });
+  fireEvent.click(apply);
+  expect(screen.getByLabelText("Line 2 MRP").value).toBe("210");
+  // The price stays when a purchase rate is corrected afterwards, and is what gets saved.
+  fireEvent.change(screen.getByLabelText("Line 1 Rate"), { target: { value: "120" } });
+  fireEvent.click(screen.getByRole("button", { name: /Approve & Create Purchase Entry Flow/ }));
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith("/v1/invoice-ai/process-flow", expect.objectContaining({
+    items: [expect.objectContaining({ selling_price: 210 }), expect.objectContaining({ selling_price: 210, mrp: 210 })],
+  })));
+});
