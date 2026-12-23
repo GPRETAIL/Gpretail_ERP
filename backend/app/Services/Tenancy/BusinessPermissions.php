@@ -9,7 +9,7 @@ class BusinessPermissions
 {
     private const MASTERS = ['BrandController', 'CategoryController', 'TaxController', 'SupplierController', 'AgentController', 'TransportController', 'CustomerController', 'EmployeeController', 'ProductController', 'ProductAttributeController', 'SizeController', 'HrConfigurationController', 'ItemController', 'LoyaltyController', 'CustomerPriceController', 'ServiceController'];
 
-    private const TRANSACTIONS = ['PosSaleController', 'PosReturnController', 'CustomerOrderController', 'DealerInvoiceController', 'PurchaseInvoiceController', 'PurchaseReturnController', 'DirectPurchaseController', 'InventoryEntryController', 'PhysicalStockController', 'SalesApprovalController', 'StockOutwardController', 'SupplierPaymentController', 'SettlementController', 'CashRegisterController', 'TransportEntryController', 'BarcodeController', 'PurchaseOrderController', 'PosOfflineController', 'DeliveryController', 'DealerReceiptController', 'BillReprintController', 'LoyaltyRedeemController', 'GiftCreditController', 'GiftVoucherController', 'GiftCouponController'];
+    private const TRANSACTIONS = ['PosSaleController', 'PosReturnController', 'CustomerOrderController', 'DealerInvoiceController', 'PurchaseInvoiceController', 'PurchaseReturnController', 'DirectPurchaseController', 'InventoryEntryController', 'SalesApprovalController', 'StockOutwardController', 'SupplierPaymentController', 'SettlementController', 'CashRegisterController', 'TransportEntryController', 'BarcodeController', 'PurchaseOrderController', 'PosOfflineController', 'DeliveryController', 'DealerReceiptController', 'BillReprintController', 'LoyaltyRedeemController', 'GiftCreditController', 'GiftVoucherController', 'GiftCouponController'];
 
     private const ADMINISTRATION = ['ThemeWorkspaceController', 'BackupController', 'SettingsController', 'ConfigurationController', 'CompanyController', 'StoreController', 'UserAccessController', 'StoreActivationController', 'SyncController', 'LoginSessionController', 'MessagingSettingsController', 'ReportScheduleController'];
 
@@ -79,6 +79,14 @@ class BusinessPermissions
         }
         if ($this->isMasterListEdit($request)) {
             return $read ? 'read' : 'masters.write'; // Masters > Configuration lists (counter, location, floor and so on)
+        }
+        if ($controller === 'StockAuditController') {
+            // Counting is floor work. Changing stock (or throwing counts away) is a supervisor's; the store may ask for a higher role.
+            return $read ? 'read' : match ($action) {
+                'saveSettings' => 'settings.manage',
+                'approve', 'reverse', 'recount', 'decide', 'cancel' => 'stock.approve',
+                default => 'stock.count',
+            };
         }
         // Warehouse Customisation (label layout, print mode, sell-without-stock) is a store setting.
         if (! $read && $controller === 'WarehouseReportController' && $action === 'warehouseCustomization') {
@@ -198,6 +206,7 @@ class BusinessPermissions
         return match (class_basename($request->route()?->getControllerClass() ?? '')) {
             'UserAccessController', 'ConfigurationController', 'InvoiceAiController', 'MessagingSettingsController' => true,
             'ApprovalController' => $action === 'updateLimits',
+            'StockAuditController' => $action === 'saveSettings', // who may approve a stock audit
             'AuthController' => str_starts_with($action, 'localServer'),
             'BackupController' => in_array($action, ['restore', 'import', 'download', 'settings', 'cloudTest'], true),
             default => false,
@@ -227,7 +236,7 @@ class BusinessPermissions
     public function allows(User $user, string $ability, bool $trustedReplay = false): bool
     {
         if ($user->role === 'sync_system') {
-            return $trustedReplay && in_array($ability, ['masters.write', 'sales.post', 'purchases.post', 'transactions.approve', 'transactions.delete'], true);
+            return $trustedReplay && in_array($ability, ['masters.write', 'sales.post', 'purchases.post', 'transactions.approve', 'transactions.delete', 'stock.count', 'stock.approve'], true);
         }
         if (! $user->is_active || $ability === 'unassigned') {
             return false;
@@ -236,13 +245,13 @@ class BusinessPermissions
             return true;
         }
         $grants = [
-            'manager' => ['read', 'personal', 'masters.write', 'sales.post', 'purchases.post', 'transactions.approve', 'transactions.delete', 'reports.export', 'approvals.decide', 'accounts.view', 'accounts.post', 'costs.view', 'hr.view', 'hr.manage', 'payroll.view', 'payroll.manage'],
+            'manager' => ['read', 'personal', 'masters.write', 'sales.post', 'purchases.post', 'transactions.approve', 'transactions.delete', 'reports.export', 'approvals.decide', 'accounts.view', 'accounts.post', 'costs.view', 'hr.view', 'hr.manage', 'payroll.view', 'payroll.manage', 'stock.count', 'stock.approve'],
             'accountant' => ['read', 'personal', 'reports.export', 'accounts.view', 'accounts.post', 'costs.view', 'hr.view', 'payroll.view'],
             // Floor supervisor: a cashier who can also approve discounts/refunds within their limit.
-            'supervisor' => ['read', 'personal', 'sales.post', 'approvals.decide'],
+            'supervisor' => ['read', 'personal', 'sales.post', 'approvals.decide', 'stock.count', 'stock.approve'],
             'cashier' => ['read', 'personal', 'sales.post'],
             'sales' => ['read', 'personal', 'sales.post'],
-            'warehouse' => ['read', 'personal', 'purchases.post', 'costs.view'],
+            'warehouse' => ['read', 'personal', 'purchases.post', 'costs.view', 'stock.count'],
             'user' => ['read', 'personal'],
             'staff' => ['read', 'personal'],
         ];

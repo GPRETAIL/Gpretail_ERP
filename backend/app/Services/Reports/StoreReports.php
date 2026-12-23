@@ -96,6 +96,7 @@ class StoreReports
             ->join('products as p', 'p.id', '=', 'i.product_id')
             ->leftJoin('product_variants as v', 'v.id', '=', 'i.variant_id')
             ->leftJoin('sizes as s', 's.id', '=', 'v.size_id')
+            ->whereNotIn('a.status', ['in_progress', 'cancelled'])->where('i.recount', false) // Only finished counts.
             ->select('a.audit_no', 'a.audit_date', 'a.status', 'p.name as product_name', 'p.code as product_code', 's.name as size_name', 'p.cost_price',
                 'i.system_qty', 'i.counted_qty', 'i.difference_qty', 'i.notes')
             ->orderByDesc('a.audit_date')->orderBy('a.audit_no')->pipe(fn ($q) => WholeList::capped($q, 20000))

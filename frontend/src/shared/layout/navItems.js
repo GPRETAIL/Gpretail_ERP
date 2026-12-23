@@ -51,9 +51,67 @@ import {
   ArrowTrendingUpIcon,
 } from "@heroicons/react/24/outline";
 
-// Note: Paths are placeholders (e.g., /module/item-name)
+/**
+ * Pages that are planned but not built. They stay out of every menu and the Page Access list, so nobody opens an
+ * empty page. When one is built, add its route in app/routes.jsx and delete its line here.
+ */
+const NOT_BUILT = new Set([
+  "/warehouse/courier",
+  "/warehouse/grn",
+  "/warehouse/job-work",
+  "/crm/analyser",
+  "/crm/send-sms",
+  "/crm/feedback-dashboard",
+  "/crm/feedback-questions",
+  "/crm/feedback-report",
+  "/crm/feedback-form-config",
+  "/crm/customer-divert",
+  "/sales/gift-delivery",
+  "/sales/gift-delivery-issue",
+  "/sales/gift-coupon-issue",
+  "/sales/alteration",
+  "/sales/promotion-activator",
+  "/sales/b2b-inbox",
+  "/finance/transport-payment",
+  "/finance/credit-sale-collection",
+  "/finance/gst-inbox",
+  "/finance/petty-cash",
+  "/finance/cheque-book",
+  "/finance/loan-reconciliation",
+  "/finance/tally-integration",
+  "/finance/tally-configuration",
+  "/store/bill-edit",
+  "/store/job-work-inbox",
+  "/store/tailoring-order",
+  "/store/split-barcode",
+  "/store/gift-pack-creation",
+  "/store/last-bit-conversion",
+  "/store/price-changer",
+  "/store/stock-marker",
+  "/store/direct-stock-entry",
+  "/store/sale-promotion-sch",
+  "/store/purchase-request",
+  "/store/purchase-request-que",
+  "/store/store-transaction",
+  "/store/dumping",
+  "/store/daily-price",
+  "/analytical/purchase-return",
+  "/analytical/report-builder",
+  "/analytical/purchase-budget",
+  "/analytical/purchase-planner",
+  "/analytical/revenue-generation",
+  "/masters/trade-agreement",
+  "/masters/tailor",
+  "/masters/attribute-filter",
+  "/settings/number-configuration",
+  "/settings/application-settings",
+  "/settings/margin-controller",
+  "/settings/reorder-configuration",
+  "/settings/data-migration",
+  "/settings/system-command",
+]);
 
-export const navItems = [
+const allNavItems = [
   {
     name: "Dashboard",
     icon: ChartBarSquareIcon,
@@ -709,6 +767,11 @@ export const navItems = [
     path: "/settings",
   },
 ];
+
+/** The menu: every section with only the pages that exist. */
+export const navItems = allNavItems.map((section) => (section.subItems
+  ? { ...section, subItems: section.subItems.filter((page) => !NOT_BUILT.has(page.path)) }
+  : section));
 
 export const ownerNavItems = [
   {

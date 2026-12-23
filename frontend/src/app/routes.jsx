@@ -101,6 +101,7 @@ const TransportReceiptEntry = lazy(() => import("@/features/warehouse/transport/
 const StockOutward = lazy(() => import("@/features/warehouse/stock/StockOutward"));
 const StoreTransfers = lazy(() => import("@/features/store/StoreTransfers"));
 const PurchaseOrders = lazy(() => import("@/features/store/PurchaseOrders"));
+const StockAudits = lazy(() => import("@/features/store/StockAudits"));
 const ReorderStatus = lazy(() => import("@/features/analytical/ReorderStatus"));
 const ReceiveGoods = lazy(() => import("@/features/warehouse/inventory/ReceiveGoods"));
 const PhysicalStock = lazy(() => import("@/features/warehouse/stock/PhysicalStock"));
@@ -253,7 +254,6 @@ export const protectedLayoutRoutes = [
   // AI Purchase Invoice Inwarding sits under Purchase Invoice, so that page's permission opens it too.
   { path: "/warehouse/invoice/ai-import", render: () => <PurchaseInvoiceImport /> },
   { path: "/warehouse/new-page", render: () => <RedirectPreservingQuery to="/warehouse/invoice/ai-import" /> },
-  { path: "/warehouse/courier", render: () => <ComingSoon /> },
   { path: "/warehouse/transport-entry", render: () => <TransportEntry /> },
   { path: "/warehouse/transport-entry/search", render: () => <TransportEntrySearch /> },
   { path: "/warehouse/intray", render: () => <Intray /> },
@@ -273,6 +273,8 @@ export const protectedLayoutRoutes = [
   { path: "/store/transfer-goods", render: () => <StoreTransfers mode="all" /> },
   { path: "/store/stock-inward", render: () => <StoreTransfers mode="incoming" /> },
   { path: "/store/purchase-order", render: () => <PurchaseOrders /> },
+  { path: "/store/physical-stock-audit", render: () => <StockAudits /> },
+  { path: "/store/physical-stock-audit/:id", render: () => <StockAudits /> },
   { path: "/analytical/reorder-status", render: () => <ReorderStatus /> },
   { path: "/warehouse/receive-goods", render: () => <ReceiveGoods /> },
   { path: "/warehouse/physical-stock", render: () => <PhysicalStock /> },

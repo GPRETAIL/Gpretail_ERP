@@ -590,6 +590,7 @@ class SummaryDatasets
             'store_stock' => [...$stock, 'module' => 'sales'],
             'stock_audits' => [
                 'module' => 'sales', 'table' => 'physical_stocks as h', 'stores' => ['h.store_id'], 'date' => 'h.audit_date',
+                'where' => ["h.status NOT IN ('in_progress', 'cancelled')", 'i.recount = 0'],
                 'joins' => [['physical_stock_items as i', 'i.physical_stock_id', 'h.id', 'inner']],
                 'measures' => [
                     'audits' => ['label' => 'Audits', 'expr' => 'COUNT(DISTINCT h.id)', 'type' => 'count'],

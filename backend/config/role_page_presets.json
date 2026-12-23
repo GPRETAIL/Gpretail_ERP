@@ -677,6 +677,12 @@
       "add": true,
       "edit": true,
       "delete": true
+    },
+    "/store/physical-stock-audit": {
+      "view": true,
+      "add": true,
+      "edit": true,
+      "delete": true
     }
   },
   "cashier": {
@@ -977,6 +983,12 @@
       "delete": false
     },
     "/hrms/my-tax": {
+      "view": true,
+      "add": true,
+      "edit": true,
+      "delete": true
+    },
+    "/store/physical-stock-audit": {
       "view": true,
       "add": true,
       "edit": true,
@@ -1663,6 +1675,12 @@
       "add": true,
       "edit": true,
       "delete": true
+    },
+    "/store/physical-stock-audit": {
+      "view": true,
+      "add": true,
+      "edit": true,
+      "delete": false
     }
   },
   "store_user": {

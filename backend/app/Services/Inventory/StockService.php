@@ -48,34 +48,7 @@ class StockService
         });
     }
 
-    /**
-     * Set the stock row to an absolute counted quantity (physical stock
-     * audits count what's actually on the shelf, not "add/remove N") rather
-     * than accepting a caller-computed delta - computing target-minus-
-     * current outside this method's own lock would leave a gap where a
-     * concurrent change could be silently overwritten by a stale count.
-     * Locks and computes the delta from the current row itself, then
-     * shares the exact same apply-and-log path as adjust().
-     */
-    public function setAbsolute(
-        int $storeId,
-        int $productId,
-        ?int $variantId,
-        float $targetQuantity,
-        string $referenceType,
-        ?int $referenceId,
-        float $costPrice = 0,
-        ?int $userId = null,
-    ): Stock {
-        return DB::transaction(function () use ($storeId, $productId, $variantId, $targetQuantity, $referenceType, $referenceId, $costPrice, $userId) {
-            $stock = $this->lockOrCreateStock($storeId, $productId, $variantId);
-            $delta = $targetQuantity - (float) $stock->quantity;
-
-            return $this->applyDelta($stock, $delta, $referenceType, $referenceId, $costPrice, $userId);
-        });
-    }
-
-    /** Must be called from inside a transaction - see adjust()/setAbsolute(). */
+    /** Must be called from inside a transaction - see adjust(). */
     private function lockOrCreateStock(int $storeId, int $productId, ?int $variantId): Stock
     {
         $stock = Stock::where('store_id', $storeId)

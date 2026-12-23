@@ -2,14 +2,14 @@
 
 namespace App\Services\Dashboards;
 
-use App\Support\BusinessDay;
 use App\Models\Category;
 use App\Models\Stock;
 use App\Models\Store;
 use App\Models\User;
+use App\Services\Tenancy\StoreQuery;
+use App\Support\BusinessDay;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
-use App\Services\Tenancy\StoreQuery;
 
 class WarehouseDashboardService
 {
@@ -221,7 +221,7 @@ class WarehouseDashboardService
         $physicalVariances = StoreQuery::table('physical_stocks')
             ->join('physical_stock_items', 'physical_stocks.id', '=', 'physical_stock_items.physical_stock_id')
             ->when($storeId, fn ($q) => $q->where('physical_stocks.store_id', $storeId))
-            ->where('physical_stocks.status', '!=', 'completed')
+            ->where('physical_stocks.status', 'review')
             ->where('physical_stock_items.difference_qty', '!=', 0)
             ->count();
 
@@ -547,11 +547,12 @@ class WarehouseDashboardService
         $audits = StoreQuery::table('physical_stocks')
             ->when($storeId, fn ($q) => $q->where('store_id', $storeId));
 
-        $pendingCounts = (clone $audits)->whereIn('status', ['pending', 'in_progress', 'draft'])->count();
+        $pendingCounts = (clone $audits)->whereIn('status', ['pending', 'in_progress', 'review', 'approving', 'draft'])->count();
         $completed = (clone $audits)->where('status', 'completed')->count();
 
         $items = StoreQuery::table('physical_stock_items')
             ->join('physical_stocks', 'physical_stock_items.physical_stock_id', '=', 'physical_stocks.id')
+            ->where('physical_stocks.status', 'completed') // A half-counted item is not a shortage.
             ->when($storeId, fn ($q) => $q->where('physical_stocks.store_id', $storeId));
 
         $shortage = (clone $items)->where('physical_stock_items.difference_qty', '<', 0)->count();

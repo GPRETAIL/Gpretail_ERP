@@ -423,13 +423,6 @@ return [
                 'final_price' => ['column' => 'final_price'],
             ],
         ],
-        'physical_stocks' => [
-            'mode' => 'cursor',
-            'default_sort' => 'id',
-            'default_order' => 'desc',
-            'tie_breaker' => 'id',
-            'allowed_sorts' => ['id', 'audit_date', 'audit_no', 'created_at'],
-        ],
         'sales_approvals' => [
             'mode' => 'cursor',
             'default_sort' => 'id',

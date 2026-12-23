@@ -4,14 +4,13 @@ use App\Http\Controllers\Api\V1\Warehouse\BarcodeController;
 use App\Http\Controllers\Api\V1\Warehouse\DirectPurchaseController;
 use App\Http\Controllers\Api\V1\Warehouse\InventoryEntryController;
 use App\Http\Controllers\Api\V1\Warehouse\ItemLocatorController;
-use App\Http\Controllers\Api\V1\Warehouse\PhysicalStockController;
 use App\Http\Controllers\Api\V1\Warehouse\PurchaseInvoiceController;
 use App\Http\Controllers\Api\V1\Warehouse\PurchaseReturnController;
 use App\Http\Controllers\Api\V1\Warehouse\TransportEntryController;
 use App\Http\Controllers\Api\V1\Warehouse\WarehouseReportController;
 use Illuminate\Support\Facades\Route;
 
-// Transport entries, purchase invoices, inventory, direct purchases, barcodes, physical stock, purchase returns and warehouse reports.
+// Transport entries, purchase invoices, inventory, direct purchases, barcodes, purchase returns and warehouse reports.
 // Loaded inside the authenticated app-route group in routes/api.php.
 
 // Transport Entries & Logistics
@@ -47,9 +46,6 @@ Route::get('barcodes/item-locator', [BarcodeController::class, 'itemLocator']);
 Route::post('barcodes/generate', [BarcodeController::class, 'generate']);
 Route::get('barcodes', [BarcodeController::class, 'index']);
 Route::post('barcodes', [BarcodeController::class, 'generateSingle']);
-
-// Physical Stock
-Route::apiResource('physical-stocks', PhysicalStockController::class);
 
 // Purchase Returns
 Route::get('purchase-returns/stock-search', [PurchaseReturnController::class, 'stockSearch']);

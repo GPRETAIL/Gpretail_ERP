@@ -47,6 +47,7 @@ class BackupService
             'direct_purchase_items' => ['scope' => 'via_parent', 'parent' => 'direct_purchases', 'local_fk' => 'direct_purchase_id'],
             'physical_stocks' => ['scope' => 'store_id'],
             'physical_stock_items' => ['scope' => 'via_parent', 'parent' => 'physical_stocks', 'local_fk' => 'physical_stock_id'],
+            'physical_stock_counts' => ['scope' => 'via_parent', 'parent' => 'physical_stocks', 'local_fk' => 'physical_stock_id'],
             'stock_outwards' => ['scope' => 'source_or_target_store_id'],
             'stock_outward_items' => ['scope' => 'via_parent', 'parent' => 'stock_outwards', 'local_fk' => 'stock_outward_id'],
             'stock_batches' => ['scope' => 'store_id'],

@@ -567,43 +567,29 @@ class NotificationController extends Controller
         }
     }
 
-    /**
-     * Physical stock counts that found a discrepancy on an audit that isn't finished yet.
-     * Ever-created dedup: a given audit-item row's counted/system quantities are set once when
-     * the count is entered, so the variance itself doesn't change after that.
-     */
+    /** A stock audit whose counting is finished waits for someone to approve it: one alert per audit. */
     private function generatePhysicalStockVarianceAlerts(): void
     {
-        $alreadyAlerted = Notification::where('type', self::PHYSICAL_STOCK_VARIANCE_TYPE)
+        $alreadyAlerted = Notification::where('type', self::PHYSICAL_STOCK_VARIANCE_TYPE)->where('reference_type', 'PHYSICAL_STOCK')
             ->pluck('reference_id')
             ->flip();
 
-        $variances = StoreQuery::table('physical_stock_items')
-            ->join('physical_stocks', 'physical_stock_items.physical_stock_id', '=', 'physical_stocks.id')
-            ->join('products', 'physical_stock_items.product_id', '=', 'products.id')
-            ->where('physical_stocks.status', '!=', 'completed')
-            ->where('physical_stock_items.difference_qty', '!=', 0)
-            ->get([
-                'physical_stock_items.id', 'physical_stock_items.difference_qty', 'physical_stocks.audit_no',
-                'physical_stocks.store_id', 'products.name as product_name',
-            ]);
-
-        foreach ($variances as $variance) {
-            if (isset($alreadyAlerted[$variance->id])) {
+        $audits = StoreQuery::table('physical_stocks')->where('status', 'review')->get(['id', 'audit_no', 'store_id']);
+        $different = StoreQuery::table('physical_stock_items')->whereIn('physical_stock_id', $audits->pluck('id'))->where('difference_qty', '!=', 0)
+            ->groupBy('physical_stock_id')->selectRaw('physical_stock_id, COUNT(*) as items')->pluck('items', 'physical_stock_id');
+        foreach ($audits as $audit) {
+            if (isset($alreadyAlerted[$audit->id])) {
                 continue;
             }
-
-            $diff = (float) $variance->difference_qty;
-            $direction = $diff > 0 ? 'over' : 'short';
-
+            $items = (int) ($different[$audit->id] ?? 0);
             $this->alerts[] = [
                 'type' => self::PHYSICAL_STOCK_VARIANCE_TYPE,
-                'title' => 'Physical stock variance found',
-                'message' => "{$variance->audit_no}: {$variance->product_name} is ".number_format(abs($diff), 3)." {$direction} against system quantity.",
-                'link' => '/warehouse/physical-stock?status=variance',
-                'reference_type' => 'PHYSICAL_STOCK_ITEM',
-                'reference_id' => $variance->id,
-                'store_id' => $variance->store_id,
+                'title' => 'Stock audit ready for review',
+                'message' => "{$audit->audit_no}: counting is finished. ".($items ? "{$items} item(s) differ from the system stock." : 'Every counted item matches the system stock.'),
+                'link' => '/store/physical-stock-audit/'.$audit->id,
+                'reference_type' => 'PHYSICAL_STOCK',
+                'reference_id' => $audit->id,
+                'store_id' => $audit->store_id,
             ];
         }
     }

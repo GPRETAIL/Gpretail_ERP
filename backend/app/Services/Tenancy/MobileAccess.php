@@ -57,7 +57,7 @@ class MobileAccess
         'SettlementController' => '/sales/settlement', 'CashRegisterController' => '/sales/cash-opening',
         'PurchaseInvoiceController' => '/warehouse/invoice', 'PurchaseReturnController' => '/warehouse/purchase-return',
         'DirectPurchaseController' => '/warehouse/direct-purchase', 'InventoryEntryController' => '/warehouse/inventory-entry',
-        'PhysicalStockController' => '/warehouse/physical-stock', 'StockOutwardController' => '/warehouse/stock-outward',
+        'StockAuditController' => '/store/physical-stock-audit', 'StockOutwardController' => '/warehouse/stock-outward',
         'WarehouseReportController' => '/warehouse/reports', 'WarehouseDashboardController' => '/warehouse/dashboard',
         'TransportEntryController' => '/warehouse/transport-entry', 'InvoiceAiController' => '/warehouse/invoice', 'PhoneUploadController' => '/warehouse/invoice', 'BarcodeController' => '/warehouse/barcode',
         'ProductController' => '/masters/product', 'ItemController' => '/masters/item', 'LookupController' => '/masters/product', 'ServiceController' => '/masters/product',

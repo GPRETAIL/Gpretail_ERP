@@ -16,6 +16,16 @@ class PhysicalStock extends Model
         'audit_no',
         'audit_date',
         'status',
+        'scope',
+        'blind',
+        'uncounted',
+        'reason',
+        'submitted_at',
+        'submitted_by',
+        'approved_at',
+        'approved_by',
+        'reversed_at',
+        'reversed_by',
         'notes',
         'created_by',
     ];
@@ -24,6 +34,11 @@ class PhysicalStock extends Model
     {
         return [
             'audit_date' => 'date',
+            'scope' => 'array',
+            'blind' => 'boolean',
+            'submitted_at' => 'datetime',
+            'approved_at' => 'datetime',
+            'reversed_at' => 'datetime',
         ];
     }
 
@@ -43,5 +58,17 @@ class PhysicalStock extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function approver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    /** @return HasMany<PhysicalStockCount, $this> */
+    public function counts(): HasMany
+    {
+        return $this->hasMany(PhysicalStockCount::class);
     }
 }

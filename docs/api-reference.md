@@ -1,6 +1,6 @@
 # API reference
 
-Every endpoint under `/api`, grouped by module (788 endpoints). Generated from
+Every endpoint under `/api`, grouped by module (797 endpoints). Generated from
 `php artisan route:list --sort=definition --json`; regenerate it after changing routes.
 
 - Each signed-in endpoint is also served under `/api/v1/...` with the same behaviour.
@@ -24,8 +24,8 @@ Every endpoint under `/api`, grouped by module (788 endpoints). Generated from
 - [Platform](#platform) (29)
 - [Sales](#sales) (136)
 - [Settings](#settings) (89)
-- [Store](#store) (18)
-- [Warehouse](#warehouse) (67)
+- [Store](#store) (32)
+- [Warehouse](#warehouse) (62)
 
 ## Analytical
 
@@ -812,6 +812,20 @@ Every endpoint under `/api`, grouped by module (788 endpoints). Generated from
 | GET | `/api/stock-outwards/{stock_outward}` | StockOutwardController@show | yes |
 | PUT|PATCH | `/api/stock-outwards/{stock_outward}` | StockOutwardController@update | yes |
 | DELETE | `/api/stock-outwards/{stock_outward}` | StockOutwardController@destroy | yes |
+| GET | `/api/stock-audits` | StockAuditController@index | yes |
+| POST | `/api/stock-audits` | StockAuditController@store | yes |
+| GET | `/api/stock-audits/options` | StockAuditController@options | yes |
+| PUT | `/api/stock-audits/settings` | StockAuditController@saveSettings | yes |
+| GET | `/api/stock-audits/{id}` | StockAuditController@show | yes |
+| GET | `/api/stock-audits/{id}/lines` | StockAuditController@lines | yes |
+| POST | `/api/stock-audits/{id}/count` | StockAuditController@count | yes |
+| POST | `/api/stock-audits/{id}/counts/{countId}/undo` | StockAuditController@undo | yes |
+| POST | `/api/stock-audits/{id}/submit` | StockAuditController@submit | yes |
+| POST | `/api/stock-audits/{id}/recount` | StockAuditController@recount | yes |
+| POST | `/api/stock-audits/{id}/decide` | StockAuditController@decide | yes |
+| POST | `/api/stock-audits/{id}/approve` | StockAuditController@approve | yes |
+| POST | `/api/stock-audits/{id}/reverse` | StockAuditController@reverse | yes |
+| POST | `/api/stock-audits/{id}/cancel` | StockAuditController@cancel | yes |
 
 ## Warehouse
 
@@ -863,11 +877,6 @@ Every endpoint under `/api`, grouped by module (788 endpoints). Generated from
 | POST | `/api/barcodes/generate` | BarcodeController@generate | yes |
 | GET | `/api/barcodes` | BarcodeController@index | yes |
 | POST | `/api/barcodes` | BarcodeController@generateSingle | yes |
-| GET | `/api/physical-stocks` | PhysicalStockController@index | yes |
-| POST | `/api/physical-stocks` | PhysicalStockController@store | yes |
-| GET | `/api/physical-stocks/{physical_stock}` | PhysicalStockController@show | yes |
-| PUT|PATCH | `/api/physical-stocks/{physical_stock}` | PhysicalStockController@update | yes |
-| DELETE | `/api/physical-stocks/{physical_stock}` | PhysicalStockController@destroy | yes |
 | GET | `/api/purchase-returns/stock-search` | PurchaseReturnController@stockSearch | yes |
 | GET | `/api/purchase-returns/grouped` | PurchaseReturnController@groupedSummary | yes |
 | GET | `/api/purchase-returns` | PurchaseReturnController@index | yes |
