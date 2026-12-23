@@ -26,4 +26,8 @@ it("opens with no bill selected and loads a bill by the number printed on the re
   await waitFor(() => expect(api.get).toHaveBeenCalledWith("/pos-returns/source-bill", { params: { billNo: "261031-0001" } }));
   expect(api.get).not.toHaveBeenCalledWith("/pos-returns/return-product-barcode", expect.anything());
   await screen.findByText("Coffee beans");
+  // The explanation opens from the (i) beside Selected Bill, not as text on the page.
+  expect(screen.queryByText(/Source bill #/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "About this bill return" }));
+  expect(await screen.findByText(/Source bill #/)).toBeInTheDocument();
 });

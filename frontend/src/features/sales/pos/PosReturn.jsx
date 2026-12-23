@@ -4,6 +4,7 @@ import ApprovalDialog from "@/features/sales/approvals/components/ApprovalDialog
 import { approvalRequirementFrom, isApprovalRequired } from "@/features/sales/approvals/utils/approvals";
 import { buildPosReturnReceiptHtml } from "@/features/printing/utils/posReceiptHtml";
 import { formatSaleBillNo } from "./utils/posBillNumbers";
+import InfoHint from "@/shared/components/InfoHint";
 import PageHeader from "@/shared/components/PageHeader";
 import useStoreDisplayName from "@/shared/hooks/useStoreDisplayName";
 import { masterSearchAreaSx } from "@/shared/theme/erpUi";
@@ -827,7 +828,7 @@ const PosReturn = () => {
       <Box sx={{ minWidth: 0, display: { xl: "flex" }, minHeight: { xl: 0 } }}>
         <Stack sx={{ width: "100%", bgcolor: "background.paper", border: "1px solid", borderColor: "divider", borderRadius: "7px", boxShadow: 1, overflow: "hidden", height: { xl: "100%" }, minHeight: { xl: 0 } }}>
           <Box sx={{ borderBottom: 1, borderColor: "divider", bgcolor: "background.paper", px: 1.5, py: 1.5 }}>
-            <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: { md: "minmax(0,1fr) 150px minmax(0,1fr)" } }}>
+            <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: { md: "minmax(0,1.3fr) 150px minmax(0,1fr) minmax(0,0.7fr)" } }}>
               <Box sx={{ minWidth: 0 }}>
                 <Typography component="label" sx={{ display: "block", mb: 0.5, fontSize: TYPE.label, fontWeight: 700, color: "error.dark" }}>Bill no. / barcode</Typography>
                 <TextField
@@ -844,7 +845,25 @@ const PosReturn = () => {
               </Box>
 
               <Box sx={{ minWidth: 0 }}>
-                <Typography component="label" sx={{ display: "block", mb: 0.5, fontSize: TYPE.label, fontWeight: 700, color: "text.secondary" }}>Selected Bill</Typography>
+                <Stack direction="row" sx={{ alignItems: "center", mb: 0.5 }}>
+                  <Typography component="label" sx={{ fontSize: TYPE.label, fontWeight: 700, color: "text.secondary" }}>Selected Bill</Typography>
+                  {(sourceSale?.billNo || sourceSale?.standalone) && (
+                    <InfoHint label={sourceSale.billNo ? "About this bill return" : "About barcode-only returns"} sx={{ my: -0.5 }}>
+                      {sourceSale.billNo ? (
+                        <>
+                          <p>Source bill #{formatSaleBillNo(sourceSale.billNo)}. Change the line qty (up to sold minus prior returns), or scan another barcode from the same bill to add lines, then save.</p>
+                          <p>The return slip prints and the return stays unsettled until settled.</p>
+                        </>
+                      ) : (
+                        <>
+                          <p>There is no source bill, so qty is not limited by a sale.</p>
+                          <p>Pricing matches your stock/product setup. If there is none, the last POS line for that barcode is used.</p>
+                          <p>Reset before switching to loading a bill by number.</p>
+                        </>
+                      )}
+                    </InfoHint>
+                  )}
+                </Stack>
                 <TextField
                   type="text"
                   value={
@@ -889,13 +908,6 @@ const PosReturn = () => {
                 </TextField>
               </Box>
             </Box>
-            <Typography sx={{ mt: 1, fontSize: 12.25, color: "text.secondary" }}>
-              {sourceSale?.billNo
-                ? `Source bill #${formatSaleBillNo(sourceSale.billNo)}. Change line qty (up to sold minus prior returns), scan another barcode from the same bill to add lines, then save. The return slip prints and the return stays unsettled until settled.`
-                : sourceSale?.standalone
-                  ? "Barcode-only return: no source bill, so qty is not limited by a sale. Pricing matches your stock/product setup (fallback: last POS line for that barcode). Reset before switching to loading a bill by number."
-                  : ""}
-            </Typography>
           </Box>
 
           <Box sx={{ flex: 1, minHeight: 0, overflowX: "auto" }}>
