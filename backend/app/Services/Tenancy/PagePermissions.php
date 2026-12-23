@@ -27,6 +27,9 @@ class PagePermissions
     public function allows(User $user, string $path, string $action): bool
     {
         $grants = $user->page_permissions;
+        if ($grants === null && $user->module_permissions === null && in_array($user->role, ['store_user', 'warehouse_user'], true)) {
+            $grants = $this->effective($user); // No saved page list: the role's standard pages, not every page.
+        }
         if ($grants === null) {
             return true;
         }

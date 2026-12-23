@@ -254,6 +254,9 @@ class BusinessPermissions
             'warehouse' => ['read', 'personal', 'purchases.post', 'costs.view', 'stock.count'],
             'user' => ['read', 'personal'],
             'staff' => ['read', 'personal'],
+            // Everything beyond their own account and reading comes from the pages ticked for the user.
+            'store_user' => ['read', 'personal'],
+            'warehouse_user' => ['read', 'personal'],
         ];
 
         return in_array($ability, $grants[$user->role] ?? [], true);
