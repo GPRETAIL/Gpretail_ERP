@@ -1,9 +1,9 @@
 @echo off
-title GP Retail ERP - Install Auto-Start Silent Printer Connector
+title Vynerix - Install Auto-Start Silent Printer Connector
 cd /d "%~dp0"
 
 echo =================================================================
-echo   GP Retail ERP - One-Click Auto-Start Installer
+echo   Vynerix - One-Click Auto-Start Installer
 echo =================================================================
 echo.
 
@@ -37,7 +37,7 @@ echo [1/3] Clearing older service instances...
 powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 5001 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess | Where-Object { $_ -gt 0 } | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }" >nul 2>nul
 
 echo [2/3] Configuring Windows Startup (starts automatically when PC turns on)...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$WshShell = New-Object -ComObject WScript.Shell; $StartupFolder = [Environment]::GetFolderPath('Startup'); $Shortcut = $WshShell.CreateShortcut(\"$StartupFolder\GPRetailPrinterConnector.lnk\"); $Shortcut.TargetPath = 'powershell.exe'; $Shortcut.Arguments = \"-NoProfile -WindowStyle Hidden -Command `\"Start-Process -FilePath '%NODE_EXE%' -ArgumentList 'server.js' -WorkingDirectory '%~dp0' -WindowStyle Hidden`\"\"; $Shortcut.WorkingDirectory = '%~dp0'; $Shortcut.IconLocation = '%SystemRoot%\System32\shell32.dll,13'; $Shortcut.Save()" >nul 2>nul
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$WshShell = New-Object -ComObject WScript.Shell; $StartupFolder = [Environment]::GetFolderPath('Startup'); Remove-Item \"$StartupFolder\GPRetailPrinterConnector.lnk\" -Force -ErrorAction SilentlyContinue; $Shortcut = $WshShell.CreateShortcut(\"$StartupFolder\VynerixPrinterConnector.lnk\"); $Shortcut.TargetPath = 'powershell.exe'; $Shortcut.Arguments = \"-NoProfile -WindowStyle Hidden -Command `\"Start-Process -FilePath '%NODE_EXE%' -ArgumentList 'server.js' -WorkingDirectory '%~dp0' -WindowStyle Hidden`\"\"; $Shortcut.WorkingDirectory = '%~dp0'; $Shortcut.IconLocation = '%SystemRoot%\System32\shell32.dll,13'; $Shortcut.Save()" >nul 2>nul
 
 echo [3/3] Starting Silent Printer Service right now...
 powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath '%NODE_EXE%' -ArgumentList 'server.js' -WorkingDirectory '%~dp0' -WindowStyle Hidden"

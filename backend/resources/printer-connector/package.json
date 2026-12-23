@@ -1,7 +1,7 @@
 {
   "name": "erp-printer-connector",
-  "version": "2.0.0",
-  "description": "GP Retail ERP Silent Printer Connector Service",
+  "version": "2.1.0",
+  "description": "Vynerix Silent Printer Connector Service",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -10,7 +10,7 @@
   "dependencies": {
     "ws": "^8.18.0"
   },
-  "author": "GP Retail",
+  "author": "Vynerix",
   "license": "ISC",
   "engines": {
     "node": ">=20.0.0"

@@ -40,11 +40,11 @@ class SettingsController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
-                'fileName' => 'erp-printer-connector.zip',
+                'fileName' => 'vynerix-printer-connector.zip',
                 'type' => 'ZIP Archive',
                 'installHint' => 'Extract ZIP and run run.bat on Windows or run.sh on macOS/Linux. Select printers in terminal for silent printing.',
                 'service_running' => false,
-                'version' => '2.0.0',
+                'version' => '2.1.0',
                 'platform' => PHP_OS_FAMILY,
             ],
         ]);
@@ -97,7 +97,7 @@ class SettingsController extends Controller
                 $zip->addFromString('trusted_sites.json', json_encode(['origins' => $sites], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
             } else {
                 // Fallback default readme
-                $zip->addFromString('README.txt', "GP Retail Silent Printer Connector\nRun node server.js on port 5001");
+                $zip->addFromString('README.txt', "Vynerix Silent Printer Connector\nRun node server.js on port 5001");
             }
             $zip->close();
         }
@@ -109,9 +109,9 @@ class SettingsController extends Controller
             ], 500);
         }
 
-        return response()->download($tempZipPath, 'erp-printer-connector.zip', [
+        return response()->download($tempZipPath, 'vynerix-printer-connector.zip', [
             'Content-Type' => 'application/zip',
-            'Content-Disposition' => 'attachment; filename="erp-printer-connector.zip"',
+            'Content-Disposition' => 'attachment; filename="vynerix-printer-connector.zip"',
             'Cache-Control' => 'no-cache, no-store, must-revalidate',
         ])->deleteFileAfterSend(true);
     }

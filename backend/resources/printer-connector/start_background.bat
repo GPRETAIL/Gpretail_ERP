@@ -1,9 +1,9 @@
 @echo off
-title GP Retail ERP - Start Background Printer Service
+title Vynerix - Start Background Printer Service
 cd /d "%~dp0"
 
 echo =================================================================
-echo   GP Retail ERP - Silent Printer Service (Background Mode)
+echo   Vynerix - Silent Printer Service (Background Mode)
 echo =================================================================
 echo.
 

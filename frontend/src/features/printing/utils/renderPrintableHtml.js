@@ -100,12 +100,10 @@ const scopeBodySelector = (cssText, scopeClass) =>
 
 let scopeCounter = 0;
 
-export const renderPrintableHtmlToImageJob = async (
-  html,
-  { scale = DEFAULT_RENDER_SCALE } = {}
-) => {
+/** Puts the printable's styles and `pick`ed content into this page, out of sight. The caller removes the container. */
+const mountPrintable = (html, pick) => {
   const parsedDoc = new DOMParser().parseFromString(String(html || ""), "text/html");
-  const sourceTarget = parsedDoc.querySelector(".receipt") || parsedDoc.body;
+  const sourceTarget = pick(parsedDoc);
   // A <body> with no children is still a truthy DOM node, not null - rasterizing it would
   // silently produce a blank page/print instead of surfacing the real problem (empty input).
   if (!sourceTarget || sourceTarget.children.length === 0) {
@@ -138,11 +136,84 @@ export const renderPrintableHtmlToImageJob = async (
   const renderTarget = document.importNode(sourceTarget, true);
   container.appendChild(renderTarget);
   document.body.appendChild(container);
+  return { container, renderTarget };
+};
 
+const waitForLayout = async (container) => {
+  await waitForImages(container);
+  // Two rAFs: one to let images just marked complete actually paint, one to let layout settle.
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+};
+
+const A4_WIDTH_MM = 210;
+const A4_HEIGHT_MM = 297;
+const A4_MARGIN_MM = 14; // same as the A4 invoice's @page margin, so both ways of printing match
+const A4_RENDER_SCALE = 3; // 288 DPI
+
+/** Where each page starts and ends. A block (row, totals, QR) that would be cut moves whole to the next page. */
+export const splitIntoPages = (totalHeight, pageHeight, blocks) => {
+  const pages = [];
+  let start = 0;
+  while (totalHeight - start > 1) {
+    let end = Math.min(start + pageHeight, totalHeight);
+    if (end < totalHeight) {
+      let cut;
+      do {
+        const limit = end;
+        cut = blocks.find((b) => b.top < limit - 0.5 && b.bottom > limit + 0.5 && b.top > start + 1 && b.bottom - b.top < pageHeight / 2);
+        if (cut) end = cut.top;
+      } while (cut);
+    }
+    pages.push({ start, end });
+    start = end;
+  }
+  return pages;
+};
+
+/** An A4 bill as one image per 210 x 297 mm sheet, margins included. */
+export const renderPrintableHtmlToA4Pages = async (html, { scale = A4_RENDER_SCALE } = {}) => {
+  const { container, renderTarget } = mountPrintable(html, (doc) => doc.body);
+  const contentWidth = Math.floor((A4_WIDTH_MM - 2 * A4_MARGIN_MM) * PX_PER_MM);
+  container.style.width = `${contentWidth}px`;
+  container.style.padding = "0";
+  renderTarget.style.margin = "0"; // it is a <body>: the browser's own 8px margin would push the last line off the image
   try {
-    await waitForImages(container);
-    // Two rAFs: one to let images just marked complete actually paint, one to let layout settle.
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await waitForLayout(container);
+    const root = renderTarget.getBoundingClientRect();
+    const height = Math.max(1, renderTarget.scrollHeight);
+    const blocks = Array.from(renderTarget.querySelectorAll("*")).map((el) => {
+      const rect = el.getBoundingClientRect();
+      return { top: rect.top - root.top, bottom: rect.bottom - root.top };
+    });
+    const source = await html2canvas(renderTarget, {
+      scale, useCORS: true, backgroundColor: "#ffffff", width: contentWidth, height, logging: false,
+    });
+
+    const margin = Math.round(A4_MARGIN_MM * PX_PER_MM * scale);
+    return splitIntoPages(height, (A4_HEIGHT_MM - 2 * A4_MARGIN_MM) * PX_PER_MM, blocks).map(({ start, end }) => {
+      const page = document.createElement("canvas");
+      page.width = Math.round(A4_WIDTH_MM * PX_PER_MM * scale);
+      page.height = Math.round(A4_HEIGHT_MM * PX_PER_MM * scale);
+      const ctx = page.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, page.width, page.height);
+      const top = Math.round(start * scale);
+      const slice = Math.min(source.height, Math.round(end * scale)) - top;
+      ctx.drawImage(source, 0, top, source.width, slice, margin, margin, source.width, slice);
+      return { imageDataUrl: page.toDataURL("image/png"), pageWidthMm: A4_WIDTH_MM, pageHeightMm: A4_HEIGHT_MM };
+    });
+  } finally {
+    container.remove();
+  }
+};
+
+export const renderPrintableHtmlToImageJob = async (
+  html,
+  { scale = DEFAULT_RENDER_SCALE } = {}
+) => {
+  const { container, renderTarget } = mountPrintable(html, (doc) => doc.querySelector(".receipt") || doc.body);
+  try {
+    await waitForLayout(container);
 
     const widthPx = Math.max(1, renderTarget.scrollWidth || renderTarget.offsetWidth || 280);
     const heightPx = Math.max(1, renderTarget.scrollHeight || renderTarget.offsetHeight || 600);

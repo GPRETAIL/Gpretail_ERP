@@ -2,7 +2,7 @@
 cd "$(dirname "$0")"
 
 echo "================================================================="
-echo "  GP Retail ERP - Silent Printer Connector Service"
+echo "  Vynerix - Silent Printer Connector Service"
 echo "================================================================="
 echo ""
 

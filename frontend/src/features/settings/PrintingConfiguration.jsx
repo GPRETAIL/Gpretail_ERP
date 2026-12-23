@@ -183,7 +183,7 @@ export default function PrintingConfiguration() {
       const fileName =
         parseFileNameFromDisposition(disposition) ||
         installerMeta?.fileName ||
-        "erp-printer-connector.zip";
+        "vynerix-printer-connector.zip";
 
       const blob =
         response.data instanceof Blob
@@ -314,7 +314,7 @@ export default function PrintingConfiguration() {
 
           <Stack spacing={1.5} sx={{ mt: 2 }}>
             <Box sx={{ ...innerBoxSx, fontSize: 10.5, color: "text.secondary" }}>
-              <Box><Box component="b">Connector:</Box> {printer?.name || "ERP Printer Connector"}</Box>
+              <Box><Box component="b">Connector:</Box> {printer?.name || "Vynerix Printer Connector"}</Box>
               <Box><Box component="b">Service URL:</Box> {printer?.url || DEFAULT_PRINTER_SERVICE_URL}</Box>
               <Box><Box component="b">Detected on this machine:</Box> {checkingService ? "Checking..." : servicePresent ? "Yes" : "No"}</Box>
               <Box><Box component="b">Configured printer:</Box> {selectedPrinterName || "Not reported"}</Box>

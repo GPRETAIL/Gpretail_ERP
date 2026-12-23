@@ -2,12 +2,13 @@ import { TYPE } from "@/shared/theme/typeScale";
 import BillingDateChangers from "./BillingDateChangers";
 import CouponRuleEditor from "./CouponRuleEditor";
 import { isTenantAdmin } from "@/features/auth/utils/accessControl";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Eye, RotateCcw, Save, Minus, Plus, X } from "lucide-react";
 import { useSelector } from "react-redux";
 import { toast } from "react-toastify";
 import api from "@/shared/api/apiClient";
 import { fetchReceiptCompanyInfo } from "@/features/printing/utils/receiptCompanyInfo";
+import { buildPosSaleReceiptHtml } from "@/features/printing/utils/posReceiptHtml";
 import { salesSettingsSectionPatch } from "@/features/sales/customisation/utils/salesSettingsSections";
 import {
   buildSalesReceiptGeneralLayout,
@@ -334,7 +335,7 @@ const SizeOption = ({ option, selected, onSelect }) => (
     }}
   >
     <Typography sx={{ fontSize: 12.25, fontWeight: 600, color: "inherit" }}>{option.label}</Typography>
-    <Typography sx={{ mt: 0.5, fontSize: TYPE.small, color: selected ? "primary.main" : "text.secondary" }}>Receipt size</Typography>
+    <Typography sx={{ mt: 0.5, fontSize: TYPE.small, color: selected ? "primary.main" : "text.secondary" }}>{option.description || "Receipt size"}</Typography>
   </Button>
 );
 
@@ -378,6 +379,42 @@ const PreviewMetaLine = ({ line }) => {
       <PreviewMetaInlineGroup items={leftItems} align="left" />
       <PreviewMetaInlineGroup items={centerItems} align="center" />
       <PreviewMetaInlineGroup items={rightItems} align="right" />
+    </Box>
+  );
+};
+
+const A4_PAGE_PX = { width: 794, height: 1123, margin: 53 }; // 210 x 297 mm with the invoice's 14 mm margin
+
+/** The invoice that prints, shown as a whole A4 sheet shrunk to the width available. */
+const A4InvoicePreview = ({ html }) => {
+  const [width, setWidth] = useState(0);
+  const measure = useCallback((node) => {
+    if (!node || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const scale = width ? Math.min(1, width / A4_PAGE_PX.width) : 0.5;
+
+  return (
+    <Box sx={{ ...baseCardSx, height: "100%", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+      <Box sx={{ flexShrink: 0, borderBottom: 1, borderColor: "divider", bgcolor: "action.hover", px: 2, py: 1.5 }}>
+        <Typography sx={{ fontSize: 12.25, fontWeight: 600, color: "text.primary" }}>Receipt Preview</Typography>
+        <Typography sx={{ fontSize: TYPE.small, color: "text.secondary" }}>Sample bill on A4 paper (210 x 297 mm)</Typography>
+      </Box>
+      <Box role="region" aria-label="Receipt preview contents" tabIndex={0} sx={{ flex: 1, minHeight: 0, overflow: "auto", bgcolor: "action.hover", p: "14px" }}>
+        <Box ref={measure} sx={{ width: "100%" }}>
+          <Box sx={{ width: A4_PAGE_PX.width * scale, height: A4_PAGE_PX.height * scale, mx: "auto", overflow: "hidden", boxShadow: 2, bgcolor: "#ffffff" }}>
+            <Box
+              component="iframe"
+              title="A4 invoice preview"
+              sandbox=""
+              srcDoc={html.replace("</style>", `@media screen { body { padding: ${A4_PAGE_PX.margin}px !important; } }</style>`)}
+              sx={{ width: A4_PAGE_PX.width, height: A4_PAGE_PX.height, border: 0, transform: `scale(${scale})`, transformOrigin: "0 0" }}
+            />
+          </Box>
+        </Box>
+      </Box>
     </Box>
   );
 };
@@ -527,17 +564,19 @@ const ReceiptPreview = ({ companyInfo, settings }) => {
     };
   }, [billBarcode, companyInfo.storeName, previewNetAmount, settings]);
 
-  // Older installations may still print A4; keep their saved settings intact while
-  // directing sheet-layout editing to the dedicated designer.
   if (String(settings.receiptWidthInches || "").toUpperCase() === "A4") {
+    const taxable = previewItems.map((item) => ({ ...item, baseAmount: item.amount - item.taxAmount }));
+    const sum = (key) => taxable.reduce((value, item) => value + Number(item[key] || 0), 0);
     return (
-      <Box sx={{ ...baseCardSx, p: 2.5 }}>
-        <Box sx={{ display: "flex", alignItems: "center" }}>
-          <Typography sx={{ fontSize: 12.25, fontWeight: 600 }}>Sheet receipt layouts</Typography>
-          <InfoHint label="About Sheet receipt layouts">Manage sheet sizes and previews in Document Invoices. Your saved print size is preserved.</InfoHint>
-        </Box>
-        <Typography component="a" href="/sales/receipt-formats" sx={{ display: "inline-block", mt: 1, color: "primary.main", fontSize: 12 }}>Open Document Invoices</Typography>
-      </Box>
+      <A4InvoicePreview
+        html={buildPosSaleReceiptHtml({
+          storeName: sampleStoreName, storeAddress: sampleAddress, storePhone: samplePhone, storeGstNo: sampleGst,
+          billNo: billBarcode, billBarcode, billCodeMarkup, paymentQrMarkup, dateTime: sampleDate,
+          cashierName: "Admin", counterName: "Main Counter", customerName: "Walking customer", paymentMethod,
+          items: taxable, billAmount: sum("baseAmount") + sum("discountAmount"), discountAmount: sum("discountAmount"),
+          taxAmount: sum("taxAmount"), total: sum("amount"), paidAmount: sum("amount"), message: settings.thankYouMessage,
+        }, settings)}
+      />
     );
   }
 
@@ -1321,8 +1360,8 @@ export default function SalesSettingsEditor({ section = "sales", onDirtyChange }
 
           <Box sx={{ ...baseCardSx, p: 2.5 }}>
             <Typography component="label" sx={fieldLabelSx}>Receipt Size</Typography>
-            <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { sm: "1fr 1fr", xl: "repeat(4, 1fr)" } }}>
-              {SALES_RECEIPT_SIZE_OPTIONS.filter((option) => option.value !== "A4").map((option) => (
+            <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { sm: "1fr 1fr", xl: "repeat(5, 1fr)" } }}>
+              {SALES_RECEIPT_SIZE_OPTIONS.map((option) => (
                 <SizeOption
                   key={option.value}
                   option={option}
@@ -1332,7 +1371,9 @@ export default function SalesSettingsEditor({ section = "sales", onDirtyChange }
               ))}
             </Box>
             <Typography sx={{ mt: 1.5, borderRadius: "10.5px", border: "1px dashed", borderColor: "divider", bgcolor: "action.hover", px: 2, py: 1.5, fontSize: TYPE.small, lineHeight: 1.4, color: "text.secondary" }}>
-              Leave all sizes unselected to keep the current default receipt size.
+              {settings.receiptWidthInches === "A4"
+                ? "Bills print as a tax invoice on A4 paper (210 x 297 mm). It has its own layout, so Receipt / Invoice Format and the column choices apply to the inch sizes only. To print without the print dialog, set your A4 printer's function to A4 size in Settings > Printing Configuration."
+                : "Leave all sizes unselected to keep the current default receipt size."}
             </Typography>
           </Box>
 

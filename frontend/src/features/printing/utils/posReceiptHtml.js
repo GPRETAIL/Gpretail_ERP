@@ -354,7 +354,7 @@ const buildA4SaleInvoiceHtml = (receiptData, customization) => {
   const paymentQrMarkup = receiptData.paymentQrMarkup || "";
 
   return `<!DOCTYPE html><html><head><title>Tax Invoice #${escapeHtml(receiptData.billNo)}</title><style>
-    @page { margin: 14mm; }
+    @page { size: A4; margin: 14mm; }
     * { box-sizing: border-box; }
     body { font-family: ${getSalesReceiptFontCss(customization?.receiptFontFamily)}; margin: 0; padding: 0; color: #1f2937; background: #ffffff; font-size: 12px; }
     .invoice { width: 100%; }
@@ -446,7 +446,7 @@ const buildA4SaleInvoiceHtml = (receiptData, customization) => {
     <div class="footer">
       <div class="terms">${escapeHtml(receiptData.message || DEFAULT_SALES_RECEIPT_MESSAGE)}</div>
       <div class="signature">
-        ${paymentQrMarkup ? `<div class="qr-wrap">${paymentQrMarkup}<div>Scan to Pay</div></div>` : ""}
+        ${paymentQrMarkup ? `<div class="qr-wrap">${paymentQrMarkup}</div>` : ""}
         <div class="sig-line"></div>
         <div>Authorized Signatory</div>
       </div>

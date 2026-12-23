@@ -234,7 +234,7 @@ const connectCandidateUrl = async (url) =>
       attachSocketHandlers(ws);
       resolve({
         type: "local_service",
-        name: "GP Retail Printer Service",
+        name: "Vynerix Printer Service",
         url,
         serviceVersion: latestServiceVersion || "",
       });
@@ -244,7 +244,7 @@ const connectCandidateUrl = async (url) =>
       if (done) return;
       done = true;
       clearTimeout(timer);
-      reject(new Error(`Unable to connect to GP Retail Printer Service on ${url}.`));
+      reject(new Error(`Unable to connect to Vynerix Printer Service on ${url}.`));
     };
 
     ws.onclose = () => {
@@ -259,7 +259,7 @@ export const connectLocalPrinterService = async () => {
   if (socket && socket.readyState === WebSocket.OPEN) {
     return {
       type: "local_service",
-      name: "GP Retail Printer Service",
+      name: "Vynerix Printer Service",
       url: activeWsUrl,
       serviceVersion: latestServiceVersion || "",
     };
@@ -278,7 +278,7 @@ export const connectLocalPrinterService = async () => {
         lastError = err;
       }
     }
-    throw lastError || new Error("Unable to connect to GP Retail Printer Service on any local endpoint.");
+    throw lastError || new Error("Unable to connect to Vynerix Printer Service on any local endpoint.");
   })().finally(() => {
     openPromise = null;
   });

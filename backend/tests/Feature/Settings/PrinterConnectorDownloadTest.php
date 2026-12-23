@@ -22,6 +22,8 @@ class PrinterConnectorDownloadTest extends TestCase
         $zip = new \ZipArchive;
         $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()));
         $this->assertNotFalse($zip->locateName('install_node.ps1'));
+        $this->assertStringContainsString('Vynerix', $zip->getFromName('README.md'));
+        $this->assertDoesNotMatchRegularExpression('/GP Retail/i', $zip->getFromName('README.md').$zip->getFromName('server.js').$zip->getFromName('run.bat'));
         foreach (['install_autostart.bat', 'run.bat', 'start_background.bat'] as $script) {
             $this->assertStringContainsString('install_node.ps1', $zip->getFromName($script), $script);
         }

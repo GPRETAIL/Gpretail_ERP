@@ -1,5 +1,5 @@
 /**
- * GP Retail ERP - Local Silent Printer Connector Service
+ * Vynerix - Local Silent Printer Connector Service
  * 
  * Runs a local WebSocket server on ws://127.0.0.1:5001 (and ws://localhost:5001)
  * to enable instant, silent printing directly to USB, thermal receipt, and label printers
@@ -75,7 +75,7 @@ const logDebug = (line) => {
     fs.appendFileSync(DEBUG_LOG_FILE, `[${new Date().toISOString()}] ${line}\n`);
   } catch {}
 };
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 const isWindows = process.platform === 'win32';
 
 process.on('uncaughtException', (err) => {
@@ -257,7 +257,9 @@ async function executeSilentPrint(payload) {
   const labelData = payload.Label || payload.label;
   const imageDataUrl = labelData?.imageDataUrl || labelData?.dataUrl;
   logDebug(`Job received: docType=${payload.DocumentType || payload.documentType} printerFunction=${payload.PrinterFunction || payload.printerFunction} labelKind=${typeof labelData === "object" ? labelData?.kind : typeof labelData} hasLabelPages=${Array.isArray(labelData?.pages)} hasImageDataUrl=${!!imageDataUrl} imageDataUrlLen=${imageDataUrl ? String(imageDataUrl).length : 0} hasReceipt=${!!(payload.Receipt || payload.receipt)} hasMessage=${!!(payload.Message || payload.message)} messageLen=${String(payload.Message || payload.message || "").length}`);
-  const isReceiptOrLabel = Boolean(imageDataUrl || labelData || /receipt|label|pos/i.test(payload.DocumentType || payload.documentType || ''));
+  // An A4 bill is sent as page images too, but belongs on the printer routed to "A4 size".
+  const isA4Job = String(payload.PrinterFunction || payload.printerFunction || '').trim().toLowerCase() === 'a4';
+  const isReceiptOrLabel = !isA4Job && Boolean(imageDataUrl || labelData || /receipt|label|pos/i.test(payload.DocumentType || payload.documentType || ''));
 
   const systemPrinters = await getSystemPrinters();
 
@@ -371,9 +373,20 @@ $pageH = [int]$meta.pageH
 $offsetX = [int]$meta.offsetX
 $offsetY = [int]$meta.offsetY
 
+# A page the printer already knows (A4) uses the printer's own paper, so its tray and size are right.
+$ownPaper = $null
+if ($meta.useOwnPaper) {
+    try {
+        $ownPaper = $doc.PrinterSettings.PaperSizes | Where-Object { [Math]::Abs($_.Width - $printableW) -le 4 -and [Math]::Abs($_.Height - $pageH) -le 4 } | Select-Object -First 1
+    } catch {}
+}
 try {
-    $rollSize = New-Object System.Drawing.Printing.PaperSize("CustomLabel", [int]$printableW, [int]$pageH)
-    $doc.DefaultPageSettings.PaperSize = $rollSize
+    if ($ownPaper) {
+        $doc.DefaultPageSettings.PaperSize = $ownPaper
+        $doc.DefaultPageSettings.Landscape = $false
+    } else {
+        $doc.DefaultPageSettings.PaperSize = New-Object System.Drawing.Printing.PaperSize("CustomLabel", [int]$printableW, [int]$pageH)
+    }
 } catch {}
 
 $script:pageIndex = 0
@@ -384,6 +397,10 @@ $doc.add_PrintPage({
     $e.Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
     $e.Graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
     $e.Graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::None
+    if ($meta.useOwnPaper) {
+        # Drawing starts at the edge of the printable area, not of the sheet: move back by that much.
+        $e.Graphics.TranslateTransform(-$e.PageSettings.HardMarginX, -$e.PageSettings.HardMarginY)
+    }
     $e.Graphics.DrawImage($img, [int]$offsetX, [int]$offsetY, [int]$printableW, [int]$pageH)
     $img.Dispose()
     $script:pageIndex++
@@ -403,6 +420,7 @@ $doc.Dispose()
           pageH: pageHHundredths,
           offsetX: marginLeftHundredths,
           offsetY: marginTopHundredths,
+          useOwnPaper: isA4Job,
         },
         { tempDir, prefix: 'print_job_labels', timestamp, timeoutMs: 30000, extraCleanupPaths: pageImagePaths }
       );
@@ -461,7 +479,7 @@ public class RawPrinterHelper {
         if (!OpenPrinter(printerName, out hPrinter, IntPtr.Zero)) return false;
         try {
             DOCINFOA di = new DOCINFOA();
-            di.pDocName = "GP Retail ESC/POS Receipt";
+            di.pDocName = "Vynerix ESC/POS Receipt";
             di.pDataType = "RAW";
             if (!StartDocPrinter(hPrinter, 1, di)) return false;
             try {
@@ -704,7 +722,7 @@ async function printReceiptViaGdi(receipt, targetPrinterName, timestamp, tempDir
     return { success: true, message: 'Non-Windows receipt print' };
   }
 
-  const storeName = String(receipt.StoreName || receipt.storeName || 'GP RETAIL ERP').trim();
+  const storeName = String(receipt.StoreName || receipt.storeName || 'Vynerix').trim();
   const storeAddress = String(receipt.StoreAddress || receipt.storeAddress || '').trim();
   const storePhone = String(receipt.StorePhone || receipt.storePhone || '').trim();
   const storeGst = String(receipt.StoreGstNo || receipt.storeGstNo || '').trim();
@@ -1118,7 +1136,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
       status: 'ONLINE',
-      service: 'GP Retail ERP Silent Printer Connector',
+      service: 'Vynerix Silent Printer Connector',
       version: VERSION,
       platform: os.platform(),
       timestamp: new Date().toISOString(),
@@ -1270,7 +1288,7 @@ if (require.main === module) {
   }
   server.listen(PORT, '127.0.0.1', () => {
     console.log('================================================================');
-    console.log(`  GP Retail ERP Silent Printer Connector v${VERSION}`);
+    console.log(`  Vynerix Silent Printer Connector v${VERSION}`);
     console.log(`  WebSocket Server running on: ws://127.0.0.1:${PORT}`);
     console.log(`  Status: Ready for Silent Printing`);
     console.log('================================================================');

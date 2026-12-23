@@ -34,11 +34,23 @@ const shouldRenderReceiptAsImage = (job) =>
       /receipt/i.test(String(job?.docType || ""))
   );
 
-const resolvePrinterFunction = (job) => {
+// The receipt says which paper it was built for; the store's setting answers for callers that don't.
+const isA4Receipt = (job, customization) =>
+  String(job?.receiptData?.paperSize || customization?.receiptWidthInches || "").toUpperCase() === "A4";
+
+const resolvePrinterFunction = (job, a4 = false) => {
   const explicit = String(job?.printerFunction || "").trim().toLowerCase();
   if (explicit) return explicit;
+  if (a4) return "a4";
   if (/receipt/i.test(String(job?.docType || ""))) return "receipt";
   return "a4";
+};
+
+// Names the printer for an A4 bill, because connectors installed before 2.1 send every bill to the receipt printer.
+const a4PrinterConfig = (service) => {
+  const route = (service?.printerRoutes || []).find((r) => String(r?.printer_function || "").toLowerCase() === "a4");
+  const name = route?.printer_name || service?.selectedPrinterName;
+  return name ? { printer_name: name, printer_type: "a4" } : null;
 };
 
 let jobCounter = 0;
@@ -50,6 +62,8 @@ export const PrintProvider = ({ children }) => {
   const [serviceDetected, setServiceDetected] = useState(false);
   const [jobs, setJobs] = useState([]);
   const processingRef = useRef(false);
+  const printerRef = useRef(null);
+  useEffect(() => { printerRef.current = printer; }, [printer]);
   const cancelledRef = useRef(new Set());
   const setLocalPrintingEnabled = useCallback((enabled) => {
     localStorage.setItem("vynerix.localPrintingEnabled", String(enabled));
@@ -79,7 +93,7 @@ export const PrintProvider = ({ children }) => {
     const next = {
       ...info,
       type: "local_service",
-      name: info?.name || "GP Retail Printer Service",
+      name: info?.name || "Vynerix Printer Service",
       printers: Array.isArray(printerInfo?.printers) ? printerInfo.printers : [],
       selectedPrinterName: String(printerInfo?.selectedPrinterName || "").trim(),
       selectedPrinterNames: Array.isArray(printerInfo?.selectedPrinterNames)
@@ -212,8 +226,21 @@ export const PrintProvider = ({ children }) => {
           let receiptData = job.receiptData;
           let label = job.label;
           let escposHandled = false;
+          const a4 = shouldRenderReceiptAsImage(job) && isA4Receipt(job, loadSalesReceiptCustomization(job.companyId));
 
-          if (shouldRenderReceiptAsImage(job)) {
+          if (a4) {
+            // Full A4 sheets. No fallback to the plain receipt below: that one is for a paper roll.
+            const { renderPrintableHtmlToA4Pages } = await import("@/features/printing/utils/renderPrintableHtml");
+            html = "";
+            receiptData = null;
+            label = {
+              kind: "rendered_sheet_v1",
+              jobName: String(job.label || "Invoice").trim() || "Invoice",
+              pages: await renderPrintableHtmlToA4Pages(job.html),
+            };
+          }
+
+          if (!a4 && shouldRenderReceiptAsImage(job)) {
             try {
               const customization = loadSalesReceiptCustomization(job.companyId);
               if (isEscposReceiptEligible(job.receiptData, customization)) {
@@ -234,7 +261,7 @@ export const PrintProvider = ({ children }) => {
             }
           }
 
-          if (!escposHandled && shouldRenderReceiptAsImage(job)) {
+          if (!a4 && !escposHandled && shouldRenderReceiptAsImage(job)) {
             try {
               // Native ESC/POS jobs never need the large HTML rasterizer.
               // Load it only when a receipt actually requires image printing.
@@ -266,8 +293,8 @@ export const PrintProvider = ({ children }) => {
             copies: totalCopies,
             docType: job.docType || "generic",
             companyId: job.companyId,
-            printerConfig: job.printerConfig || null,
-            printerFunction: resolvePrinterFunction(job),
+            printerConfig: job.printerConfig || (a4 ? a4PrinterConfig(printerRef.current) : null),
+            printerFunction: resolvePrinterFunction(job, a4),
             user: {
               id: authUser?.id,
               name: authUser?.name,

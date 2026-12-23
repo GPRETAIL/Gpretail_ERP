@@ -1,6 +1,6 @@
-# GP Retail ERP - Silent Printer Connector
+# Vynerix - Silent Printer Connector
 
-The Silent Printer Connector enables **instant, silent printing** from GP Retail ERP directly to local thermal receipt printers, barcode label printers, and A4 printers without showing browser print preview popups.
+The Silent Printer Connector enables **instant, silent printing** from Vynerix directly to local thermal receipt printers, barcode label printers, and A4 printers without showing browser print preview popups.
 
 ## How To Use
 

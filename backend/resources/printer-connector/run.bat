@@ -1,9 +1,9 @@
 @echo off
-title GP Retail ERP - Silent Printer Connector
+title Vynerix - Silent Printer Connector
 cd /d "%~dp0"
 
 echo =================================================================
-echo   GP Retail ERP - Silent Printer Connector Service
+echo   Vynerix - Silent Printer Connector Service
 echo =================================================================
 echo.
 

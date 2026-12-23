@@ -14,7 +14,7 @@ export const SALES_RECEIPT_SIZE_OPTIONS = [
   { value: "3.0", label: '3.0"' },
   { value: "3.5", label: '3.5"' },
   { value: "4.0", label: '4.0"' },
-  { value: "A4", label: "A4" },
+  { value: "A4", label: "A4", description: "Full page invoice" },
 ];
 
 export const DEFAULT_SALES_RECEIPT_MESSAGE = [

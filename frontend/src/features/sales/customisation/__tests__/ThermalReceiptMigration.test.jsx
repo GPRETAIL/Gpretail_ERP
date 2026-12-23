@@ -104,3 +104,15 @@ it("opens an expanded, scrollable receipt preview without changing saved setting
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(api.put).not.toHaveBeenCalled();
 });
+
+it("offers A4, previews the tax invoice that prints, and saves it", async () => {
+  renderEditor();
+  await waitFor(() => expect(screen.getByPlaceholderText("Enter the closing message shown at the end of the receipt").value).toBe("Existing shop message"));
+  fireEvent.click(screen.getByRole("button", { name: "A4 Full page invoice" }));
+  const page = screen.getByTitle("A4 invoice preview").getAttribute("srcdoc");
+  expect(page).toContain("TAX INVOICE");
+  expect(page).toContain("Existing shop message");
+  expect(screen.getByText(/Bills print as a tax invoice on A4 paper/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
+  await waitFor(() => expect(api.put).toHaveBeenCalledWith("/sales-customization", expect.objectContaining({ receiptWidthInches: "A4" })));
+});

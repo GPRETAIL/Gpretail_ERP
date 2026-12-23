@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderPrintableHtmlToImageJob } from "@/features/printing/utils/renderPrintableHtml";
+import { renderPrintableHtmlToImageJob, splitIntoPages } from "@/features/printing/utils/renderPrintableHtml";
 
 /**
  * renderPrintableHtmlToImageJob parses the receipt markup and imports it into the MAIN document
@@ -178,5 +178,21 @@ describe("renderPrintableHtmlToImageJob", () => {
 
     expect(written[idxAt(8, 8)]).toBe(128); // inside the QR region - untouched
     expect(written[idxAt(0, 0)]).toBe(0); // outside the QR region - binarized (128 < threshold 200)
+  });
+});
+
+describe("splitIntoPages", () => {
+  it("keeps a short bill on one page", () => {
+    expect(splitIntoPages(400, 1000, [{ top: 0, bottom: 400 }])).toEqual([{ start: 0, end: 400 }]);
+  });
+
+  it("moves a row that would be cut to the next page, and loses nothing", () => {
+    const rows = Array.from({ length: 50 }, (_, i) => ({ top: i * 47, bottom: (i + 1) * 47 }));
+    const pages = splitIntoPages(2350, 1000, [{ top: 0, bottom: 2350 }, ...rows]);
+    expect(pages).toEqual([{ start: 0, end: 987 }, { start: 987, end: 1974 }, { start: 1974, end: 2350 }]);
+  });
+
+  it("cuts a block taller than half a page rather than leaving a gap", () => {
+    expect(splitIntoPages(1500, 1000, [{ top: 300, bottom: 1500 }])[0]).toEqual({ start: 0, end: 1000 });
   });
 });

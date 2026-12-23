@@ -41,7 +41,7 @@ function getPrinters() {
 
 async function main() {
   console.log('====================================================');
-  console.log('  GP Retail ERP - Printer Configuration Terminal');
+  console.log('  Vynerix - Printer Configuration Terminal');
   console.log('====================================================\n');
   console.log('Detecting installed printers on this machine...\n');
 
