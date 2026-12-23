@@ -183,9 +183,10 @@ class PosSaleController extends Controller
         $storeId = $this->resolveStoreId($request, 1);
 
         $allowWithoutStock = StockRules::allowsSaleWithoutStock((int) $storeId);
+        $brandId = (int) $request->input('brand_id');
         // Active products matching the search (name, code or barcode); used for stock rows and, below, for items with no stock row yet.
-        $matchSearch = function ($q) use ($search) {
-            $q->where('is_active', true);
+        $matchSearch = function ($q) use ($search, $brandId) {
+            $q->where('is_active', true)->when($brandId > 0, fn ($match) => $match->where('brand_id', $brandId));
             if ($search) {
                 $q->where(fn ($match) => $match->where('name', 'like', "%{$search}%")
                     ->orWhere('code', 'like', "%{$search}%")->orWhere('barcode', 'like', "%{$search}%"));
@@ -197,11 +198,10 @@ class PosSaleController extends Controller
             ->whereHas('product', $matchSearch);
 
         // POSSales.jsx does live search-as-you-type (small, frequent
-        // requests - the 50 cap keeps those fast); POSOld.jsx instead
-        // pre-loads the whole in-stock catalog once for client-side
-        // filtering, so it needs the same all=true escape hatch every
-        // other list endpoint in this app already supports.
-        $limit = $request->boolean('all') ? 2000 : 50;
+        // requests - the 50 cap keeps those fast); LegacyPos.jsx instead
+        // pre-loads the catalog (all=true) for client-side filtering, and in
+        // a shop with more than that searches the rest with ?limit=200.
+        $limit = $request->boolean('all') ? 2000 : min(200, max(1, (int) $request->input('limit', 50)));
         $stocks = $query->orderBy('id')->limit($limit)->get();
 
         if ($allowWithoutStock && $stocks->count() < $limit) {
@@ -229,8 +229,8 @@ class PosSaleController extends Controller
             }
         }
 
-        // The old counter screen (all=true) says so when the shop has more products than it lists.
-        $capped = $request->boolean('all') && $stocks->count() >= $limit;
+        // The old counter screen says so when there are more products than it lists.
+        $capped = ($request->boolean('all') || $request->has('limit')) && $stocks->count() >= $limit;
         // Services (stitching, alteration) are always sellable: shown with SERVICE_STOCK, never take stock out.
         $services = Product::with(['tax'])->where('company_id', $storeId)->where('is_service', true)->where($matchSearch)
             ->orderBy('name')->limit($limit)->get();

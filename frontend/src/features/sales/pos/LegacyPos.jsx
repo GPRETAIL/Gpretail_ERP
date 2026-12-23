@@ -17,6 +17,7 @@ import { giftCreditPayload, giftCreditTotal } from "@/features/sales/pos/utils/g
 import {
   POS_OLD_SALE_IMPORT_CONFIG,
   mapCustomerRow,
+  mapStockProduct,
   normalize,
   compactBarcode,
   toNum,
@@ -45,7 +46,7 @@ import { ArrowLeft, ChevronsLeft, Minus, Plus, Printer, X, Search, RotateCcw, Re
 import { toast } from "react-toastify";
 import { useSelector } from "react-redux";
 import api from "@/shared/api/apiClient";
-import fetchAllRows, { warnIfCutShort } from "@/shared/api/fetchAllRows";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import { fetchReceiptCompanyInfo, requireReceiptStoreName, getReceiptCompanyId } from "@/features/printing/utils/receiptCompanyInfo";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
@@ -124,7 +125,6 @@ const LegacyPos = () => {
   const { allowSaleWithoutStock } = useStockRules();
   // A discount over the user's limit: ask for approval (PIN or inbox), then retry the save with its token.
   const [approvalRequirement, setApprovalRequirement] = useState(null);
-  const [productList, setProductList] = useState([]); // { id, barcode, productName, price, mrp, qty, brandName, brandId }
   const [brands, setBrands] = useState([]); // [{ id, name }]
   const [customers, setCustomers] = useState([]);
   const [billNo, setBillNo] = useState(1);
@@ -133,6 +133,8 @@ const LegacyPos = () => {
   // right panel
   const [rightTab, setRightTab] = useState("products"); // products | brands
   const [productSearch, setProductSearch] = useState("");
+  const [partialLoad, setPartialLoad] = useState(0); // counts loads that left products out; 0 when all are here
+  const [searchNote, setSearchNote] = useState({ key: "", text: "" });
   const [selectedBrand, setSelectedBrand] = useState(null);
   const [brandSearch, setBrandSearch] = useState("");
   const [brandDropdownOpen, setBrandDropdownOpen] = useState(false);
@@ -254,42 +256,8 @@ const LegacyPos = () => {
       ]);
 
       setReturnReasons(reasonRows);
-      warnIfCutShort(stockProductsRes, "This screen lists only the first 2,000 products. Use POS Sales to find the others.");
-
-      const stock = (stockProductsRes.data?.data || [])
-        .map((row) => ({
-          id: String(row.id),
-          productId: row.productId ?? row.id,
-          variantId: row.variantId ?? null,
-          isService: Boolean(row.isService),
-          hsnCode: row.hsnCode || "",
-          sellingMode: row.sellingMode || "PIECE",
-          requiresQuantityPrompt: !!row.requiresQuantityPrompt,
-          barcode: row.barcode || "",
-          productName: row.productName || "Unknown",
-          qty: Math.max(0, toNum(row.qty, 0)),
-          cost: toNum(row.cost, 0),
-          price: toNum(row.price || row.mrp, 0),
-          mrp: toNum(row.mrp, 0),
-          tax: toNum(row.tax, 0),
-          taxName: row.taxName || "",
-          taxType: row.taxType || "",
-          brandId: row.brandId || null,
-          brandName: row.brandName || "",
-        }));
-
-      setStockRows(stock);
-
-      // build unique product list for right panel
-      const grouped = new Map();
-      stock.forEach((r) => {
-        const key = normalize(r.productName);
-        if (!key) return;
-        const cur = grouped.get(key) || { ...r, totalQty: 0 };
-        cur.totalQty += r.qty;
-        grouped.set(key, cur);
-      });
-      setProductList(Array.from(grouped.values()).sort((a, b) => a.productName.localeCompare(b.productName)));
+      setStockRows((stockProductsRes.data?.data || []).map(mapStockProduct));
+      setPartialLoad((n) => (stockProductsRes.data?.capped ? n + 1 : 0));
 
       // brands
       const brandRows = brandsRes.data?.data || [];
@@ -2065,13 +2033,50 @@ const LegacyPos = () => {
     ]
   );
 
+  // A shop with more products than were loaded: look for the typed words, or the chosen brand, in all of them.
+  const brandWanted = rightTab === "brands" ? selectedBrand : null;
+  const wantedText = productSearch.trim();
+  const wantedKey = partialLoad && (wantedText || brandWanted) ? `${partialLoad}|${brandWanted || ""}|${wantedText}` : "";
+  useEffect(() => {
+    if (!wantedKey) return undefined;
+    let active = true;
+    const timer = setTimeout(() => {
+      api.get("/pos-sales/stock-products", { params: { limit: 200, ...(wantedText ? { search: wantedText } : {}), ...(brandWanted ? { brand_id: brandWanted } : {}) } })
+        .then((res) => {
+          if (!active) return;
+          const found = (res.data?.data || []).map(mapStockProduct);
+          const keyOf = (row) => `${row.id}|${row.variantId ?? ""}`;
+          const foundKeys = new Set(found.map(keyOf));
+          setStockRows((prev) => [...prev.filter((row) => !foundKeys.has(keyOf(row))), ...found]);
+          setSearchNote({ key: wantedKey, text: res.data?.capped ? "There are more matches. Type more of the name to find the others." : "" });
+        })
+        .catch(() => { if (active) setSearchNote({ key: wantedKey, text: "Could not search all products. Check the connection and type again." }); });
+    }, 300);
+    return () => { active = false; clearTimeout(timer); };
+  }, [brandWanted, wantedKey, wantedText]);
+  const productNote = !partialLoad ? "" : !wantedKey ? "Showing the first 2,000 products. Search to find the others."
+    : searchNote.key === wantedKey ? searchNote.text : "Searching all products...";
+
+  // One line per product name in the right panel.
+  const productList = useMemo(() => {
+    const grouped = new Map();
+    stockRows.forEach((r) => {
+      const key = normalize(r.productName);
+      if (!key) return;
+      const cur = grouped.get(key) || { ...r, totalQty: 0 };
+      cur.totalQty += r.qty;
+      grouped.set(key, cur);
+    });
+    return Array.from(grouped.values()).sort((a, b) => a.productName.localeCompare(b.productName));
+  }, [stockRows]);
+
   /* ─── filtered products for right panel ─── */
   const filteredProducts = useMemo(() => {
     let list = productList;
     if (productSearch) {
       const q = normalize(productSearch);
       list = list.filter(
-        (p) => normalize(p.productName).includes(q) || normalize(p.barcode).includes(q)
+        (p) => normalize(p.productName).includes(q) || normalize(p.barcode).includes(q) || normalize(p.code).includes(q)
       );
     }
     if (rightTab === "brands" && selectedBrand) {
@@ -2825,6 +2830,8 @@ const LegacyPos = () => {
               )}
             </Box>
           )}
+
+          {productNote && <Typography role="status" sx={{ px: 1.5, py: 0.5, fontSize: 12, color: "text.secondary", flexShrink: 0 }}>{productNote}</Typography>}
 
           {/* Product list */}
           <Box sx={{ flex: 1, overflowY: "auto", borderTop: 1, borderColor: "divider" }}>

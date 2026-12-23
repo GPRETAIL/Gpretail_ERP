@@ -56,7 +56,7 @@ it("lists the vouchers with what is left on each and the total still to be used"
   expect(await screen.findByText("GV261125-0001")).toBeInTheDocument();
   expect(screen.getByText("GV261125-0002")).toBeInTheDocument();
   expect(screen.getByText("₹800.00")).toBeInTheDocument();
-  expect(mocks.get).toHaveBeenCalledWith("/gift-vouchers", { params: { status: "ALL" } });
+  expect(mocks.get).toHaveBeenCalledWith("/gift-vouchers", expect.objectContaining({ params: { status: "ALL", all: "true", batch: 1 } }));
 });
 
 it("sells a voucher, prints its slip and reloads the list", async () => {

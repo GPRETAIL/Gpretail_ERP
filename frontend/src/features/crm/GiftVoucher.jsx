@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Box, Button, Chip, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { Plus, Printer, Trash2 } from "lucide-react";
-import api from "@/shared/api/apiClient";
-import { warnIfCutShort } from "@/shared/api/fetchAllRows";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import PageHeader from "@/shared/components/PageHeader";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
@@ -38,16 +37,19 @@ export default function GiftVoucher() {
   const grid = useSearchGrid({ sourceRows: rows, paginationMode: "client", scopeKey: String(authUser?.store_id || "") });
   const { page, limit, setPage, setLimit } = grid;
 
+  const lastLoad = useRef(0);
   const load = useCallback(async () => {
+    const current = ++lastLoad.current; // a slower answer for the filter chosen before must not replace this one
     try {
-      const res = await api.get("/gift-vouchers", { params: { status } });
-      setRows(res.data?.data || []);
-      warnIfCutShort(res, "Only the newest 2,000 are listed. The outstanding amount counts all of them.");
-      setOutstanding(Number(res.data?.outstanding || 0));
+      let outstandingNow = 0;
+      const all = await fetchAllRows("/gift-vouchers", { params: { status }, onReply: (reply) => { outstandingNow = Number(reply?.outstanding || 0); } });
+      if (current !== lastLoad.current) return;
+      setRows(all);
+      setOutstanding(outstandingNow);
     } catch (err) {
-      toast.error(err?.response?.data?.message || "Could not load the gift vouchers.");
+      if (current === lastLoad.current) toast.error(err?.response?.data?.message || "Could not load the gift vouchers.");
     } finally {
-      setLoading(false);
+      if (current === lastLoad.current) setLoading(false);
     }
   }, [status]);
 

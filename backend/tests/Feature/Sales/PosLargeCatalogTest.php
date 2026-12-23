@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\Sales;
 
+use App\Models\Brand;
 use App\Models\PosSale;
+use App\Models\Product;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -21,6 +23,13 @@ class PosLargeCatalogTest extends TestCase
         $this->assertDatabaseCount('products', 10000);
         $this->getJson('/api/pos-sales/stock-products')->assertOk()->assertJsonCount(50, 'data');
         $this->getJson('/api/pos-sales/stock-products?search=TEMP-LOAD-10000')->assertOk()->assertJsonPath('data.0.productName', 'TEMP Load Product 10000')->assertJsonCount(1, 'data');
+        // POS Old: the first 2,000 up front, and a search or a brand over all of them, saying when there is more.
+        $this->getJson('/api/pos-sales/stock-products?all=true')->assertOk()->assertJsonCount(2000, 'data')->assertJsonPath('capped', true);
+        $this->getJson('/api/pos-sales/stock-products?limit=200&search=TEMP-LOAD-10000')->assertOk()->assertJsonCount(1, 'data')->assertJsonMissingPath('capped');
+        $this->getJson('/api/pos-sales/stock-products?limit=9999&search=TEMP')->assertOk()->assertJsonCount(200, 'data')->assertJsonPath('capped', true);
+        $brand = Brand::unguarded(fn () => Brand::create(['name' => 'Last Brand', 'store_id' => $fixture['user']->store_id]));
+        Product::where('barcode', 'TEMP-LOAD-10000')->update(['brand_id' => $brand->id]);
+        $this->getJson('/api/pos-sales/stock-products?limit=200&brand_id='.$brand->id)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.brandName', 'Last Brand');
         $this->getJson('/api/pos-sales/barcode-lookup?barcode=TEMP-LOAD-10000')->assertOk()->assertJsonPath('data.stock_qty', 1000);
         foreach ([1, 10, 100, 200, 1000] as $size) {
             $items = array_slice($fixture['items'], -$size);

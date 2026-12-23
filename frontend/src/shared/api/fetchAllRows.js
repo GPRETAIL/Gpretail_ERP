@@ -28,9 +28,9 @@ export function warnIfCutShort(res, message) {
 /**
  * Every row of a list, for reports, exports and pickers that add up or search the whole of it. One reply holds at most
  * a batch, so this keeps asking (?before_id) until the server says that was the last. If any request fails the whole
- * load fails: a report must not show totals of half its rows.
+ * load fails: a report must not show totals of half its rows. `onReply` gets each reply, for a total the server sends beside the rows.
  */
-export default async function fetchAllRows(url, { params, signal } = {}) {
+export default async function fetchAllRows(url, { params, signal, onReply } = {}) {
   const rows = [];
   let before = null;
   let order = null;
@@ -39,6 +39,7 @@ export default async function fetchAllRows(url, { params, signal } = {}) {
     const batch = res.data?.data;
     if (Array.isArray(batch)) batch.forEach((row) => rows.push(row));
     order = res.data?.order || order;
+    onReply?.(res.data);
     warnIfCutShort(res, "This list is too long to load in full. Some records and their amounts are left out.");
     const next = Number(res.data?.next_before_id) || null;
     if (!next) return inListOrder(rows, order);

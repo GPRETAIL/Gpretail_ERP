@@ -24,6 +24,29 @@ export const mapCustomerRow = (r) => ({
 });
 
 export const normalize = (v) => String(v || "").trim().toLowerCase();
+
+/** A row of /pos-sales/stock-products as POS Old keeps it. */
+export const mapStockProduct = (row) => ({
+  id: String(row.id),
+  productId: row.productId ?? row.id,
+  variantId: row.variantId ?? null,
+  isService: Boolean(row.isService),
+  hsnCode: row.hsnCode || "",
+  sellingMode: row.sellingMode || "PIECE",
+  requiresQuantityPrompt: !!row.requiresQuantityPrompt,
+  barcode: row.barcode || "",
+  code: row.code || "",
+  productName: row.productName || "Unknown",
+  qty: Math.max(0, toNum(row.qty, 0)),
+  cost: toNum(row.cost, 0),
+  price: toNum(row.price || row.mrp, 0),
+  mrp: toNum(row.mrp, 0),
+  tax: toNum(row.tax, 0),
+  taxName: row.taxName || "",
+  taxType: row.taxType || "",
+  brandId: row.brandId || null,
+  brandName: row.brandName || "",
+});
 export const compactBarcode = (v) => String(v || "").replace(/[^0-9a-z]/gi, "").toLowerCase();
 export const toNum = (v, f = 0) => { const n = Number(v); return Number.isFinite(n) ? n : f; };
 // Prices arrive as decimal strings and "0.00" is truthy, so `a || b` would pick a zero price.

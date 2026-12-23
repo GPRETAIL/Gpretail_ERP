@@ -283,7 +283,7 @@ const ActivationWizard = ({ onActivated, setup, onCancel }) => {
 
       </Box>
       <Typography variant="caption" sx={{ mt: 2, display: "block", textAlign: "center", color: "text.disabled" }}>
-        Need a new license or trial extension? Contact your Gpretail administrator.
+        Need a new license or trial extension? Contact your Vynerix administrator.
       </Typography>
     </>,
   );

@@ -54,6 +54,16 @@ it("lists the coupons with how each came about, and the value still to be used",
   expect(screen.getByText("₹200.00")).toBeInTheDocument();
 });
 
+it("reads every coupon, batch after batch", async () => {
+  mocks.get.mockImplementation(async (_url, { params }) => ({ data: params.before_id
+    ? { data: [HAND], outstanding: 200, next_before_id: null }
+    : { data: [BILL], outstanding: 200, next_before_id: 2 } }));
+  renderPage();
+  expect(await screen.findByText("CP261125-0001")).toBeInTheDocument();
+  expect(screen.getByText("CP261125-0002")).toBeInTheDocument();
+  expect(screen.getByText("₹200.00")).toBeInTheDocument();
+});
+
 it("gives a coupon by hand, prints it and reloads", async () => {
   mocks.post.mockResolvedValue({ data: { message: "Coupon CP261125-0004 issued.", data: { ...HAND, id: 4, display_number: "CP261125-0004" } } });
   renderPage();
