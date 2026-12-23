@@ -70,4 +70,18 @@ describe("Remote support", () => {
     expect(screen.getByText("ACCEPTED", { exact: true })).toBeVisible();
     expect(screen.queryByText("CONNECTED", { exact: true })).not.toBeInTheDocument();
   });
+
+  it("keeps every digit of a pasted ID and saves the tool under the support server's name", async () => {
+    render(<RemoteSupport />);
+    const id = await screen.findByLabelText(/Vynerix Client ID/);
+    fireEvent.paste(id, { clipboardData: { getData: () => "1 711 114 227" } });
+    expect(id).toHaveValue("1 711 114 227");
+
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function () {
+      expect(this.getAttribute("download")).toContain("host=remote.gpsoftware.in,key=");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Download (.exe)" }));
+    expect(click).toHaveBeenCalledTimes(1);
+    click.mockRestore();
+  });
 });

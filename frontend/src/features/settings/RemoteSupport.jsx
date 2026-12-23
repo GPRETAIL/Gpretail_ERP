@@ -52,6 +52,7 @@ import {
   endRemoteSupportSession,
 } from "./api/remoteSupportApi";
 import InfoHint from "@/shared/components/InfoHint";
+import { AGENT_FILE_NAME, AGENT_URL, SUPPORT_KEY, SUPPORT_SERVER, parseSupportDetails } from "./utils/remoteSupportClient";
 
 const cardSx = {
   borderRadius: "10px",
@@ -141,41 +142,28 @@ export default function RemoteSupport() {
   // Direct download handler for the lightweight tool
   const handleDownloadAgent = () => {
     const link = document.createElement("a");
-    link.href = "/downloads/Vynerix%20Remote%20Tool.exe";
-    link.setAttribute("download", "Vynerix Remote Tool.exe");
+    link.href = AGENT_URL;
+    link.setAttribute("download", AGENT_FILE_NAME);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
+  const copySetting = (label, value) => navigator.clipboard.writeText(value).then(
+    () => toast.success(`${label} copied.`),
+    () => toast.info(`Select the ${label} and copy it.`),
+  );
+
   // Smart Clipboard Parsing (Auto-splits "Your ID: ... Password: ...")
   const parseAndApplyIdPassword = (raw) => {
     if (!raw || !raw.trim()) return;
-    const text = raw.trim();
-
-    const idMatch = text.match(/(?:ID[:\s=]*)?(\d{3}[-\s]?\d{3}[-\s]?\d{3,4})/i);
-    const pwMatch = text.match(/(?:password|pw|pass|one[-\s]?time[-\s]?password)[:\s=]*([a-zA-Z0-9]{4,16})/i);
-
-    if (idMatch) {
-      setClientId(idMatch[1].replace(/\s+/g, " "));
-      if (pwMatch) {
-        setClientPassword(pwMatch[1]);
-        toast.success("Client ID & Password populated!");
-        return;
-      }
-      const remaining = text.replace(idMatch[0], "").trim().split(/[\s,;|]+/)[0];
-      if (remaining && /^[a-zA-Z0-9]{4,16}$/.test(remaining)) {
-        setClientPassword(remaining);
-        toast.success("Client ID & Password populated!");
-        return;
-      }
-      toast.success("Client ID populated!");
-    } else if (/^[a-zA-Z0-9]{4,16}$/.test(text)) {
-      setClientPassword(text);
-      toast.success("Password populated!");
-    } else {
-      setClientId(text);
-    }
+    const { clientId: id, password } = parseSupportDetails(raw);
+    if (id) setClientId(id);
+    if (password) setClientPassword(password);
+    if (id && password) toast.success("Client ID and password filled in.");
+    else if (id) toast.success("Client ID filled in.");
+    else if (password) toast.success("Password filled in.");
+    else setClientId(raw.trim());
   };
 
   const handleSmartPaste = async () => {
@@ -446,6 +434,20 @@ export default function RemoteSupport() {
                     <Typography variant="caption" sx={{ color: "primary.main", fontWeight: 600, display: "block", mt: 0.5 }}>
                       Enter the Client ID and temporary Password shown in the tool into the request form. Keep the tool open while receiving support.
                     </Typography>
+                    <Box sx={{ mt: 1, p: 1.25, border: "1px solid", borderColor: "divider", borderRadius: "8px", bgcolor: "action.hover" }}>
+                      <Typography variant="body2" color="text.secondary">
+                        {supportDevice === "android"
+                          ? <>Before sharing, open <strong>Settings</strong> then <strong>ID/Relay server</strong> in RustDesk and enter these, or the technician cannot find your phone:</>
+                          : <>Keep the downloaded file&apos;s name as it is: the name tells the tool which support server to use. If the tool shows &quot;please set up your own server&quot; at the bottom, close it and download it again here. You can also enter these in the tool under <strong>Settings</strong>, <strong>Network</strong>, <strong>Unlock Network Settings</strong>, <strong>ID/Relay server</strong>:</>}
+                      </Typography>
+                      {[["ID server", SUPPORT_SERVER], ["Key", SUPPORT_KEY]].map(([label, value]) => (
+                        <Box key={label} sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.5, minWidth: 0 }}>
+                          <Typography variant="caption" sx={{ minWidth: 62, fontWeight: 700 }}>{label}</Typography>
+                          <Typography component="code" variant="caption" sx={{ fontFamily: "monospace", wordBreak: "break-all" }}>{value}</Typography>
+                          <IconButton size="small" aria-label={`Copy ${label}`} onClick={() => copySetting(label, value)}><Copy size={14} /></IconButton>
+                        </Box>
+                      ))}
+                    </Box>
                   </Box>
                 </Box>
 
@@ -662,7 +664,7 @@ export default function RemoteSupport() {
                         fullWidth
                         required
                         label="Vynerix Client ID"
-                        placeholder="e.g. 413 593 273"
+                        placeholder="e.g. 1 413 593 273"
                         value={clientId}
                         onChange={(e) => setClientId(e.target.value)}
                         onPaste={(e) => {
