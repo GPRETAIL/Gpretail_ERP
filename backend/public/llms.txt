@@ -1,0 +1,11 @@
+# Vynerix ERP
+
+> The sign-in page of Vynerix ERP, software by GP Software that runs a retail store: POS billing, inventory, purchasing, accounts, staff and reports. Everything after sign-in is private to the business that uses it.
+
+## About
+
+- [Product website](https://gpsoftware.in/): what Vynerix does, the prices and the 14-day trial
+
+## Contact
+
+- [Email GP Software](mailto:hello@gpretail.in): questions, demos and trials

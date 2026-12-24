@@ -9,8 +9,32 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Vynerix" />
     <meta name="application-name" content="Vynerix" />
-    <meta name="description" content="Vynerix ERP - Cloud POS, Warehouse & Retail Management Mobile App" />
-    
+    <meta name="description" content="Sign in to Vynerix ERP: POS billing, inventory, purchasing, accounts, staff and reports for retail stores." />
+    <!-- For search engines and AI tools, which read this page without running the app. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://gpsoftware.in/#organization",
+            "name": "GP Software",
+            "url": "https://gpsoftware.in/",
+            "email": "hello@gpretail.in",
+            "telephone": "+917868095100"
+          },
+          {
+            "@type": "SoftwareApplication",
+            "name": "Vynerix ERP",
+            "url": "https://gpsoftware.in/",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "Web",
+            "publisher": { "@id": "https://gpsoftware.in/#organization" }
+          }
+        ]
+      }
+    </script>
+
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/pwa-icon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
@@ -23,6 +47,16 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <main>
+        <h1>Vynerix ERP</h1>
+        <p>Vynerix ERP runs a retail store: POS billing, inventory, purchasing, accounts, staff and reports. This is the sign-in page of a private business app. It needs JavaScript, so turn it on in your browser to sign in.</p>
+        <h2>About Vynerix</h2>
+        <p>See what it does, the prices and the 14-day trial at <a href="https://gpsoftware.in/">gpsoftware.in</a>.</p>
+        <h2>Contact</h2>
+        <p>GP Software: <a href="mailto:hello@gpretail.in">hello@gpretail.in</a>, <a href="tel:+917868095100">+91 78680 95100</a></p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
