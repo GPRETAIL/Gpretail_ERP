@@ -71,7 +71,7 @@ class StaffAppTest extends TestCase
             'offline_until' => now()->addDays(2)->timestamp, 'entitlements' => ['channels' => ['mobile' => $mobile] + ($hrms === null ? [] : ['hrms' => $hrms]), 'sections' => ['hrms' => 'all']]];
         $encode = fn ($value) => rtrim(strtr(base64_encode(json_encode($value)), '+/', '-_'), '=');
         $input = $encode(['alg' => 'EdDSA', 'typ' => 'JWT', 'kid' => 'dev']).'.'.$encode($claims);
-        openssl_sign($input, $signature, $this->privateKeyPem, null);
+        openssl_sign($input, $signature, $this->privateKeyPem, 0);
         $store->update(['platform_licence_token' => $input.'.'.rtrim(strtr(base64_encode($signature), '+/', '-_'), '=')]);
 
         return $store;

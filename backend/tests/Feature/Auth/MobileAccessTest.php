@@ -47,7 +47,7 @@ class MobileAccessTest extends TestCase
     {
         $encode = fn ($value) => rtrim(strtr(base64_encode(json_encode($value)), '+/', '-_'), '=');
         $input = $encode(['alg' => 'EdDSA', 'typ' => 'JWT', 'kid' => 'dev']).'.'.$encode($claims);
-        openssl_sign($input, $signature, $this->privateKeyPem, null);
+        openssl_sign($input, $signature, $this->privateKeyPem, 0);
 
         return $input.'.'.rtrim(strtr(base64_encode($signature), '+/', '-_'), '=');
     }

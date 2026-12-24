@@ -4,6 +4,7 @@ namespace Tests;
 
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\DB;
+use Pdo\Sqlite;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -16,8 +17,8 @@ abstract class TestCase extends BaseTestCase
 
         // Tests run on SQLite, which has the REGEXP operator but no function behind it; MySQL in production has both.
         $pdo = DB::connection()->getDriverName() === 'sqlite' ? DB::connection()->getPdo() : null;
-        if ($pdo && method_exists($pdo, 'sqliteCreateFunction')) {
-            $pdo->sqliteCreateFunction('regexp', fn ($pattern, $value) => (int) preg_match('/'.str_replace('/', '\/', (string) $pattern).'/u', (string) $value), 2);
+        if ($pdo instanceof Sqlite) {
+            $pdo->createFunction('regexp', fn ($pattern, $value) => (int) preg_match('/'.str_replace('/', '\/', (string) $pattern).'/u', (string) $value), 2);
         }
     }
 }

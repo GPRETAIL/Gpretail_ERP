@@ -31,7 +31,7 @@ class StoreTransferFlowTest extends TestCase
     {
         parent::setUp();
         // Barcode numbering uses MariaDB's REGEXP; give the SQLite test database the same function.
-        DB::connection()->getPdo()->sqliteCreateFunction('regexp', fn ($pattern, $value) => (int) preg_match('/'.str_replace('/', '\/', $pattern).'/u', (string) $value), 2);
+        DB::connection()->getPdo()->createFunction('regexp', fn ($pattern, $value) => (int) preg_match('/'.str_replace('/', '\/', $pattern).'/u', (string) $value), 2);
         $this->fixture = PosPerformanceFixture::create(1); // Warehouse store with 1000 in stock.
         $this->branch = Store::create(['name' => 'Branch', 'code' => 'BRANCH', 'is_active' => true]);
         $counter = SystemConfiguration::create(['store_id' => $this->branch->id, 'key' => 'counter', 'value' => 'Branch Till', 'is_active' => true]);

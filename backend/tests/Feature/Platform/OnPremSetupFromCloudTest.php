@@ -65,7 +65,7 @@ class OnPremSetupFromCloudTest extends TestCase
             'exp' => now()->addDay()->timestamp, 'activeTill' => now()->addMonth()->timestamp, 'offline_until' => now()->addDays(2)->timestamp];
         $encode = fn ($value) => rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
         $input = $encode(json_encode(['alg' => 'EdDSA', 'typ' => 'JWT', 'kid' => 'dev'])).'.'.$encode(json_encode($claims));
-        openssl_sign($input, $signature, $this->privateKeyPem, null);
+        openssl_sign($input, $signature, $this->privateKeyPem, 0);
 
         return $input.'.'.$encode($signature);
     }

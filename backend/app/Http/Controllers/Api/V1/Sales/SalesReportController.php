@@ -76,7 +76,7 @@ class SalesReportController extends Controller
 
     public function index(Request $request)
     {
-        $query = PosSale::with(['customer', 'user', 'items.product', 'payments']);
+        $query = PosSale::with(['appliedReturn', 'settlement', 'customer', 'user', 'items.product', 'payments']);
 
         $storeId = $request->header('X-Company-Scope-Id');
         if ($storeId && $storeId !== 'all') {

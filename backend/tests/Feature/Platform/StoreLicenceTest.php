@@ -52,7 +52,7 @@ class StoreLicenceTest extends TestCase
         $encode = fn ($value) => rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
         $kid = $claims['kid'] ?? 'dev';
         $input = $encode(json_encode(['alg' => 'EdDSA', 'typ' => 'JWT', 'kid' => $kid])).'.'.$encode(json_encode($claims));
-        openssl_sign($input, $signature, $this->privateKeyPem, null);
+        openssl_sign($input, $signature, $this->privateKeyPem, 0);
 
         return $input.'.'.$encode($signature);
     }

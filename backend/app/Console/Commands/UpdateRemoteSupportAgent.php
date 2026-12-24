@@ -87,7 +87,6 @@ class UpdateRemoteSupportAgent extends Command
         curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
         $success = curl_exec($ch);
         $err = curl_error($ch);
-        curl_close($ch);
         fclose($fp);
 
         if (! $success || ! File::exists($targetFile) || File::size($targetFile) < 1000000) {

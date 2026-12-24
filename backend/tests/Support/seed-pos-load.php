@@ -26,7 +26,7 @@ $store->forceFill(['platform_store_id' => 1, 'platform_company_code' => $activat
 $claims = ['iss' => 'vx-admin', 'aud' => 'next-erp', 'kid' => 'dev', 'sub' => $store->code, 'company_code' => $activation->company_code, 'store_id' => 1, 'deployment_id' => $activation->deployment_id, 'status' => 'active', 'subscription_status' => 'active', 'iat' => now()->timestamp, 'exp' => now()->addHours(12)->timestamp, 'activeTill' => now()->addDay()->timestamp, 'offline_until' => now()->addDay()->timestamp];
 $encode = fn ($value) => rtrim(strtr(base64_encode(json_encode($value)), '+/', '-_'), '=');
 $input = $encode(['alg' => 'EdDSA', 'typ' => 'JWT', 'kid' => 'dev']).'.'.$encode($claims);
-openssl_sign($input, $signature, $key, null);
+openssl_sign($input, $signature, $key, 0);
 $store->forceFill(['platform_licence_token' => $input.'.'.rtrim(strtr(base64_encode($signature), '+/', '-_'), '=')])->save();
 file_put_contents(sys_get_temp_dir().'/'.$database.'-public.pem', $public);
 echo json_encode(['database' => $database, 'products' => count($fixture['items']), 'store_id' => $store->id, 'username' => 'temp-pos-load']), PHP_EOL;

@@ -23,7 +23,7 @@ class WarehouseLrInventoryFlowTest extends TestCase
     {
         parent::setUp();
         // Barcode numbering uses MariaDB's REGEXP; give the SQLite test database the same function.
-        DB::connection()->getPdo()->sqliteCreateFunction('regexp', fn ($pattern, $value) => (int) preg_match('/'.str_replace('/', '\/', $pattern).'/u', (string) $value), 2);
+        DB::connection()->getPdo()->createFunction('regexp', fn ($pattern, $value) => (int) preg_match('/'.str_replace('/', '\/', $pattern).'/u', (string) $value), 2);
         $store = Store::create(['name' => 'LR Store', 'code' => 'LR-STORE', 'is_active' => true]);
         Sanctum::actingAs(User::create(['name' => 'LR Admin', 'username' => 'lr-admin', 'email' => 'lr@example.test',
             'password' => 'secret', 'role' => 'admin', 'store_id' => $store->id, 'is_active' => true]));

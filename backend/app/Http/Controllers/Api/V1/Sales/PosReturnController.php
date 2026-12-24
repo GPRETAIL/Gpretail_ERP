@@ -30,7 +30,8 @@ class PosReturnController extends Controller
 
     private function filteredQuery(Request $request)
     {
-        $query = PosReturn::with(['posSale', 'customer', 'items.product', 'creator']);
+        // A bill always comes with its customer, cashier, settlement and what is left to pay.
+        $query = PosReturn::with(['posSale.appliedReturn', 'posSale.customer', 'posSale.settlement', 'posSale.user', 'customer', 'items.product', 'creator']);
 
         // Same gap PurchaseInvoiceController had: never scoped by store, so every
         // store's returns were returned regardless of X-Company-Scope-Id.

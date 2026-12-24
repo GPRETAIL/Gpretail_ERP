@@ -27,7 +27,7 @@ class StaffAppSetupController extends Controller
         $licensed = $stores->map(fn (Store $store) => $this->access->storeAllowsApp($store));
 
         return response()->json(['success' => true, 'data' => $employees->map(function (Employee $e) use ($users, $licensed) {
-            $user = $users[$e->user_id] ?? null;
+            $user = $users->get((int) $e->user_id);
 
             return [
                 'id' => $e->id, 'name' => $e->name, 'code' => $e->code, 'designation' => $e->designation?->name, 'phone' => $e->phone,

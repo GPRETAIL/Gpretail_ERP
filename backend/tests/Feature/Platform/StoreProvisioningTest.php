@@ -48,7 +48,7 @@ class StoreProvisioningTest extends TestCase
                 'status' => 'active', 'subscription_status' => 'active', 'iat' => now()->timestamp, 'exp' => now()->addDay()->timestamp,
                 'activeTill' => now()->addMonth()->timestamp, 'offline_until' => now()->addDays(2)->timestamp];
             $input = $encode(json_encode(['alg' => 'EdDSA', 'typ' => 'JWT', 'kid' => 'dev'])).'.'.$encode(json_encode($claims));
-            openssl_sign($input, $signature, $this->privateKeyPem, null);
+            openssl_sign($input, $signature, $this->privateKeyPem, 0);
             $store['licence'] = $input.'.'.$encode($signature);
         }
 

@@ -35,6 +35,23 @@ class PosReturnRefundAmountTest extends TestCase
         $this->postJson('/api/pos-returns', ['sourcePosSaleId' => $saleId, 'items' => [$line]])->assertUnprocessable();
     }
 
+    public function test_returned_and_exchanged_bills_are_listed_with_what_is_still_to_pay(): void
+    {
+        $fixture = PosPerformanceFixture::create(1);
+        Sanctum::actingAs($fixture['user']);
+        $item = $fixture['items'][0];
+        $sell = fn (array $extra) => $this->postJson('/api/pos-sales', ['checkoutKey' => (string) Str::uuid(), 'items' => [[...$item, 'qty' => 1]], ...$extra])->assertCreated()->json('data');
+        $return = fn (int $saleId) => $this->postJson('/api/pos-returns', ['sourcePosSaleId' => $saleId,
+            'items' => [['productId' => $item['productId'], 'variantId' => $item['variantId'], 'qty' => 1, 'price' => 100]]])->assertSuccessful()->json('data.id');
+        $first = $sell(['saleSaveAs' => 'paid_settled', 'cashAmount' => 100]);
+        $exchange = $sell(['saleSaveAs' => 'paid_settled', 'appliedPosReturnId' => $return($first['id']), 'cashAmount' => 0]);
+        $return($exchange['id']);
+
+        $this->getJson('/api/pos-returns')->assertOk()->assertJsonCount(2, 'data');
+        $bills = collect($this->getJson('/api/sales-reports')->assertOk()->json('data'))->keyBy('id');
+        $this->assertEquals([0, 0], [$bills[$first['id']]['remaining_amount'], $bills[$exchange['id']]['remaining_amount']]);
+    }
+
     public function test_return_without_bill_refunds_catalogue_price_plus_tax(): void
     {
         $fixture = PosPerformanceFixture::create(1);

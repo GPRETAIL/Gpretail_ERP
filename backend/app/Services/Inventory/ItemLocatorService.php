@@ -48,9 +48,9 @@ class ItemLocatorService
             if ($inStockOnly && $available <= 0) {
                 continue;
             }
-            $entry = $entries[$barcode->inventory_entry_id] ?? null;
-            $transport = $entry ? ($transports[$entry->transport_entry_id] ?? null) : null;
-            $invoice = $entry ? ($invoices[$entry->invoice_id] ?? null) : null;
+            $entry = $entries->get((int) $barcode->inventory_entry_id);
+            $transport = $entry ? $transports->get((int) $entry->transport_entry_id) : null;
+            $invoice = $entry ? $invoices->get((int) $entry->invoice_id) : null;
             $purchase = $barcode->directPurchase;
             $name = fn ($related) => $related?->name ?: '-';
             // Read the loaded relation, not a column of the same name (inventory_entries has a `type` column).

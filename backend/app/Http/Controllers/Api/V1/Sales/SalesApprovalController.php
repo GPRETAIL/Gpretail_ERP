@@ -31,7 +31,8 @@ class SalesApprovalController extends Controller
 
     private function filteredQuery(Request $request)
     {
-        $query = SalesApproval::with(['customer', 'items.product', 'creator', 'posSale']);
+        $query = SalesApproval::with(['customer', 'items.product', 'creator',
+            'posSale.appliedReturn', 'posSale.customer', 'posSale.settlement', 'posSale.user']);
 
         if ($request->filled('search')) {
             $search = $request->input('search');
