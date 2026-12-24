@@ -353,9 +353,8 @@ const CompanySettings = () => {
   };
 
   const handleDeleteCompany = async (row) => {
-    const companyName = row?.name || "this company";
     const confirmed = window.confirm(
-      `Delete ${companyName}? This will permanently delete the company, its admin/users, and all company data.`
+      `Delete "${row?.name || "this store"}"? Only an empty store can be deleted, and it is removed for good. A store with products, bills or settings has to be switched off instead.`
     );
     if (!confirmed) return;
 
@@ -365,9 +364,9 @@ const CompanySettings = () => {
         handleNew();
       }
       await loadSearchResults(searchQuery);
-      toast.success("Company deleted");
+      toast.success("Store deleted.");
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to delete company");
+      toast.error(err.response?.data?.message || "The store was not deleted. Check the connection and try again.");
     }
   };
 

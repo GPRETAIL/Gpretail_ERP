@@ -8,7 +8,7 @@ import { Eye, Pencil, PlusCircle, Search, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Box, Button, Stack, Typography } from "@mui/material";
-import api from "@/shared/api/apiClient";
+import { deleteManyQuestion, deleteQuestion, deleteRecords } from "@/shared/utils/deleteRecords";
 import fetchAllRows from "@/shared/api/fetchAllRows";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
@@ -16,13 +16,16 @@ import { createGroupFetchers } from "@/shared/utils/serverGrouping";
 import UploadImportButton from "@/shared/components/UploadImportButton";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 
+// The server leaves switched off customers out unless asked; this list shows them with Active = No.
+const ALL_CUSTOMERS = { includeInactive: "true" };
+
 // Matches config('pagination.resources.customers.groupable_columns') on the backend.
 const { onFetchGroupSummaries: fetchCustomerGroupSummaries, onFetchGroupRows: fetchCustomerGroupRows } =
   createGroupFetchers("/customers", {
     customerType: "customer_type",
     supplyType: "supply_type",
     active: "is_active",
-  }, undefined, { mapRow: (row) => mapCustomerRow(row) });
+  }, undefined, { baseParams: ALL_CUSTOMERS, mapRow: (row) => mapCustomerRow(row) });
 
 const CUSTOMER_IMPORT_CONFIG = {
   aliases: {
@@ -127,22 +130,16 @@ const CustomerList = () => {
   const [bulkConfirm, setBulkConfirm] = useState({ open: false, keys: [] });
 
   const grid = useSearchGrid({
-    adapter: createSearchGridAdapter("/customers", mapCustomerRow),
+    adapter: createSearchGridAdapter("/customers", mapCustomerRow, ALL_CUSTOMERS),
     onError: err => toast.error(err.response?.data?.message || "Failed to load records"),
   });
   const { rows: customers, loading, page, setPage, limit, setLimit, pagination } = grid;
   const fetchCustomers = grid.refresh;
 
   const handleDeleteConfirmed = async () => {
-    const { id, name } = confirm;
+    const { id } = confirm;
     setConfirm({ open: false, id: null, name: "" });
-    try {
-      await api.delete(`/customers/${id}`);
-      toast.success(`"${name}" deleted successfully.`);
-      fetchCustomers();
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to delete customer");
-    }
+    if (await deleteRecords([{ url: `/customers/${id}` }])) fetchCustomers();
   };
 
   const handleBulkDelete = (keys) => {
@@ -152,27 +149,22 @@ const CustomerList = () => {
   const handleBulkDeleteConfirmed = async () => {
     const { keys } = bulkConfirm;
     setBulkConfirm({ open: false, keys: [] });
-    try {
-      await Promise.all(keys.map((id) => api.delete(`/customers/${id}`)));
-      toast.success(`${keys.length} customer(s) deleted`);
-      setSelectedRows([]);
-      fetchCustomers();
-    } catch {
-      toast.error("Failed to delete some customers");
-    }
+    await deleteRecords(keys.map((id) => ({ url: `/customers/${id}` })));
+    setSelectedRows([]);
+    fetchCustomers();
   };
 
   return (
     <Box className="master-responsive" sx={{ display: "flex", flexDirection: "column", height: "100%", bgcolor: "background.default", color: "text.primary" }}>
       <ConfirmDialog
         open={confirm.open}
-        message={`Are you sure you want to delete "${confirm.name}"? This action cannot be undone.`}
+        message={deleteQuestion(confirm.name)}
         onConfirm={handleDeleteConfirmed}
         onCancel={() => setConfirm({ open: false, id: null, name: "" })}
       />
       <ConfirmDialog
         open={bulkConfirm.open}
-        message={`Are you sure you want to delete ${bulkConfirm.keys.length} selected customer(s)? This action cannot be undone.`}
+        message={deleteManyQuestion(bulkConfirm.keys.length)}
         onConfirm={handleBulkDeleteConfirmed}
         onCancel={() => setBulkConfirm({ open: false, keys: [] })}
       />
@@ -241,7 +233,7 @@ const CustomerList = () => {
             enableServerSearch
             onServerSearch={grid.onServerSearch}
             onExportRows={async ({ query }) => {
-              const params = {};
+              const params = { ...ALL_CUSTOMERS };
               const trimmed = String(query || "").trim();
               if (trimmed) params.search = trimmed;
               const rows = await fetchAllRows("/customers", { params });

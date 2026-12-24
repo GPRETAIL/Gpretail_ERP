@@ -11,6 +11,7 @@ import { toast } from "react-toastify";
 import { alpha } from "@mui/material/styles";
 import { Box, Button, Checkbox, FormControlLabel, Stack, Typography } from "@mui/material";
 import api from "@/shared/api/apiClient";
+import { deleteQuestion, deleteRecords } from "@/shared/utils/deleteRecords";
 import { apiErrorMessage } from "@/shared/api/apiErrorMessage";
 import { canSwitchStores } from "@/features/auth/utils/accessControl";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
@@ -381,15 +382,10 @@ const UserAccess = () => {
   };
 
   const handleDeleteUser = async (row) => {
-    if (!window.confirm(`Delete ${row.name || row.email}?`)) return;
-    try {
-      await api.delete(`/user-access/${row.id}`);
-      toast.success("User deleted");
-      if (String(editingUserId) === String(row.id)) resetUserEditor();
-      await loadRows();
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to delete user");
-    }
+    if (!window.confirm(deleteQuestion(row.name || row.email))) return;
+    if (!await deleteRecords([{ url: `/user-access/${row.id}` }])) return;
+    if (String(editingUserId) === String(row.id)) resetUserEditor();
+    await loadRows();
   };
 
   const handleDeleteGroup = async (row) => {

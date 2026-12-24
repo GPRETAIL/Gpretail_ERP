@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\ImportsMasterRows;
 use App\Http\Controllers\Controller;
 use App\Models\Supplier;
 use App\Services\Forms\MasterFormData;
+use App\Services\Masters\SafeDelete;
 use App\Services\Tenancy\StoreQuery;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
@@ -26,7 +27,8 @@ class SupplierController extends Controller
 
     private function filteredQuery(Request $request)
     {
-        $query = Supplier::query();
+        // Pickers on new documents leave switched off records out; the list pages show them.
+        $query = Supplier::query()->when($request->boolean('active_only'), fn ($q) => $q->where('is_active', true));
 
         // FULLTEXT / Indexed Search
         if ($request->filled('search')) {
@@ -165,12 +167,9 @@ class SupplierController extends Controller
     public function destroy($id)
     {
         $supplier = Supplier::findOrFail($id);
-        $supplier->delete();
+        $result = app(SafeDelete::class)->delete($supplier);
         Cache::forget(StoreQuery::cacheKey('suppliers_total_unfiltered_count'));
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Supplier deleted successfully',
-        ]);
+        return response()->json(['success' => true, ...$result]);
     }
 }

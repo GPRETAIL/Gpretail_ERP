@@ -12,6 +12,7 @@ use App\Models\PosSale;
 use App\Services\Crm\CustomerAnalyser;
 use App\Services\Crm\LoyaltyLedger;
 use App\Services\Crm\LoyaltyTiers;
+use App\Services\Masters\SafeDelete;
 use App\Services\Tenancy\StoreQuery;
 use App\Support\BusinessDay;
 use App\Support\GroupAggregationService;
@@ -166,13 +167,10 @@ class CustomerController extends Controller
     public function destroy($id)
     {
         $customer = Customer::findOrFail($id);
-        $customer->delete();
+        $result = app(SafeDelete::class)->delete($customer);
         Cache::forget(StoreQuery::cacheKey('customers_total_unfiltered_count'));
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Customer deleted successfully',
-        ]);
+        return response()->json(['success' => true, ...$result]);
     }
 
     /**

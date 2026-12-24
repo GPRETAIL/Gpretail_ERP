@@ -14,7 +14,7 @@ const formatReturnNo = (value) => {
 
 const LATEST_POS_DOCUMENT_META = {
   sale: { label: "POS Sale", deletePath: (id) => `/pos-sales/${id}` },
-  return: { label: "POS Return", deletePath: (id) => `/pos-returns/${id}` },
+  return: { label: "POS Return", deletePath: null },
   touch_sale: { label: "Touch Sale", deletePath: null },
   // POS Old writes into the same pos_sales table via storeLegacy() -> store(), so it deletes
   // through the same route as a regular POS Sale.
@@ -59,9 +59,6 @@ export const formatLatestPosDocumentLabel = (doc) => {
   }
   return `${meta.label} ${formatSaleBillNo(doc.bill_no || doc.id)}`;
 };
-
-export const canDeleteLatestPosDocument = (doc) =>
-  Boolean(LATEST_POS_DOCUMENT_META[doc?.type]?.deletePath?.(doc?.id));
 
 export const getLatestPosDocumentFetchPath = (doc) => {
   if (!doc?.id) return "";

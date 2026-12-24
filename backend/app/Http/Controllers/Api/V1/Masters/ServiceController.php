@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Masters;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\Tax;
+use App\Services\Masters\SafeDelete;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -50,15 +51,8 @@ class ServiceController extends Controller
     public function destroy(int $id)
     {
         $service = Product::where('is_service', true)->findOrFail($id);
-        // Billed services stay on old bills and GST reports, so they are switched off rather than deleted.
-        if (DB::table('pos_sale_items')->where('product_id', $service->id)->exists()) {
-            $service->update(['is_active' => false]);
 
-            return response()->json(['success' => true, 'message' => 'This service is on past bills, so it was switched off instead of deleted.']);
-        }
-        $service->delete();
-
-        return response()->json(['success' => true, 'message' => 'Service deleted.']);
+        return response()->json(['success' => true, ...app(SafeDelete::class)->delete($service)]);
     }
 
     private function validated(Request $request, ?Product $existing = null): array

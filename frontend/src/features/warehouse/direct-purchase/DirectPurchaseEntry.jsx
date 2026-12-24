@@ -1529,7 +1529,7 @@ const DirectPurchaseEntry = () => {
 
   const handleAsyncProductSearch = useCallback(async (query) => {
     try {
-      const res = await api.get("/products", { params: { search: query, mode: "dropdown", limit: 50 } });
+      const res = await api.get("/products", { params: { search: query, mode: "dropdown", limit: 50, active_only: 1 } });
       const results = Array.isArray(res.data?.data) ? res.data.data : [];
       if (results.length) {
         setProducts((prev) => {
@@ -1564,7 +1564,7 @@ const DirectPurchaseEntry = () => {
 
   const handleAsyncSupplierSearch = useCallback(async (query) => {
     try {
-      const res = await api.get("/suppliers", { params: { search: query, limit: 50 } });
+      const res = await api.get("/suppliers", { params: { search: query, limit: 50, active_only: 1 } });
       const results = Array.isArray(res.data?.data) ? res.data.data : [];
       if (results.length) {
         setSuppliers((prev) => {
@@ -1623,10 +1623,10 @@ const DirectPurchaseEntry = () => {
     try {
       const requests = await Promise.allSettled([
         api.get("/companies"),
-        api.get("/suppliers?limit=100"),
-        api.get("/transports?limit=100"),
+        api.get("/suppliers?limit=100&active_only=1"),
+        api.get("/transports?limit=100&active_only=1"),
         api.get("/taxes"),
-        api.get("/products?dropdown=true&limit=100"),
+        api.get("/products?dropdown=true&limit=100&active_only=1"),
         api.get("/brands?limit=100"),
         api.get("/attributes/colour"),
         api.get("/sizes"),

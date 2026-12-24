@@ -132,6 +132,8 @@ const formatDisplayDate = (value) => {
   return date.toLocaleDateString("en-GB").replace(/\//g, "-");
 };
 
+const withRows = (rows, more) => [...rows, ...more.filter((row) => !rows.some((known) => String(known.id) === String(row.id)))];
+
 const TransportEntry = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -244,7 +246,7 @@ const TransportEntry = () => {
   // AsyncSearchSelect can find anything beyond that initial batch.
   const handleAsyncSupplierSearch = useCallback(async (query) => {
     try {
-      const res = await api.get("/suppliers", { params: { search: query, limit: 50 } });
+      const res = await api.get("/suppliers", { params: { search: query, limit: 50, active_only: 1 } });
       const results = Array.isArray(res.data?.data) ? res.data.data : [];
       if (results.length) {
         setSuppliers((prev) => {
@@ -369,9 +371,9 @@ const TransportEntry = () => {
         const lookups = await getMasterLookups("transport_entry");
 
         setCompanies(lookups.companies || []);
-        setSuppliers(lookups.suppliers || []);
+        setSuppliers((prev) => withRows(lookups.suppliers || [], prev));
         setAgents(lookups.agents || []);
-        setTransports(lookups.transports || []);
+        setTransports((prev) => withRows(lookups.transports || [], prev));
         setCities(lookups.cities || []);
         setBundleRacks(lookups.bundle_racks || []);
         setSections(lookups.divisions || []);
@@ -400,6 +402,9 @@ const TransportEntry = () => {
         const res = await api.get(`/transport-entries/${paramId}`);
         const entry = res.data.data || res.data;
         setEditId(entry.id);
+        // The lists hold active records only, so a supplier or transport switched off since then is added for this entry.
+        if (entry.supplier) setSuppliers((prev) => withRows(prev, [entry.supplier]));
+        if (entry.transport) setTransports((prev) => withRows(prev, [entry.transport]));
         setFormData({
           companyId: entry.company_id ? String(entry.company_id) : "",
           lrMode: entry.lr_mode || "",

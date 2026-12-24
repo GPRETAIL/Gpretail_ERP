@@ -7,6 +7,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\Stock;
 use App\Services\Forms\MasterFormData;
+use App\Services\Masters\IdOrCode;
+use App\Services\Masters\SafeDelete;
 use App\Services\Tenancy\StoreQuery;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
@@ -177,8 +179,7 @@ class ItemController extends Controller
 
     public function show($id)
     {
-        $item = Product::with(['category', 'brand', 'tax', 'stocks', 'variants', 'itemProduct', 'size:id,name'])
-            ->where(fn ($q) => $q->where('id', $id)->orWhere('code', $id))
+        $item = IdOrCode::match(Product::with(['category', 'brand', 'tax', 'stocks', 'variants', 'itemProduct', 'size:id,name']), $id)
             ->firstOrFail();
 
         return response()->json(['success' => true, 'data' => $this->formatItem($item)]);
@@ -200,7 +201,7 @@ class ItemController extends Controller
 
     public function update(Request $request, $id)
     {
-        $item = Product::where(fn ($q) => $q->where('id', $id)->orWhere('code', $id))
+        $item = IdOrCode::match(Product::query(), $id)
             ->firstOrFail();
 
         $data = $this->extractItemData($request, $item);
@@ -217,14 +218,9 @@ class ItemController extends Controller
 
     public function destroy($id)
     {
-        $item = Product::where(fn ($q) => $q->where('id', $id)->orWhere('code', $id))
+        $item = IdOrCode::match(Product::query(), $id)
             ->firstOrFail();
 
-        $item->delete();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Item deleted successfully',
-        ]);
+        return response()->json(['success' => true, ...app(SafeDelete::class)->delete($item)]);
     }
 }

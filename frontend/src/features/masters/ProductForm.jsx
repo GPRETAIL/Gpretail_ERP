@@ -432,7 +432,7 @@ const ProductForm = () => {
           <Breadcrumbs
             items={[
               { label: "Master", onClick: () => navigate("/masters") },
-              { label: `Products ${isEdit ? `(Edit: ${editCode})` : ""}` },
+              { label: `Products ${isEdit ? `(Edit: ${formData.code || editCode})` : ""}` },
             ]}
           />
         }

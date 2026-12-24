@@ -8,6 +8,7 @@ import { ArrowLeft, Pencil, PlusCircle, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import api from "@/shared/api/apiClient";
+import { deleteManyQuestion, deleteQuestion, deleteRecords } from "@/shared/utils/deleteRecords";
 import { Box, Button, Stack, Typography, IconButton, alpha } from "@mui/material";
 import PageHeader from "@/shared/components/PageHeader";
 import { fieldBaseSx } from "@/shared/theme/formControlSizes";
@@ -199,11 +200,8 @@ const buildProductQuerySuffix = (companyId) =>
   companyId ? `?company_id=${encodeURIComponent(companyId)}` : "";
 
 const parseSelectedProductKey = (value) => {
-  const [companyIdText, ...codeParts] = String(value || "").split(":");
-  return {
-    companyId: Number(companyIdText) || null,
-    code: codeParts.join(":"),
-  };
+  const [companyId, id] = String(value || "").split(":");
+  return { companyId: Number(companyId) || null, id };
 };
 
 const Product = () => {
@@ -217,7 +215,7 @@ const Product = () => {
   const { query: tableSearch, field: tableSearchField, columnFilters: tableColumnFilters } = grid.search;
 
   const [selectedRows, setSelectedRows] = useState([]);
-  const [confirm, setConfirm] = useState({ open: false, code: null, name: "", company_id: null });
+  const [confirm, setConfirm] = useState({ open: false, id: null, name: "", company_id: null });
   const [bulkConfirm, setBulkConfirm] = useState({ open: false, keys: [] });
 
   const [bulkEditForm, setBulkEditForm] = useState(BULK_EDIT_INITIAL);
@@ -231,7 +229,7 @@ const Product = () => {
   };
 
   const handleEdit = (product) => {
-    navigate(`/masters/product/${encodeURIComponent(product.code)}${buildProductQuerySuffix(product.company_id)}`);
+    navigate(`/masters/product/${product.id}${buildProductQuerySuffix(product.company_id)}`);
   };
 
   const fetchProducts = grid.refresh;
@@ -253,17 +251,9 @@ const Product = () => {
   }, [tableSearch, tableSearchField, tableColumnFilters]);
 
   const handleDeleteConfirmed = async () => {
-    const { code, name, company_id } = confirm;
-    setConfirm({ open: false, code: null, name: "", company_id: null });
-    try {
-      await api.delete(`/products/${encodeURIComponent(code)}`, {
-        params: company_id ? { company_id } : undefined,
-      });
-      toast.success(`"${name}" deleted successfully.`);
-      fetchProducts();
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to delete product");
-    }
+    const { id, company_id } = confirm;
+    setConfirm({ open: false, id: null, name: "", company_id: null });
+    if (await deleteRecords([{ url: `/products/${id}`, config: { params: company_id ? { company_id } : undefined } }])) fetchProducts();
   };
 
   const handleBulkDelete = (keys) => {
@@ -273,30 +263,10 @@ const Product = () => {
   const handleBulkDeleteConfirmed = async () => {
     const { keys } = bulkConfirm;
     setBulkConfirm({ open: false, keys: [] });
-    // Delete each independently (not Promise.all fail-fast) so partial success is handled and
-    // each failure's real reason — e.g. "still has stock. Barcode X still has N pcs." — is shown.
-    const results = await Promise.all(
-      keys.map((key) => {
-        const { code, companyId } = parseSelectedProductKey(key);
-        return api
-          .delete(`/products/${encodeURIComponent(code)}`, {
-            params: companyId ? { company_id: companyId } : undefined,
-          })
-          .then(() => ({ ok: true, code }))
-          .catch((err) => ({
-            ok: false,
-            code,
-            reason: err.response?.data?.message || "Failed to delete",
-          }));
-      })
-    );
-    const deleted = results.filter((r) => r.ok);
-    const failures = results.filter((r) => !r.ok);
-    if (deleted.length > 0) toast.success(`${deleted.length} product(s) deleted`);
-    failures.slice(0, 4).forEach((f) => toast.error(`${f.code}: ${f.reason}`));
-    if (failures.length > 4) {
-      toast.error(`+${failures.length - 4} more product(s) could not be deleted.`);
-    }
+    await deleteRecords(keys.map((key) => {
+      const { id, companyId } = parseSelectedProductKey(key);
+      return { url: `/products/${id}`, config: { params: companyId ? { company_id: companyId } : undefined } };
+    }));
     setSelectedRows([]);
     fetchProducts();
   };
@@ -339,9 +309,9 @@ const Product = () => {
     try {
       const results = await Promise.allSettled(
         selectedRows.map((key) => {
-          const { code, companyId } = parseSelectedProductKey(key);
+          const { id, companyId } = parseSelectedProductKey(key);
           return api.put(
-            `/products/${encodeURIComponent(code)}`,
+            `/products/${id}`,
             companyId ? { ...payload, company_id: companyId } : payload,
             { params: companyId ? { company_id: companyId } : undefined }
           );
@@ -421,13 +391,13 @@ const Product = () => {
     <Box sx={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden", bgcolor: "background.default", color: "text.primary" }}>
       <ConfirmDialog
         open={confirm.open}
-        message={`Are you sure you want to delete "${confirm.name}"? This action cannot be undone.`}
+        message={deleteQuestion(confirm.name)}
         onConfirm={handleDeleteConfirmed}
-        onCancel={() => setConfirm({ open: false, code: null, name: "", company_id: null })}
+        onCancel={() => setConfirm({ open: false, id: null, name: "", company_id: null })}
       />
       <ConfirmDialog
         open={bulkConfirm.open}
-        message={`Are you sure you want to delete ${bulkConfirm.keys.length} selected product(s)? This action cannot be undone.`}
+        message={deleteManyQuestion(bulkConfirm.keys.length)}
         onConfirm={handleBulkDeleteConfirmed}
         onCancel={() => setBulkConfirm({ open: false, keys: [] })}
       />
@@ -686,7 +656,7 @@ const Product = () => {
                     <IconButton
                       type="button"
                       onClick={() =>
-                        setConfirm({ open: true, code: product.code, name: product.name, company_id: product.company_id })
+                        setConfirm({ open: true, id: product.id, name: product.name, company_id: product.company_id })
                       }
                       className="glass-btn glass-btn-danger"
                       sx={{ borderRadius: "3.5px", p: 0.75 }}

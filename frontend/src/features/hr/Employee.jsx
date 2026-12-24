@@ -7,6 +7,7 @@ import { ArrowLeft, PlusCircle, Save, Search, Trash2, Upload } from "lucide-reac
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import api from "@/shared/api/apiClient";
+import { deleteManyQuestion, deleteQuestion, deleteRecords } from "@/shared/utils/deleteRecords";
 import fetchAllRows from "@/shared/api/fetchAllRows";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
@@ -443,7 +444,7 @@ const Employee = () => {
     enabled: showSearchPage,
     onError: (err) => toast.error(err.response?.data?.message || "Failed to load employee records"),
   });
-  const { rows: searchResults, setRows: setSearchResults, loading: searchLoading, page, setPage, limit, setLimit, pagination, rawPagination } = grid;
+  const { rows: searchResults, loading: searchLoading, page, setPage, limit, setLimit, pagination, rawPagination } = grid;
   const handleSearch = grid.refresh;
   const handleEmployeeNextCursor = grid.navigateCursor;
   const handleEmployeePreviousCursor = grid.navigateCursor;
@@ -505,17 +506,10 @@ const Employee = () => {
   };
 
   const handleDeleteConfirmed = async () => {
-    if (!deleteTarget) return;
-    try {
-      await api.delete(`/employees/${deleteTarget.id}`);
-      toast.success(`"${deleteTarget.name}" deleted successfully`);
-      setSearchResults((prev) => prev.filter((r) => r.id !== deleteTarget.id));
-    } catch (err) {
-      toast.error(err?.response?.data?.message || "Delete failed");
-    } finally {
-      setConfirmOpen(false);
-      setDeleteTarget(null);
-    }
+    const { id } = deleteTarget;
+    setConfirmOpen(false);
+    setDeleteTarget(null);
+    if (await deleteRecords([{ url: `/employees/${id}` }])) handleSearch();
   };
 
   const handleBulkDelete = (keys) => {
@@ -525,14 +519,9 @@ const Employee = () => {
   const handleBulkDeleteConfirmed = async () => {
     const { keys } = bulkConfirm;
     setBulkConfirm({ open: false, keys: [] });
-    try {
-      await Promise.all(keys.map((id) => api.delete(`/employees/${id}`)));
-      toast.success(`${keys.length} record(s) deleted`);
-      setSelectedRows([]);
-      handleSearch();
-    } catch {
-      toast.error("Failed to delete some records");
-    }
+    await deleteRecords(keys.map((id) => ({ url: `/employees/${id}` })));
+    setSelectedRows([]);
+    handleSearch();
   };
 
   // File upload handler
@@ -1370,13 +1359,13 @@ const Employee = () => {
       <ConfirmDialog
         open={confirmOpen}
         title="Confirm Delete"
-        message={`Are you sure you want to delete "${deleteTarget?.name}"?`}
+        message={deleteQuestion(deleteTarget?.name)}
         onConfirm={handleDeleteConfirmed}
         onCancel={() => { setConfirmOpen(false); setDeleteTarget(null); }}
       />
       <ConfirmDialog
         open={bulkConfirm.open}
-        message={`Are you sure you want to delete ${bulkConfirm.keys.length} selected record(s)? This action cannot be undone.`}
+        message={deleteManyQuestion(bulkConfirm.keys.length)}
         onConfirm={handleBulkDeleteConfirmed}
         onCancel={() => setBulkConfirm({ open: false, keys: [] })}
       />

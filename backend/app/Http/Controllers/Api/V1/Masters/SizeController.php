@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Size;
 use App\Models\SizeGroup;
 use App\Services\Forms\MasterFormData;
+use App\Services\Masters\IdOrCode;
 use App\Support\PaginationService;
 use App\Support\WholeList;
 use Illuminate\Http\Request;
@@ -122,7 +123,7 @@ class SizeController extends Controller
 
     public function show($id)
     {
-        $size = Size::with('sizeGroup')->where(fn ($q) => $q->where('id', $id)->orWhere('code', $id))->first();
+        $size = IdOrCode::match(Size::with('sizeGroup'), $id)->first();
 
         if (! $size) {
             return response()->json([
@@ -183,7 +184,7 @@ class SizeController extends Controller
     public function update(Request $request, $id)
     {
         $this->validateMasterInput($request);
-        $size = Size::where(fn ($q) => $q->where('id', $id)->orWhere('code', $id))->first();
+        $size = IdOrCode::match(Size::query(), $id)->first();
 
         if (! $size) {
             return response()->json([
@@ -224,7 +225,7 @@ class SizeController extends Controller
 
     public function destroy($id)
     {
-        $size = Size::where(fn ($q) => $q->where('id', $id)->orWhere('code', $id))->first();
+        $size = IdOrCode::match(Size::query(), $id)->first();
 
         if (! $size) {
             return response()->json([
@@ -271,7 +272,7 @@ class SizeController extends Controller
 
     public function groupsShow($id)
     {
-        $group = SizeGroup::with('sizes')->where(fn ($q) => $q->where('id', $id)->orWhere('code', $id))->first();
+        $group = IdOrCode::match(SizeGroup::with('sizes'), $id)->first();
 
         if (! $group) {
             return response()->json([
@@ -322,7 +323,7 @@ class SizeController extends Controller
     public function groupsUpdate(Request $request, $id)
     {
         $this->validateMasterInput($request);
-        $group = SizeGroup::where(fn ($q) => $q->where('id', $id)->orWhere('code', $id))->first();
+        $group = IdOrCode::match(SizeGroup::query(), $id)->first();
 
         if (! $group) {
             return response()->json([
@@ -363,7 +364,7 @@ class SizeController extends Controller
 
     public function groupsDestroy($id)
     {
-        $group = SizeGroup::where(fn ($q) => $q->where('id', $id)->orWhere('code', $id))->first();
+        $group = IdOrCode::match(SizeGroup::query(), $id)->first();
 
         if (! $group) {
             return response()->json([

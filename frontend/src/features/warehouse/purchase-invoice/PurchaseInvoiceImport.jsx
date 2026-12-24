@@ -158,8 +158,8 @@ export default function PurchaseInvoiceImport() {
     const loadLookups = async () => {
       try {
         const [supRes, trpRes, catRes, taxRes] = await Promise.allSettled([
-          api.get("/suppliers", { params: { limit: 100 } }),
-          api.get("/transports", { params: { limit: 100 } }),
+          api.get("/suppliers", { params: { limit: 100, active_only: 1 } }),
+          api.get("/transports", { params: { limit: 100, active_only: 1 } }),
           api.get("/categories", { params: { limit: 100 } }),
           api.get("/taxes", { params: { limit: 100 } }),
         ]);
@@ -398,7 +398,7 @@ export default function PurchaseInvoiceImport() {
 
   const searchProducts = _useCallback(async (query) => {
     try {
-      const res = await api.get("/products", { params: { search: query, dropdown: true, limit: 20 } });
+      const res = await api.get("/products", { params: { search: query, dropdown: true, limit: 20, active_only: 1 } });
       const found = (res.data?.data || []).map(productOption);
       setProductOptions((prev) => [...prev, ...found.filter((o) => !prev.some((p) => p.value === o.value))]);
       return found;

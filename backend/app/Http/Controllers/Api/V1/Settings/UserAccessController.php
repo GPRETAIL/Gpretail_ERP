@@ -10,6 +10,7 @@ use App\Models\Store;
 use App\Models\User;
 use App\Services\Auth\LoginSessions;
 use App\Services\Hr\StaffAppAccess;
+use App\Services\Masters\SafeDelete;
 use App\Services\Platform\StoreLicenceVerifier;
 use App\Services\Tenancy\MobileAccess;
 use App\Services\Tenancy\PagePermissions;
@@ -269,12 +270,9 @@ class UserAccessController extends Controller
             ], 404);
         }
 
-        $user->delete();
+        abort_if((int) $user->id === (int) auth()->id(), 422, 'You cannot delete your own login. Ask another administrator.');
 
-        return response()->json([
-            'success' => true,
-            'message' => 'User deleted successfully',
-        ]);
+        return response()->json(['success' => true, ...app(SafeDelete::class)->delete($user)]);
     }
 
     /** The Company list's logout: signs out that store's own administrator (the id is the store's, not a user's). */

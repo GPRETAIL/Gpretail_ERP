@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\V1\Masters;
 use App\Http\Controllers\Concerns\ImportsMasterRows;
 use App\Http\Controllers\Controller;
 use App\Models\Tax;
+use App\Services\Masters\IdOrCode;
+use App\Services\Masters\SafeDelete;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use App\Support\WholeList;
@@ -120,8 +122,7 @@ class TaxController extends Controller
 
     public function show($id)
     {
-        $tax = Tax::with('slabs')
-            ->where(fn ($q) => $q->where('id', $id)->orWhere('code', $id))
+        $tax = IdOrCode::match(Tax::with('slabs'), $id)
             ->firstOrFail();
 
         $rate = (float) $tax->rate;
@@ -196,7 +197,7 @@ class TaxController extends Controller
 
     public function update(Request $request, $id)
     {
-        $tax = Tax::where(fn ($q) => $q->where('id', $id)->orWhere('code', $id))
+        $tax = IdOrCode::match(Tax::query(), $id)
             ->firstOrFail();
 
         $data = [];
@@ -243,14 +244,9 @@ class TaxController extends Controller
 
     public function destroy($id)
     {
-        $tax = Tax::where(fn ($q) => $q->where('id', $id)->orWhere('code', $id))
+        $tax = IdOrCode::match(Tax::query(), $id)
             ->firstOrFail();
 
-        $tax->delete();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Tax deleted successfully',
-        ]);
+        return response()->json(['success' => true, ...app(SafeDelete::class)->delete($tax)]);
     }
 }

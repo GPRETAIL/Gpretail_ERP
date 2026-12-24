@@ -9,6 +9,7 @@ use App\Models\HrDepartment;
 use App\Models\User;
 use App\Services\Forms\MasterFormData;
 use App\Services\Hr\StaffAppAccess;
+use App\Services\Masters\SafeDelete;
 use App\Services\Tenancy\BusinessPermissions;
 use App\Services\Tenancy\StoreContext;
 use App\Support\GroupAggregationService;
@@ -259,12 +260,7 @@ class EmployeeController extends Controller
             ], 404);
         }
 
-        $employee->delete();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Employee deleted successfully',
-        ]);
+        return response()->json(['success' => true, ...app(SafeDelete::class)->delete($employee)]);
     }
 
     public function uploadDocument(Request $request, $id)

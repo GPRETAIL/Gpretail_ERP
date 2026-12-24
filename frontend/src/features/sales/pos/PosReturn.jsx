@@ -27,10 +27,9 @@ import { createGroupFetchers } from "@/shared/utils/serverGrouping";
 import UploadImportButton from "@/shared/components/UploadImportButton";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import { usePrintContext } from "@/features/printing/context/PrintContext";
+import DeleteLastDocumentButton from "@/features/sales/pos/components/DeleteLastDocumentButton";
 import {
-  canDeleteLatestPosDocument,
   formatLatestPosDocumentNumber,
-  getLatestPosDocumentDeletePath,
   loadLatestPosDocument,
 } from "./utils/posLatestDocument";
 import {
@@ -144,7 +143,6 @@ const PosReturn = () => {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [deletingLatestDocument, setDeletingLatestDocument] = useState(false);
   const [loadingBill, setLoadingBill] = useState(false);
   const [showSearchPage, setShowSearchPage] = useState(false);
   const searchGrid = useSearchGrid({
@@ -687,36 +685,9 @@ const PosReturn = () => {
     }
   };
 
-  const handleDeleteLastSavedReturn = async () => {
-    if (!latestPosDocument?.id) return;
-    const deletePath = getLatestPosDocumentDeletePath(latestPosDocument);
-    if (!deletePath) {
-      toast.error("This document type cannot be deleted from POS Return");
-      return;
-    }
-
-    setDeletingLatestDocument(true);
-    try {
-      await api.delete(deletePath);
-      if (latestPosDocument.type === "return") {
-        toast.success(
-          `Return #${latestPosDocument.display_return_no || formatReturnNo(latestPosDocument.return_no)} cancelled`
-        );
-      } else {
-        toast.success(
-          `Bill #${formatSaleBillNo(latestPosDocument.bill_no || latestPosDocument.id)} cancelled`
-        );
-      }
-      setLatestPosDocument(null);
-      await Promise.all([loadMasterData(), loadNextReturnNo(), refreshLatestPosDocument()]);
-    } catch (err) {
-      toast.error(
-        err?.response?.data?.message ||
-          (latestPosDocument.type === "return" ? "Failed to cancel POS return" : "Failed to delete POS sale")
-      );
-    } finally {
-      setDeletingLatestDocument(false);
-    }
+  const handleLastDocumentDeleted = async () => {
+    setLatestPosDocument(null);
+    await Promise.all([loadMasterData(), loadNextReturnNo(), refreshLatestPosDocument()]);
   };
 
   const runPosReturnSearch = useCallback((overrideFilters = null, pageOverride = 1, limitOverride = searchLimit) => {
@@ -1082,42 +1053,7 @@ const PosReturn = () => {
                         >
                           <Printer size={16} />
                         </IconButton>
-                        <IconButton
-                          type="button"
-                          onClick={handleDeleteLastSavedReturn}
-                          size="small"
-                          sx={{ color: "error.main", p: 0.25, "&.Mui-disabled": { color: "text.disabled" } }}
-                          disabled={
-                            deletingLatestDocument ||
-                            !canDeleteLatestPosDocument(latestPosDocument) ||
-                            (latestPosDocument.type === "return"
-                              ? ["settled", "paid", "cancelled"].includes(
-                                  String(latestPosDocument?.bill?.status || "").toLowerCase()
-                                )
-                              : latestPosDocument.type === "sale"
-                                ? ["settled", "cancelled"].includes(
-                                    String(latestPosDocument?.bill?.status || "").toLowerCase()
-                                  )
-                                : false)
-                          }
-                          title={
-                            !canDeleteLatestPosDocument(latestPosDocument)
-                              ? "This document cannot be deleted from POS Return"
-                              : latestPosDocument.type === "sale"
-                                ? ["settled", "cancelled"].includes(
-                                    String(latestPosDocument?.bill?.status || "").toLowerCase()
-                                  )
-                                  ? "Closed bill cannot be deleted"
-                                  : "Delete last saved bill"
-                                : ["settled", "paid", "cancelled"].includes(
-                                    String(latestPosDocument?.bill?.status || "").toLowerCase()
-                                  )
-                                  ? "Closed return cannot be deleted"
-                                  : "Cancel last saved return"
-                          }
-                        >
-                          <Trash2 size={16} />
-                        </IconButton>
+                        <DeleteLastDocumentButton document={latestPosDocument} onDeleted={handleLastDocumentDeleted} />
                       </Stack>
                     </Box>
                   </Box>

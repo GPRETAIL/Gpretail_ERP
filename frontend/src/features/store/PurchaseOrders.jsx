@@ -26,6 +26,9 @@ function OrderEditor({ uuid, suppliers, storeName, onClose, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const draft = order?.status === "DRAFT";
+  // A supplier switched off after this order was written stays readable on it.
+  const saved = order?.supplier;
+  const supplierOptions = saved && !suppliers.some((supplier) => supplier.id === saved.id) ? [...suppliers, saved] : suppliers;
   // Once approved, Direct Purchases received against the order fill in what has arrived.
   const receiving = Boolean(order) && !draft && order.status !== "CANCELLED";
 
@@ -92,7 +95,7 @@ function OrderEditor({ uuid, suppliers, storeName, onClose, onChanged }) {
             <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
               <TextField select size="small" label="Supplier" value={order.supplier_id} disabled={!draft} onChange={(e) => setOrder((prev) => ({ ...prev, supplier_id: e.target.value }))} sx={{ minWidth: 240 }}>
                 <MenuItem value="">Not chosen yet</MenuItem>
-                {suppliers.map((supplier) => <MenuItem key={supplier.id} value={String(supplier.id)}>{supplier.name}</MenuItem>)}
+                {supplierOptions.map((supplier) => <MenuItem key={supplier.id} value={String(supplier.id)}>{supplier.name}</MenuItem>)}
               </TextField>
               <TextField size="small" type="date" label="Expected by" value={order.expected_date} disabled={!draft} onChange={(e) => setOrder((prev) => ({ ...prev, expected_date: e.target.value }))} slotProps={{ inputLabel: { shrink: true } }} />
               <TextField size="small" label="Notes" value={order.notes} disabled={!draft} onChange={(e) => setOrder((prev) => ({ ...prev, notes: e.target.value }))} sx={{ flex: 1 }} slotProps={{ htmlInput: { maxLength: 1000 } }} />
@@ -182,7 +185,7 @@ export default function PurchaseOrders() {
   }, [load]);
   useEffect(() => {
     let active = true;
-    api.get("/suppliers", { params: { limit: 300 } }).then((res) => { if (active) setSuppliers(res.data?.data || []); }).catch(() => {});
+    api.get("/suppliers", { params: { limit: 300, active_only: 1 } }).then((res) => { if (active) setSuppliers(res.data?.data || []); }).catch(() => {});
     return () => { active = false; };
   }, [authUser?.store_id]);
 

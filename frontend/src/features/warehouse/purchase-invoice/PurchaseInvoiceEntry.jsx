@@ -92,7 +92,7 @@ const PurchaseInvoiceEntry = () => {
   // anything beyond that initial batch.
   const handleAsyncSupplierSearch = useCallback(async (query) => {
     try {
-      const res = await api.get("/suppliers", { params: { search: query, limit: 50 } });
+      const res = await api.get("/suppliers", { params: { search: query, limit: 50, active_only: 1 } });
       const results = Array.isArray(res.data?.data) ? res.data.data : [];
       if (results.length) {
         setSuppliers((prev) => {

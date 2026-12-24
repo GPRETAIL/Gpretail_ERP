@@ -54,6 +54,16 @@ class CaptureSyncOutbox
         return false;
     }
 
+    /** Whether the store works on two servers (on-premises and cloud). Without a store: whether any store here does. */
+    public static function storeSyncs(?int $storeId = null): bool
+    {
+        return match (config('sync.node_role')) {
+            'local' => true,
+            'cloud' => StoreLocalNode::where('enabled', true)->when($storeId, fn ($q) => $q->where('store_id', $storeId))->exists(),
+            default => false,
+        };
+    }
+
     public function handle(Request $request, Closure $next): Response
     {
         if (in_array($request->method(), ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
@@ -91,17 +101,7 @@ class CaptureSyncOutbox
         if ($storeId < 1) {
             return;
         }
-        $role = config('sync.node_role');
-
-        if ($role === 'local') {
-            $shouldQueue = true;
-        } elseif ($role === 'cloud') {
-            $shouldQueue = StoreLocalNode::where('store_id', $storeId)->where('enabled', true)->exists();
-        } else {
-            $shouldQueue = false;
-        }
-
-        if (! $shouldQueue) {
+        if (! self::storeSyncs($storeId)) {
             return;
         }
 

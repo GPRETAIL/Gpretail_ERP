@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\ImportsMasterRows;
 use App\Http\Controllers\Controller;
 use App\Models\Transport;
 use App\Services\Forms\MasterFormData;
+use App\Services\Masters\SafeDelete;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use App\Support\WholeList;
@@ -24,7 +25,8 @@ class TransportController extends Controller
 
     private function filteredQuery(Request $request)
     {
-        $query = Transport::query();
+        // Pickers on new documents leave switched off records out; the list pages show them.
+        $query = Transport::query()->when($request->boolean('active_only'), fn ($q) => $q->where('is_active', true));
 
         if ($request->filled('search')) {
             $search = $request->input('search');
@@ -187,11 +189,6 @@ class TransportController extends Controller
             ], 404);
         }
 
-        $transport->delete();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Transport deleted successfully',
-        ]);
+        return response()->json(['success' => true, ...app(SafeDelete::class)->delete($transport)]);
     }
 }

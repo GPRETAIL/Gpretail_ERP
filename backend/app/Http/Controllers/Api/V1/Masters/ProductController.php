@@ -9,6 +9,8 @@ use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\Tax;
 use App\Services\Forms\ProductFormData;
+use App\Services\Masters\IdOrCode;
+use App\Services\Masters\SafeDelete;
 use App\Services\Tenancy\StoreQuery;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
@@ -126,6 +128,7 @@ class ProductController extends Controller
             $cap = (int) ($request->input('limit') ?? ($request->boolean('all') ? 25000 : 100));
             $items = StoreQuery::table('products')
                 ->where('products.is_service', false)
+                ->when($request->boolean('active_only'), fn ($q) => $q->where('products.is_active', true))
                 ->leftJoin('taxes', 'products.tax_id', '=', 'taxes.id')
                 // Purchase and sales tax are separate choices on the product (5% bought, 1% TCS sold, say).
                 ->leftJoin('taxes as purchase_taxes', 'products.purchase_tax_id', '=', 'purchase_taxes.id')
@@ -231,8 +234,7 @@ class ProductController extends Controller
 
     public function show($id)
     {
-        $product = Product::with(['category', 'brand', 'tax', 'purchaseTax', 'salesTax', 'sizeGroup', 'variants', 'stocks'])
-            ->where(fn ($q) => $q->where('id', $id)->orWhere('code', $id))
+        $product = IdOrCode::match(Product::with(['category', 'brand', 'tax', 'purchaseTax', 'salesTax', 'sizeGroup', 'variants', 'stocks']), $id)
             ->firstOrFail();
 
         $data = $product->toArray();
@@ -296,7 +298,7 @@ class ProductController extends Controller
     public function update(Request $request, $id)
     {
         return DB::transaction(function () use ($request, $id) {
-            $product = Product::where(fn ($q) => $q->where('id', $id)->orWhere('code', $id))
+            $product = IdOrCode::match(Product::query(), $id)
                 ->firstOrFail();
 
             $data = $this->extractProductData($request, $product);
@@ -321,15 +323,12 @@ class ProductController extends Controller
 
     public function destroy($id)
     {
-        $product = Product::where(fn ($q) => $q->where('id', $id)->orWhere('code', $id))
+        $product = IdOrCode::match(Product::query(), $id)
             ->firstOrFail();
 
-        $product->delete();
+        $result = app(SafeDelete::class)->delete($product);
         Cache::forget(StoreQuery::cacheKey('products_total_unfiltered_count'));
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Product deleted successfully',
-        ]);
+        return response()->json(['success' => true, ...$result]);
     }
 }

@@ -7,6 +7,7 @@ import { ArrowLeft, Pencil, PlusCircle, Save, Search, Trash2 } from "lucide-reac
 import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
 import api from "@/shared/api/apiClient";
+import { deleteManyQuestion, deleteQuestion, deleteRecords } from "@/shared/utils/deleteRecords";
 import fetchAllRows from "@/shared/api/fetchAllRows";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
@@ -488,7 +489,7 @@ const Supplier = ({ initialCreate = false }) => {
     enabled: showSearchPage,
     onError: (err) => toast.error(err.response?.data?.message || "Failed to load supplier records"),
   });
-  const { rows: searchRows, setRows: setSearchRows, loading: searchLoading, page, setPage, limit, setLimit, pagination, rawPagination } = grid;
+  const { rows: searchRows, loading: searchLoading, page, setPage, limit, setLimit, pagination, rawPagination } = grid;
   const fetchSuppliers = grid.refresh;
   const handleSupplierNextCursor = grid.navigateCursor;
   const handleSupplierPreviousCursor = grid.navigateCursor;
@@ -573,13 +574,7 @@ const Supplier = ({ initialCreate = false }) => {
   const deleteSupplierConfirmed = async () => {
     const { id } = confirmDlg;
     setConfirmDlg({ open: false, id: null, name: "" });
-    try {
-      await api.delete(`/suppliers/${id}`);
-      toast.success("Supplier deleted");
-      setSearchRows((prev) => prev.filter((s) => s.id !== id));
-    } catch (err) {
-      toast.error(err?.response?.data?.message || "Failed to delete supplier");
-    }
+    if (await deleteRecords([{ url: `/suppliers/${id}` }])) fetchSuppliers();
   };
 
   const handleBulkDelete = (keys) => {
@@ -589,14 +584,9 @@ const Supplier = ({ initialCreate = false }) => {
   const handleBulkDeleteConfirmed = async () => {
     const { keys } = bulkConfirm;
     setBulkConfirm({ open: false, keys: [] });
-    try {
-      await Promise.all(keys.map((id) => api.delete(`/suppliers/${id}`)));
-      toast.success(`${keys.length} record(s) deleted`);
-      setSelectedRows([]);
-      fetchSuppliers();
-    } catch {
-      toast.error("Failed to delete some records");
-    }
+    await deleteRecords(keys.map((id) => ({ url: `/suppliers/${id}` })));
+    setSelectedRows([]);
+    fetchSuppliers();
   };
 
   const supplierColumns = [
@@ -1075,13 +1065,13 @@ const Supplier = ({ initialCreate = false }) => {
     <Box sx={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden", bgcolor: "background.default", color: "text.primary" }}>
       <ConfirmDialog
         open={confirmDlg.open}
-        message={`Are you sure you want to delete "${confirmDlg.name}"? This action cannot be undone.`}
+        message={deleteQuestion(confirmDlg.name)}
         onConfirm={deleteSupplierConfirmed}
         onCancel={() => setConfirmDlg({ open: false, id: null, name: "" })}
       />
       <ConfirmDialog
         open={bulkConfirm.open}
-        message={`Are you sure you want to delete ${bulkConfirm.keys.length} selected record(s)? This action cannot be undone.`}
+        message={deleteManyQuestion(bulkConfirm.keys.length)}
         onConfirm={handleBulkDeleteConfirmed}
         onCancel={() => setBulkConfirm({ open: false, keys: [] })}
       />

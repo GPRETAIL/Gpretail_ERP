@@ -12,7 +12,7 @@ import {
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Box, Stack, Typography, Button } from "@mui/material";
-import api from "@/shared/api/apiClient";
+import { deleteManyQuestion, deleteQuestion, deleteRecords } from "@/shared/utils/deleteRecords";
 import fetchAllRows from "@/shared/api/fetchAllRows";
 import UploadImportButton from "@/shared/components/UploadImportButton";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
@@ -47,9 +47,9 @@ const TAX_IMPORT_CONFIG = {
 };
 
 const taxEditPath = (tax) =>
-  `/masters/tax/edit/${tax.taxCode}${tax.company_id != null ? `?company_id=${tax.company_id}` : ""}`;
+  `/masters/tax/edit/${tax.id}${tax.company_id != null ? `?company_id=${tax.company_id}` : ""}`;
 const taxViewPath = (tax) =>
-  `/masters/tax/${tax.taxCode}${tax.company_id != null ? `?company_id=${tax.company_id}` : ""}`;
+  `/masters/tax/${tax.id}${tax.company_id != null ? `?company_id=${tax.company_id}` : ""}`;
 
 const mapTaxRows = (items = []) =>
   items.map((t) => ({
@@ -73,7 +73,7 @@ const Tax = () => {
     navigate(`/masters/tax/new`);
   };
   const [selectedRows, setSelectedRows] = useState([]);
-  const [confirmDlg, setConfirmDlg] = useState({ open: false, code: null, name: "", company_id: null });
+  const [confirmDlg, setConfirmDlg] = useState({ open: false, id: null, name: "", company_id: null });
   const [bulkConfirm, setBulkConfirm] = useState({ open: false, keys: [] });
   const storeMap = useStoreNameMap();
 
@@ -129,15 +129,9 @@ const Tax = () => {
   ];
 
   const handleDeleteConfirmed = async () => {
-    const { code, company_id } = confirmDlg;
-    setConfirmDlg({ open: false, code: null, name: "", company_id: null });
-    try {
-      await api.delete(`/taxes/${code}`, { params: company_id != null ? { company_id } : undefined });
-      toast.success("Tax deleted");
-      fetchTaxData();
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Delete failed");
-    }
+    const { id, company_id } = confirmDlg;
+    setConfirmDlg({ open: false, id: null, name: "", company_id: null });
+    if (await deleteRecords([{ url: `/taxes/${id}`, config: { params: company_id != null ? { company_id } : undefined } }])) fetchTaxData();
   };
 
   const handleBulkDelete = (keys) => {
@@ -147,35 +141,23 @@ const Tax = () => {
   const handleBulkDeleteConfirmed = async () => {
     const { keys } = bulkConfirm;
     setBulkConfirm({ open: false, keys: [] });
-    try {
-      const targets = taxData
-        .filter((row) => keys.includes(row.id))
-        .map((row) => ({ taxCode: row.taxCode, companyId: row.company_id }))
-        .filter((entry) => Boolean(entry.taxCode));
-      await Promise.all(
-        targets.map(({ taxCode, companyId }) =>
-          api.delete(`/taxes/${taxCode}`, { params: companyId != null ? { company_id: companyId } : undefined })
-        )
-      );
-      toast.success(`${targets.length} record(s) deleted`);
-      setSelectedRows([]);
-      fetchTaxData();
-    } catch {
-      toast.error("Failed to delete some records");
-    }
+    await deleteRecords(taxData.filter((row) => keys.includes(row.id))
+      .map((row) => ({ url: `/taxes/${row.id}`, config: { params: row.company_id != null ? { company_id: row.company_id } : undefined } })));
+    setSelectedRows([]);
+    fetchTaxData();
   };
 
   return (
     <Box sx={{ height: "100%", display: "flex", flexDirection: "column", bgcolor: "background.default", color: "text.primary" }}>
       <ConfirmDialog
         open={confirmDlg.open}
-        message={`Are you sure you want to delete tax "${confirmDlg.name}"? This action cannot be undone.`}
+        message={deleteQuestion(confirmDlg.name)}
         onConfirm={handleDeleteConfirmed}
-        onCancel={() => setConfirmDlg({ open: false, code: null, name: "", company_id: null })}
+        onCancel={() => setConfirmDlg({ open: false, id: null, name: "", company_id: null })}
       />
       <ConfirmDialog
         open={bulkConfirm.open}
-        message={`Are you sure you want to delete ${bulkConfirm.keys.length} selected record(s)? This action cannot be undone.`}
+        message={deleteManyQuestion(bulkConfirm.keys.length)}
         onConfirm={handleBulkDeleteConfirmed}
         onCancel={() => setBulkConfirm({ open: false, keys: [] })}
       />
@@ -285,7 +267,7 @@ const Tax = () => {
                   <Pencil size={16} />
                 </button>
                 <button
-                  onClick={() => setConfirmDlg({ open: true, code: tax.taxCode, name: tax.name, company_id: tax.company_id })}
+                  onClick={() => setConfirmDlg({ open: true, id: tax.id, name: tax.name, company_id: tax.company_id })}
                   className="glass-btn glass-btn-danger"
                   title="Delete"
                 >

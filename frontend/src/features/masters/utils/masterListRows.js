@@ -33,7 +33,7 @@ const formatDateTime = (value) => {
 export const mapProductRow = (p) => ({
   id: p.id,
   company_id: p.company_id || (p.company_ref ?? p.companyRef)?.id || null,
-  rowKey: `${p.company_id || (p.company_ref ?? p.companyRef)?.id || 0}:${toText(p.code)}`,
+  rowKey: `${p.company_id || (p.company_ref ?? p.companyRef)?.id || 0}:${p.id}`,
   code: toText(p.code),
   name: toText(p.name),
   productGroup: toText(p.product_group?.name || p.productGroup?.name || p.category?.name),

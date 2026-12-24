@@ -7,6 +7,8 @@ use App\Models\PlatformActivation;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\Auth\LoginSessions;
+use App\Services\Masters\IdOrCode;
+use App\Services\Masters\SafeDelete;
 use App\Services\Platform\StoreLicenceVerifier;
 use App\Services\Tenancy\StoreContext;
 use Carbon\Carbon;
@@ -102,8 +104,7 @@ class StoreController extends Controller
         if ($id === 'default' || empty($id)) {
             $store = app(StoreContext::class)->selected($request->user());
         } else {
-            $store = app(StoreContext::class)->available($request->user())
-                ->where(fn ($query) => $query->where('id', $id)->orWhere('code', $id))->first();
+            $store = IdOrCode::match(app(StoreContext::class)->available($request->user()), $id)->first();
         }
 
         if (! $store) {
@@ -233,12 +234,10 @@ class StoreController extends Controller
         }
 
         abort_if(! empty($store->platform_store_id), 403, 'Delete managed stores in GP Admin.');
+        abort_if(app(SafeDelete::class)->isUsed($store), 422, 'This store has products, bills or settings, so it cannot be deleted. Switch it off instead.');
         $store->delete();
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Company deleted successfully',
-        ]);
+        return response()->json(['success' => true, 'message' => 'Store deleted.']);
     }
 
     public function subscriptionStatus(Request $request)

@@ -6,7 +6,7 @@ import { ArrowLeft, Eye, Pencil, PlusCircle, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Box, Stack, Typography, Button } from "@mui/material";
-import api from "@/shared/api/apiClient";
+import { deleteManyQuestion, deleteQuestion, deleteRecords } from "@/shared/utils/deleteRecords";
 import fetchAllRows from "@/shared/api/fetchAllRows";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
@@ -113,13 +113,7 @@ const Transport = () => {
   const handleDeleteConfirmed = async () => {
     const { id } = confirmDlg;
     setConfirmDlg({ open: false, id: null, name: "" });
-    try {
-      await api.delete(`/transports/${id}`);
-      toast.success("Transport deleted");
-      fetchData();
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Delete failed");
-    }
+    if (await deleteRecords([{ url: `/transports/${id}` }])) fetchData();
   };
 
   const handleBulkDelete = (keys) => {
@@ -129,27 +123,22 @@ const Transport = () => {
   const handleBulkDeleteConfirmed = async () => {
     const { keys } = bulkConfirm;
     setBulkConfirm({ open: false, keys: [] });
-    try {
-      await Promise.all(keys.map((id) => api.delete(`/transports/${id}`)));
-      toast.success(`${keys.length} record(s) deleted`);
-      setSelectedRows([]);
-      fetchData();
-    } catch {
-      toast.error("Failed to delete some records");
-    }
+    await deleteRecords(keys.map((id) => ({ url: `/transports/${id}` })));
+    setSelectedRows([]);
+    fetchData();
   };
 
   return (
     <Box sx={{ height: "100%", display: "flex", flexDirection: "column", bgcolor: "background.default", color: "text.primary" }}>
       <ConfirmDialog
         open={confirmDlg.open}
-        message={`Are you sure you want to delete "${confirmDlg.name}"? This action cannot be undone.`}
+        message={deleteQuestion(confirmDlg.name)}
         onConfirm={handleDeleteConfirmed}
         onCancel={() => setConfirmDlg({ open: false, id: null, name: "" })}
       />
       <ConfirmDialog
         open={bulkConfirm.open}
-        message={`Are you sure you want to delete ${bulkConfirm.keys.length} selected record(s)? This action cannot be undone.`}
+        message={deleteManyQuestion(bulkConfirm.keys.length)}
         onConfirm={handleBulkDeleteConfirmed}
         onCancel={() => setBulkConfirm({ open: false, keys: [] })}
       />

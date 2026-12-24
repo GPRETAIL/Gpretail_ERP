@@ -12,6 +12,7 @@ import PageHeader from "@/shared/components/PageHeader";
 import { fieldBaseSx } from "@/shared/theme/formControlSizes";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import api from "@/shared/api/apiClient";
+import { deleteManyQuestion, deleteQuestion, deleteRecords } from "@/shared/utils/deleteRecords";
 import { apiErrorMessage } from "@/shared/api/apiErrorMessage";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
@@ -395,7 +396,7 @@ export default function Item() {
     enabled: showSearch,
     onError: (err) => toast.error(err.response?.data?.message || "Failed to load item records"),
   });
-  const { rows: searchResults, setRows: setSearchResults, loading: searchLoading, page, setPage, limit, setLimit, pagination, rawPagination } = grid;
+  const { rows: searchResults, loading: searchLoading, page, setPage, limit, setLimit, pagination, rawPagination } = grid;
   const fetchItems = grid.refresh;
   const handleItemNextCursor = grid.navigateCursor;
   const handleItemPreviousCursor = grid.navigateCursor;
@@ -460,13 +461,7 @@ export default function Item() {
   const handleDeleteConfirmed = async () => {
     const { id } = confirm;
     setConfirm({ open: false, id: null, name: "" });
-    try {
-      await api.delete(`/items/${id}`);
-      toast.success("Item deleted");
-      setSearchResults((prev) => prev.filter((i) => i.id !== id));
-    } catch (err) {
-      toast.error(err?.response?.data?.message || "Failed to delete item");
-    }
+    if (await deleteRecords([{ url: `/items/${id}` }])) fetchItems();
   };
 
   const handleBulkDelete = (keys) => {
@@ -476,14 +471,9 @@ export default function Item() {
   const handleBulkDeleteConfirmed = async () => {
     const { keys } = bulkConfirm;
     setBulkConfirm({ open: false, keys: [] });
-    try {
-      await Promise.all(keys.map((id) => api.delete(`/items/${id}`)));
-      toast.success(`${keys.length} record(s) deleted`);
-      setSelectedRows([]);
-      fetchItems();
-    } catch {
-      toast.error("Failed to delete some records");
-    }
+    await deleteRecords(keys.map((id) => ({ url: `/items/${id}` })));
+    setSelectedRows([]);
+    fetchItems();
   };
 
   // ─── Save ─────────────────────────────────────────────────────────────────
@@ -548,13 +538,13 @@ export default function Item() {
       <Box sx={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden", bgcolor: "background.default", color: "text.primary" }}>
         <ConfirmDialog
           open={confirm.open}
-          message={`Are you sure you want to delete "${confirm.name}"? This action cannot be undone.`}
+          message={deleteQuestion(confirm.name)}
           onConfirm={handleDeleteConfirmed}
           onCancel={() => setConfirm({ open: false, id: null, name: "" })}
         />
         <ConfirmDialog
           open={bulkConfirm.open}
-          message={`Are you sure you want to delete ${bulkConfirm.keys.length} selected record(s)? This action cannot be undone.`}
+          message={deleteManyQuestion(bulkConfirm.keys.length)}
           onConfirm={handleBulkDeleteConfirmed}
           onCancel={() => setBulkConfirm({ open: false, keys: [] })}
         />

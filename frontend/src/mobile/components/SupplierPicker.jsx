@@ -12,7 +12,7 @@ export default function SupplierPicker({ value, onChange }) {
     if (value) return undefined;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      api.get("/suppliers", { params: { search: term.trim() || undefined, limit: 20 }, signal: controller.signal })
+      api.get("/suppliers", { params: { search: term.trim() || undefined, limit: 20, active_only: 1 }, signal: controller.signal })
         .then((res) => {
           const rows = res.data?.data;
           setResults(Array.isArray(rows) ? rows : rows?.data || []);
