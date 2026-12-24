@@ -23,7 +23,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.get.mockImplementation(async (url) => {
     if (url === "/v1/invoice-ai/margins") return { data: { success: true, data: { selling_percent: 40, mrp_percent: 60 } } };
-    if (url === "/products") return { data: { data: [] } };
     return { data: { data: [] } };
   });
   api.post.mockImplementation(async (url) => (url === "/v1/invoice-ai/extract"
@@ -35,7 +34,7 @@ const extract = async () => {
   render(<MemoryRouter><PurchaseInvoiceImport /></MemoryRouter>);
   await waitFor(() => expect(api.get).toHaveBeenCalledWith("/v1/invoice-ai/margins"));
   fireEvent.change(document.getElementById("invoice-upload-input"), { target: { files: [new File(["x"], "inv.pdf", { type: "application/pdf" })] } });
-  fireEvent.click(screen.getAllByRole("button", { name: /extract invoice/i })[0]);
+  fireEvent.click((await screen.findAllByRole("button", { name: /extract invoice/i }))[0]);
   await screen.findByText("Extracted & Ready for Review");
   fireEvent.click(screen.getByRole("tab", { name: /Line Items/ }));
 };

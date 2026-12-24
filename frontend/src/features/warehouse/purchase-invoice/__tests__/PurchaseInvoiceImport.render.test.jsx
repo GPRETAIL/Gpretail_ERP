@@ -40,7 +40,7 @@ describe("InvoiceImportPage (AI Invoice Inwarding)", () => {
     const input = document.getElementById("invoice-upload-input");
     if (input) {
       fireEvent.change(input, { target: { files: [file] } });
-      expect(screen.getByText("invoice_test.pdf")).toBeInTheDocument();
+      expect(await screen.findByText("invoice_test.pdf")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /extract invoice details/i })).toBeInTheDocument();
     }
   });

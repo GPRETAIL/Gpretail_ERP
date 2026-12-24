@@ -82,29 +82,34 @@ it("saves a direct purchase to the chosen store with its items, cost and GST", a
 });
 
 it("reads a bill with Invoice AI, keeps matched and new products apart, and saves it", async () => {
-  api.get.mockImplementation(async (url, options = {}) => {
-    if (url === "/products") return { data: { data: options.params?.search?.startsWith("Cotton") ? [SHIRT] : [] } };
+  api.get.mockImplementation(async (url) => {
     if (url === "/taxes") return { data: { data: TAXES } };
     if (url === "/v1/invoice-ai/margins") return { data: { data: { selling_percent: 40, mrp_percent: 60 } } };
     return { data: { data: [] } };
   });
   api.post.mockImplementation(async (url) => (url === "/v1/invoice-ai/extract"
-    ? { data: { success: true, invoice: { supplier: { name: "Yogeshwara Textiles", gstin: "29AZSPM9566G1ZD" }, invoice: { number: "YT328", date: "2026-12-01" },
+    ? { data: { success: true, invoice: { supplier: { name: "Sample Traders", gstin: "29AAAAA0000A1Z5" }, invoice: { number: "ST-12", date: "2026-12-01" },
       totals: { grand_total: 1890 }, tax: { cgst: 45, sgst: 45 },
-      items: [{ description: "Cotton Shirt", quantity: 2, rate: 300, tax_percent: 5 }, { description: "Linen Kurta", quantity: 3, rate: 400, tax_percent: 12 }] } } }
+      items: [{ description: "Cotton Shirt", quantity: 2, rate: 300, tax_percent: 5, product: SHIRT }, { description: "Linen Kurta", quantity: 3, rate: 400, tax_percent: 12 }] } } }
     : { data: { success: true, data: { total_items_processed: 2, new_products_created: [{ id: 99 }], barcodes_count: 5 } } }));
 
   render(withAccess(<ScanInvoiceScreen />));
-  fireEvent.change(screen.getByTestId("file-input"), { target: { files: [new File(["x"], "bill.jpg", { type: "image/jpeg" })] } });
+  fireEvent.change(screen.getByTestId("camera-input"), { target: { files: [new File(["x"], "front.jpg", { type: "image/jpeg" })] } });
+  fireEvent.click(await screen.findByRole("button", { name: "Read this bill (1 page)" }));
   expect(await screen.findByText("Product:", { exact: false })).toHaveTextContent("Cotton Shirt");
   expect(screen.getByText("Will be added as a new product.")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Save purchase" }));
+  const saveButton = screen.getByRole("button", { name: "Save purchase" });
+  fireEvent.change(screen.getByDisplayValue("Sample Traders"), { target: { value: "" } });
+  fireEvent.click(saveButton);
+  expect(saveButton.previousElementSibling).toHaveTextContent("Enter the supplier's name."); // In sight on a long bill.
+  fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "Sample Traders" } });
+  fireEvent.click(saveButton);
 
   expect(await screen.findByRole("status")).toHaveTextContent("The purchase is saved: 2 items, 1 new products. The goods are in stock, and 5 barcodes are ready to print");
   const payload = api.post.mock.calls.find(([url]) => url === "/v1/invoice-ai/process-flow")[1];
   expect(payload.items[0]).toMatchObject({ product_id: 31, is_new_product: false, quantity: 2, rate: 300 });
   expect(payload.items[1]).toMatchObject({ is_new_product: true, new_product_data: expect.objectContaining({ name: "Linen Kurta", tax_id: 2, selling_price: 560, mrp: 640 }) });
-  expect(payload).toMatchObject({ generate_barcodes: true, supplier: { name: "Yogeshwara Textiles", gstin: "29AZSPM9566G1ZD" } });
+  expect(payload).toMatchObject({ generate_barcodes: true, supplier: { name: "Sample Traders", gstin: "29AAAAA0000A1Z5" } });
 });
 
 it("lists every purchase entry on the + menu and opens only the ones the phone can do", () => {

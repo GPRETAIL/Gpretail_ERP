@@ -35,15 +35,18 @@ import api from "@/shared/api/apiClient";
 import AsyncSearchSelect from "@/shared/components/AsyncSearchSelect";
 import PhoneUploadDialog from "./components/PhoneUploadDialog";
 import InfoHint from "@/shared/components/InfoHint";
+import BillPhotos from "@/shared/components/BillPhotos";
+import EngineSettingsDialog from "./components/EngineSettingsDialog";
+import { MAX_BILL_PHOTOS, compareWithBill, lineAmounts, repeatedNames, taxIdFor, withMargin } from "@/shared/utils/invoiceLines";
+import { shrinkPhoto } from "@/shared/utils/shrinkPhoto";
+import { ENGINES } from "./utils/engines";
+import { SAMPLE_PHOTO, SAMPLE_READING } from "./utils/sampleInvoice";
 
-const ACCEPTED_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
 const MAX_FILE_SIZE = 15 * 1024 * 1024; // 15 MB
 const INDIGO = "#6366f1";
 const INDIGO_HOVER = "#4f46e5";
 const DEFAULT_MARGINS = { selling_percent: 25, mrp_percent: 35 };
 
-// A price from the purchase rate plus a margin %, to the paisa.
-const withMargin = (rate, percent) => Math.round(Number(rate || 0) * (1 + Number(percent || 0) / 100) * 100) / 100;
 const productOption = (p) => ({
   value: String(p.id),
   label: `${p.name}${p.code ? ` (${p.code})` : ""}`,
@@ -51,21 +54,34 @@ const productOption = (p) => ({
   mrp: Number(p.mrp || 0),
 });
 const money = (value) => `₹${Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const today = () => new Date().toISOString().split("T")[0];
+// The AI service's keys are for admins only (InvoiceAiController::ensureAdmin).
+const isAdmin = () => {
+  try { return ["admin", "super_admin"].includes(String(JSON.parse(localStorage.getItem("user") || "null")?.role || "").toLowerCase()); } catch { return false; }
+};
 
 export default function PurchaseInvoiceImport() {
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
 
   // Step 1: Upload state
-  const [file, setFile] = useState(null);
-  const currentFile = file;
+  const [files, setFiles] = useState([]); // Every photo (or PDF) of one bill, in reading order.
+  const [shown, setShown] = useState(0);
+  const file = files[Math.min(shown, files.length - 1)] || null;
   const [dragging, setDragging] = useState(false);
   const [extracting, setExtracting] = useState(false);
-  const [extractProgress, setExtractProgress] = useState(0);
+  const [seconds, setSeconds] = useState(0);
   const [extractStep, setExtractStep] = useState("");
   const [error, setError] = useState("");
   // Upload from phone: a QR code the phone scans to send the invoice here; it is read as soon as it arrives.
   const [phoneOpen, setPhoneOpen] = useState(false);
+  const [engine, setEngine] = useState(null); // Which AI service reads the bills; admins only.
+  const [engineOpen, setEngineOpen] = useState(false);
+  const loadEngine = _useCallback(async () => {
+    if (!isAdmin()) return;
+    const res = await api.get("/v1/invoice-ai/engine-config").catch(() => null);
+    if (res?.data?.gemini) setEngine(res.data);
+  }, []);
 
   // Step 2: Extracted & Reviewed Form State
   const [activeTab, setActiveTab] = useState("invoice");
@@ -85,6 +101,8 @@ export default function PurchaseInvoiceImport() {
     sgst: 0,
     igst: 0,
     round_off: 0,
+    discount_amount: 0,
+    other_charges: 0,
     grand_total: 0,
     notes: "Auto-inwarded via Invoice AI",
   });
@@ -105,9 +123,7 @@ export default function PurchaseInvoiceImport() {
 
   // Products & Line Items
   const [items, setItems] = useState([]);
-  const [catalogProducts, _setCatalogProducts] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [brands, setBrands] = useState([]);
   const [taxes, setTaxes] = useState([]);
   // Selling price and MRP for lines without printed prices: purchase rate + these %, remembered per store.
   const [margins, setMargins] = useState(DEFAULT_MARGINS);
@@ -137,20 +153,20 @@ export default function PurchaseInvoiceImport() {
     };
   }, [previewUrl]);
 
-  // Preload initial lookups (Suppliers, Transports, Categories, Brands, Taxes)
+  // Preload initial lookups (Suppliers, Transports, Categories, Taxes)
   useEffect(() => {
     const loadLookups = async () => {
       try {
-        const [supRes, trpRes, catRes, brdRes, taxRes] = await Promise.allSettled([
+        const [supRes, trpRes, catRes, taxRes] = await Promise.allSettled([
           api.get("/suppliers", { params: { limit: 100 } }),
           api.get("/transports", { params: { limit: 100 } }),
           api.get("/categories", { params: { limit: 100 } }),
-          api.get("/brands", { params: { limit: 100 } }),
           api.get("/taxes", { params: { limit: 100 } }),
         ]);
         api.get("/v1/invoice-ai/margins").then((res) => {
           if (res.data?.data) setMargins({ ...DEFAULT_MARGINS, ...res.data.data });
         }).catch(() => {});
+        loadEngine();
 
         if (supRes.status === "fulfilled") {
           setSupplierList(supRes.value.data?.data || []);
@@ -161,9 +177,6 @@ export default function PurchaseInvoiceImport() {
         if (catRes.status === "fulfilled") {
           setCategories(catRes.value.data?.data || []);
         }
-        if (brdRes.status === "fulfilled") {
-          setBrands(brdRes.value.data?.data || []);
-        }
         if (taxRes.status === "fulfilled") {
           setTaxes(taxRes.value.data?.data || []);
         }
@@ -172,258 +185,169 @@ export default function PurchaseInvoiceImport() {
       }
     };
     loadLookups();
-  }, []);
+  }, [loadEngine]);
 
-  const handleFileSelect = (selectedFile) => {
+  // Adds photos to the bill on the page. After a reading, new photos join it and the bill is read again.
+  const handleFileSelect = async (list) => {
+    const picked = [...(list || [])];
+    if (!picked.length) return;
+    setError("");
+    if (picked.some((f) => !/\.(pdf|jpe?g|png|webp)$/i.test(f.name || "") && !f.type.startsWith("image/") && f.type !== "application/pdf")) {
+      setError("Choose PDF, JPG, PNG or WEBP files.");
+      return;
+    }
+    const ready = await Promise.all(picked.map(shrinkPhoto));
+    if (ready.some((f) => f.size > MAX_FILE_SIZE)) {
+      setError("A file is larger than 15 MB. Choose a smaller one.");
+      return;
+    }
+    if (files.length + ready.length > MAX_BILL_PHOTOS) {
+      setError(`Up to ${MAX_BILL_PHOTOS} photos of one bill can be read together. Remove one first.`);
+      return;
+    }
+    setRawExtraction(null);
+    setExecutionResult(null);
+    setShown(files.length);
+    setFiles([...files, ...ready]);
+  };
+
+  const removeFile = (index) => {
+    setFiles((prev) => prev.filter((_, i) => i !== index));
+    setShown(0);
+  };
+
+  // Fills the review with what was read from the bill (or the sample).
+  const applyReading = (reading) => {
+    const bill = reading.invoice || {};
+    const from = bill.supplier || {};
+    const same = (a, b) => Boolean(a && b) && a.trim().toLowerCase() === b.trim().toLowerCase();
+    const known = supplierList.find((s) => same(s.gstin, from.gstin)) || supplierList.find((s) => same(s.name, from.name));
+    setSupplier({
+      id: known?.id || "",
+      name: from.name || known?.name || "",
+      gstin: from.gstin || "",
+      phone: from.phone || "",
+      address: from.address || "",
+    });
+
+    const head = bill.invoice || {};
+    const totals = bill.totals || {};
+    const tax = bill.tax || {};
+    const taxTotal = Number(totals.total_tax ?? (Number(tax.cgst || 0) + Number(tax.sgst || 0) + Number(tax.igst || 0)));
+    setInvoice({
+      invoice_no: head.number || "",
+      supplier_invoice_no: head.number || "",
+      invoice_date: head.date || today(),
+      due_date: head.due_date || "",
+      subtotal: Number(totals.subtotal || 0),
+      tax_amount: taxTotal,
+      cgst: Number(tax.cgst || 0),
+      sgst: Number(tax.sgst || 0),
+      igst: Number(tax.igst || 0),
+      round_off: Number(tax.round_off || 0),
+      discount_amount: Number(totals.total_discount || 0),
+      other_charges: Number(totals.other_charges || 0),
+      grand_total: Number(totals.grand_total || Number(totals.subtotal || 0) + taxTotal + Number(tax.round_off || 0)),
+      notes: "Auto-inwarded via Invoice AI Extraction",
+    });
+
+    const via = bill.transport || {};
+    setTransport({
+      transport_id: transportList.find((t) => same(t.name, via.name))?.id || "",
+      transport_name: via.name || "",
+      lr_no: via.lr_no || "",
+      lr_date: via.lr_date || head.date || today(),
+      vehicle_no: via.vehicle_no || "",
+      eway_bill_no: via.eway_bill_no || "",
+      packages_count: via.packages_count || 1,
+      weight_kg: via.weight_kg || 0,
+      freight_charges: via.freight_charges || 0,
+    });
+
+    const lines = (Array.isArray(bill.items) ? bill.items : []).map((item, idx) => newLine(item, `line-${idx}`));
+    const matched = lines.filter((line) => line.product_id);
+    setProductOptions(matched.map((line) => line.matched).filter((p, i, all) => all.findIndex((o) => o.id === p.id) === i).map(productOption));
+    setItems(lines);
+    setRawExtraction(reading);
+  };
+
+  // A review line from a line of the bill, or an empty one. The server has already matched it to the store's product.
+  const newLine = (item, id) => {
+    const product = item.product || null;
+    const sizes = product?.sizes || [];
+    const line = { quantity: Number(item.quantity ?? 1), rate: Number(item.rate || 0), tax_percent: Number(item.tax_percent ?? 0), discount: Number(item.discount || 0) };
+    // Prices printed on the invoice win; otherwise the store's margins.
+    const printed = Number(item.selling_price || 0) > 0 || Number(item.mrp || 0) > 0;
+    const selling = Number(item.selling_price || 0) || withMargin(line.rate, margins.selling_percent);
+    const mrp = Number(item.mrp || 0) || withMargin(line.rate, margins.mrp_percent);
+    return {
+      id,
+      sr_no: item.sr_no ?? null,
+      check: item.check || null,
+      description: String(item.description || "").trim(),
+      hsn: item.hsn || "",
+      unit: item.unit || "Pcs",
+      ...line,
+      ...lineAmounts(line),
+      selling_price: selling,
+      mrp,
+      price_source: printed ? "invoice" : "margin",
+      matched: product,
+      current_selling: product ? Number(product.selling_price || 0) : null,
+      current_mrp: product ? Number(product.mrp || 0) : null,
+      product_id: product ? String(product.id) : "",
+      variant_options: sizes,
+      variant_id: sizes.length === 1 ? String(sizes[0].id) : "",
+      is_new_product: !product,
+      new_product_data: {
+        name: String(item.description || "").trim(),
+        code: "",
+        sku: "",
+        category_id: categories[0]?.id || "",
+        brand_id: "",
+        tax_id: taxIdFor(line.tax_percent, taxes),
+        unit: item.unit || "Pcs",
+        hsn_code: item.hsn || "",
+      },
+    };
+  };
+
+  // Reads the bill. With photos given (Upload from phone) those are read at once; otherwise the ones on the page.
+  const handleExtract = async (chosen) => {
+    const pages = Array.isArray(chosen) ? chosen : files;
+    if (!pages.length || extracting) return;
+    const startedAt = Date.now();
+    const what = pages.length === 1 ? (pages[0].type === "application/pdf" ? "the PDF" : "the photo") : `${pages.length} pages`;
+    setExtracting(true);
+    setSeconds(0);
+    setExtractStep(`Sending ${what}...`);
     setError("");
     setRawExtraction(null);
     setExecutionResult(null);
-
-    if (!selectedFile) return;
-
-    const name = (selectedFile.name || "").toLowerCase();
-    const isExtMatch = /\.(pdf|jpg|jpeg|png|webp)$/i.test(name);
-    const isMimeMatch = selectedFile.type
-      ? selectedFile.type.startsWith("image/") || selectedFile.type === "application/pdf"
-      : false;
-
-    if (!isExtMatch && !isMimeMatch) {
-      setError("Please select a valid PDF, JPG, PNG, or WEBP invoice file.");
-      return;
-    }
-
-    if (selectedFile.size > MAX_FILE_SIZE) {
-      setError("The file exceeds the 15 MB limit. Please compress or select a smaller invoice file.");
-      return;
-    }
-
-    setFile(selectedFile);
-  };
-
-  // Trigger OCR & AI Extraction with Live Progress
-  // With a file argument (Upload from phone) that file is read at once; otherwise the one chosen on the page.
-  const handleExtract = async (chosen) => {
-    const file = chosen instanceof File ? chosen : currentFile;
-    if (!file || extracting) return;
-    setExtracting(true);
-    setExtractProgress(5);
-    setError("");
-    setExecutionResult(null);
-
-    const isImage = file.type.startsWith("image/");
-    const _isPdf = file.type === "application/pdf";
-
-    const steps = isImage
-      ? [
-          { progress: 10, msg: "📷 Detecting image orientation & auto-rotating via EXIF..." },
-          { progress: 22, msg: "🔍 Resizing image to optimal resolution for AI vision..." },
-          { progress: 38, msg: "🤖 Sending to Gemini Vision: reading supplier, GSTIN & address..." },
-          { progress: 55, msg: "📋 Scanning item table: extracting descriptions, HSN, qty, rate..." },
-          { progress: 70, msg: "🔖 Reading stamps, handwritten LR no. & transport details..." },
-          { progress: 82, msg: "💰 Cross-checking GST breakdown, CGST/SGST & grand total..." },
-          { progress: 90, msg: "✅ Verifying extracted data & preparing review workspace..." },
-        ]
-      : [
-          { progress: 15, msg: "📄 Uploading invoice PDF for AI analysis..." },
-          { progress: 35, msg: "🤖 Extracting supplier details, GSTIN & invoice header..." },
-          { progress: 60, msg: "📋 Parsing line item table: HSN codes, rates & quantities..." },
-          { progress: 80, msg: "💰 Calculating tax breakdown, CGST/SGST & grand total..." },
-          { progress: 90, msg: "✅ Verifying data & preparing review workspace..." },
-        ];
-
-    let stepIdx = 0;
-    setExtractStep(steps[0].msg);
-
-    let progressTimer = null;
+    const timer = setInterval(() => setSeconds(Math.round((Date.now() - startedAt) / 1000)), 1000);
     try {
-      progressTimer = setInterval(() => {
-        if (stepIdx < steps.length - 1) {
-          stepIdx++;
-          setExtractProgress(steps[stepIdx].progress);
-          setExtractStep(steps[stepIdx].msg);
-        }
-      }, 900);
-
-      const fd = new FormData();
-      fd.append("file", file);
-
-      const response = await api.post("/v1/invoice-ai/extract", fd, {
+      const form = new FormData();
+      pages.forEach((page) => form.append("files[]", page));
+      const response = await api.post("/v1/invoice-ai/extract", form, {
         headers: { "Content-Type": "multipart/form-data" },
         timeout: 180000,
+        onUploadProgress: ({ loaded, total }) => { if (loaded >= total) setExtractStep(`Reading ${what}. A long bill can take a minute or two.`); },
       });
-
-      if (progressTimer) clearInterval(progressTimer);
-      setExtractProgress(100);
-      setExtractStep("Extraction complete! Preparing review workspace...");
-
-      const resData = response.data;
-      if (!resData?.success) {
-        throw new Error(resData?.message || "Invoice extraction failed.");
-      }
-
-      const invData = resData.invoice || {};
-
-      // 1. Map Supplier
-      const extSup = invData.supplier || {};
-      let matchedSupplierId = "";
-      if (extSup.gstin || extSup.name) {
-        const found = supplierList.find(
-          (s) =>
-            (extSup.gstin && s.gstin && s.gstin.toLowerCase() === extSup.gstin.toLowerCase()) ||
-            (extSup.name && s.name && s.name.toLowerCase().includes(extSup.name.toLowerCase()))
-        );
-        if (found) {
-          matchedSupplierId = found.id;
-        }
-      }
-
-      setSupplier({
-        id: matchedSupplierId,
-        name: extSup.name || "",
-        gstin: extSup.gstin || "",
-        phone: extSup.phone || "",
-        address: extSup.address || "",
-      });
-
-      // 2. Map Invoice Details
-      const extInv = invData.invoice || {};
-      const extTotals = invData.totals || {};
-      const extTax = invData.tax || {};
-
-      const subtotalVal = Number(extTotals.subtotal || 0);
-      const cgstVal = Number(extTax.cgst || 0);
-      const sgstVal = Number(extTax.sgst || 0);
-      const igstVal = Number(extTax.igst || 0);
-      const totalTaxVal = cgstVal + sgstVal + igstVal;
-      const roundOffVal = Number(extTax.round_off || 0);
-      const grandTotalVal = Number(extTotals.grand_total || subtotalVal + totalTaxVal + roundOffVal);
-
-      setInvoice({
-        invoice_no: extInv.number || "",
-        supplier_invoice_no: extInv.number || "",
-        invoice_date: extInv.date || new Date().toISOString().split("T")[0],
-        due_date: extInv.due_date || "",
-        subtotal: subtotalVal,
-        tax_amount: totalTaxVal,
-        cgst: cgstVal,
-        sgst: sgstVal,
-        igst: igstVal,
-        round_off: roundOffVal,
-        grand_total: grandTotalVal,
-        notes: "Auto-inwarded via Invoice AI Extraction",
-      });
-
-      // 3. Map Transport Details
-      const extTrp = invData.transport || {};
-      let matchedTransportId = "";
-      if (extTrp.name) {
-        const foundTrp = transportList.find(
-          (t) => t.name && t.name.toLowerCase().includes(extTrp.name.toLowerCase())
-        );
-        if (foundTrp) {
-          matchedTransportId = foundTrp.id;
-        }
-      }
-
-      setTransport({
-        transport_id: matchedTransportId,
-        transport_name: extTrp.name || "",
-        lr_no: extTrp.lr_no || "",
-        lr_date: extTrp.lr_date || extInv.date || new Date().toISOString().split("T")[0],
-        vehicle_no: extTrp.vehicle_no || "",
-        eway_bill_no: extTrp.eway_bill_no || "",
-        packages_count: extTrp.packages_count || 1,
-        weight_kg: extTrp.weight_kg || 0,
-        freight_charges: extTrp.freight_charges || 0,
-      });
-
-      // 4. Map Line Items and query product matches
-      const rawItems = Array.isArray(invData.items) ? invData.items : [];
-      const mappedItems = await Promise.all(
-        rawItems.map(async (item, idx) => {
-          const desc = String(item.description || "").trim();
-          let matchedProduct = null;
-
-          if (desc) {
-            try {
-              const pSearch = await api.get("/products", {
-                params: { search: desc.substring(0, 30), dropdown: true, limit: 5 },
-              });
-              const options = pSearch.data?.data || [];
-              if (options.length > 0) {
-                // Check if exact match or pick first close candidate
-                matchedProduct = options[0];
-              }
-            } catch (err) {
-              console.warn("Product search failed for item:", desc, err);
-            }
-          }
-
-          const qty = Number(item.quantity || 1);
-          const rate = Number(item.rate || 0);
-          const taxPct = Number(item.tax_percent || 5);
-          const lineTax = (qty * rate * taxPct) / 100;
-          const lineTotal = qty * rate + lineTax;
-          // Prices printed on the invoice win; otherwise the store's margins.
-          const printed = Number(item.selling_price || 0) > 0 || Number(item.mrp || 0) > 0;
-          const selling = Number(item.selling_price || 0) || withMargin(rate, margins.selling_percent);
-          const mrp = Number(item.mrp || 0) || withMargin(rate, margins.mrp_percent);
-          if (matchedProduct) {
-            setProductOptions((prev) => (prev.some((o) => o.value === String(matchedProduct.id)) ? prev : [...prev, productOption(matchedProduct)]));
-          }
-
-          return {
-            id: `line-${idx}`,
-            description: desc || `Item #${idx + 1}`,
-            hsn: item.hsn || "",
-            quantity: qty,
-            unit: item.unit || "Pcs",
-            rate: rate,
-            tax_percent: taxPct,
-            tax_amount: lineTax,
-            discount: Number(item.discount || 0),
-            amount: lineTotal,
-            selling_price: selling,
-            mrp: mrp,
-            price_source: printed ? "invoice" : "margin",
-            current_selling: matchedProduct ? Number(matchedProduct.selling_price || 0) : null,
-            current_mrp: matchedProduct ? Number(matchedProduct.mrp || 0) : null,
-            product_id: matchedProduct ? String(matchedProduct.id) : "",
-            is_new_product: !matchedProduct,
-            new_product_data: {
-              name: desc || `Product ${idx + 1}`,
-              code: "",
-              sku: "",
-              category_id: categories[0]?.id || "",
-              brand_id: brands[0]?.id || "",
-              tax_id: taxes[0]?.id || "",
-              unit: item.unit || "Pcs",
-              hsn_code: item.hsn || "",
-              cost_price: rate,
-              selling_price: selling,
-              mrp: mrp,
-            },
-          };
-        })
-      );
-
-      setItems(mappedItems);
-      mappedItems.filter((it) => it.product_id).forEach((it) => loadSizes(it.id, it.product_id));
-      // Only now is the review ready: the lines are matched to products (setting this earlier showed an empty,
-      // approvable review while the matching was still running).
-      setRawExtraction(resData);
+      if (!response.data?.success) throw new Error(response.data?.message || "The bill could not be read.");
+      applyReading(response.data);
     } catch (err) {
-      console.error("Extraction error:", err);
-      setError(err.response?.data?.message || err.message || "Failed to extract invoice data.");
+      const timedOut = err.code === "ECONNABORTED";
+      setError(timedOut ? "Reading took too long. Try again, or read fewer photos at once." : err.response?.data?.message || err.message || "The bill could not be read.");
     } finally {
-      if (progressTimer) clearInterval(progressTimer);
+      clearInterval(timer);
       setExtracting(false);
     }
   };
 
-  const handlePhoneFile = (picked) => {
+  const handlePhoneFiles = (picked) => {
     setPhoneOpen(false);
-    handleFileSelect(picked);
+    setShown(0);
+    setFiles(picked);
     handleExtract(picked);
   };
 
@@ -433,18 +357,12 @@ export default function PurchaseInvoiceImport() {
       const copy = [...prev];
       const target = { ...copy[index], [field]: value };
 
-      // Recalculate amount if rate or quantity changes
-      if (field === "rate" || field === "quantity" || field === "tax_percent" || field === "discount") {
-        const q = Number(field === "quantity" ? value : target.quantity || 1);
-        const r = Number(field === "rate" ? value : target.rate || 0);
-        const tp = Number(field === "tax_percent" ? value : target.tax_percent || 0);
-        const d = Number(field === "discount" ? value : target.discount || 0);
-        const taxAmt = (q * r * tp) / 100;
-        target.tax_amount = taxAmt;
-        target.amount = q * r + taxAmt - d;
+      if (["rate", "quantity", "tax_percent", "discount"].includes(field)) {
+        Object.assign(target, lineAmounts(target), { check: null });
+        if (field === "tax_percent") target.new_product_data = { ...target.new_product_data, tax_id: taxIdFor(value, taxes) };
         if (field === "rate" && target.price_source === "margin") {
-          target.selling_price = withMargin(r, margins.selling_percent);
-          target.mrp = withMargin(r, margins.mrp_percent);
+          target.selling_price = withMargin(target.rate, margins.selling_percent);
+          target.mrp = withMargin(target.rate, margins.mrp_percent);
         }
       }
       if (field === "selling_price" || field === "mrp") {
@@ -455,6 +373,10 @@ export default function PurchaseInvoiceImport() {
       return copy;
     });
   };
+
+  // A row the AI missed is added by hand; one that is not an item is removed.
+  const addLine = () => setItems((prev) => [...prev, newLine({}, `added-${Date.now()}`)]);
+  const removeLine = (id) => setItems((prev) => prev.filter((it) => it.id !== id));
 
   // Every line's selling price and MRP from its purchase rate and the margins.
   const applyMarginsToAll = () => {
@@ -547,7 +469,7 @@ export default function PurchaseInvoiceImport() {
       const q = Number(it.quantity || 0);
       const r = Number(it.rate || 0);
       const t = Number(it.tax_amount || 0);
-      sub += q * r;
+      sub += q * r - Number(it.discount || 0);
       tax += t;
     });
     const round = Number(invoice.round_off || 0);
@@ -555,7 +477,7 @@ export default function PurchaseInvoiceImport() {
       ...prev,
       subtotal: Number(sub.toFixed(2)),
       tax_amount: Number(tax.toFixed(2)),
-      grand_total: Number((sub + tax + round).toFixed(2)),
+      grand_total: Number((sub - Number(prev.discount_amount || 0) + tax + Number(prev.other_charges || 0) + round).toFixed(2)),
     }));
   };
 
@@ -568,13 +490,15 @@ export default function PurchaseInvoiceImport() {
       setActiveTab("invoice");
       return;
     }
-    if (!invoice.invoice_no) {
-      setError("Please specify an invoice number.");
-      setActiveTab("invoice");
-      return;
-    }
     if (!items.length) {
       setError("At least one invoice line item is required.");
+      setActiveTab("items");
+      return;
+    }
+
+    const unnamed = items.findIndex((it) => !String(it.description || it.new_product_data?.name || "").trim());
+    if (unnamed >= 0) {
+      setError(`Line ${unnamed + 1} has no description. Enter it, or remove the line.`);
       setActiveTab("items");
       return;
     }
@@ -617,6 +541,7 @@ export default function PurchaseInvoiceImport() {
           sgst: Number(invoice.sgst),
           igst: Number(invoice.igst),
           round_off: Number(invoice.round_off),
+          discount_amount: Number(invoice.discount_amount || 0),
           grand_total: Number(invoice.grand_total),
           notes: invoice.notes,
         },
@@ -684,111 +609,18 @@ export default function PurchaseInvoiceImport() {
   const handleLoadSample = async () => {
     setError("");
     setExecutionResult(null);
-
-    // Load actual sample invoice image file into state for preview
     try {
-      const resp = await fetch("/sample_invoice.jpg");
-      if (resp.ok) {
-        const blob = await resp.blob();
-        const sampleFile = new File([blob], "yogeshwara_textiles_invoice_YT328.jpg", { type: "image/jpeg" });
-        setFile(sampleFile);
-      }
-    } catch (e) {
-      console.warn("Could not load sample preview image:", e);
+      const response = await fetch(SAMPLE_PHOTO);
+      if (response.ok) setFiles([new File([await response.blob()], "sample_invoice.jpg", { type: "image/jpeg" })]);
+    } catch {
+      // The sample's figures are filled in without its picture.
     }
-
-    setSupplier({
-      id: "",
-      name: "YOGESHWARA TEXTILES",
-      gstin: "29AZSPM9566G1ZD",
-      phone: "9686900610, 7019338782",
-      address: "NO.1 GROUND FLOOR, NAGASHREE COMPLEX, M T STREET, CHICKPET CROSS, BANGALORE - 560053",
-    });
-
-    setInvoice({
-      invoice_no: "YT328",
-      supplier_invoice_no: "YT328",
-      invoice_date: "2025-09-16",
-      due_date: "2025-10-16",
-      subtotal: 99745,
-      tax_amount: 4987.26,
-      cgst: 2493.63,
-      sgst: 2493.63,
-      igst: 0,
-      round_off: -0.26,
-      grand_total: 104732,
-      notes: "Auto-inwarded: Yogeshwara Textiles Tax Invoice #YT328",
-    });
-
-    setTransport({
-      transport_id: "",
-      transport_name: "VEERABADRA TRANSPORT",
-      lr_no: "SRVS",
-      lr_date: "2025-09-16",
-      vehicle_no: "",
-      eway_bill_no: "112214406782",
-      packages_count: 3,
-      weight_kg: 0,
-      freight_charges: 0,
-    });
-
-    const sampleItems = [
-      { name: "SIBURi QUEEN", hsn: "540784", qty: 30, rate: 260, amount: 7800, sp: 349, mrp: 449 },
-      { name: "Kundan", hsn: "540784", qty: 10, rate: 260, amount: 2600, sp: 349, mrp: 449 },
-      { name: "White Rose", hsn: "540784", qty: 24, rate: 260, amount: 6240, sp: 349, mrp: 449 },
-      { name: "CRYSTAL", hsn: "540784", qty: 101, rate: 245, amount: 24745, sp: 329, mrp: 399 },
-      { name: "Jack Pot", hsn: "540784", qty: 87, rate: 210, amount: 18270, sp: 279, mrp: 349 },
-      { name: "RICH LOOK (ASTA JARI)", hsn: "540784", qty: 46, rate: 250, amount: 11500, sp: 329, mrp: 399 },
-      { name: "Sparkle", hsn: "540784", qty: 79, rate: 210, amount: 16590, sp: 279, mrp: 349 },
-      { name: "Copper Star", hsn: "540784", qty: 24, rate: 500, amount: 12000, sp: 649, mrp: 799 },
-    ];
-
-    setItems(
-      sampleItems.map((it, idx) => {
-        const taxVal = (it.amount * 5) / 100;
-        return {
-          id: `line-${idx}`,
-          description: it.name,
-          hsn: it.hsn,
-          quantity: it.qty,
-          unit: "Pcs",
-          rate: it.rate,
-          tax_percent: 5,
-          tax_amount: taxVal,
-          discount: 0,
-          amount: it.amount,
-          selling_price: it.sp,
-          mrp: it.mrp,
-          price_source: "invoice",
-          product_id: catalogProducts[idx]?.id || "",
-          is_new_product: !catalogProducts[idx],
-          new_product_data: {
-            name: it.name,
-            code: "",
-            sku: "",
-            category_id: categories[0]?.id || "",
-            brand_id: brands[0]?.id || "",
-            tax_id: taxes[0]?.id || "",
-            unit: "Pcs",
-            hsn_code: it.hsn,
-            cost_price: it.rate,
-            selling_price: it.sp,
-            mrp: it.mrp,
-          },
-        };
-      })
-    );
-
-    setRawExtraction({
-      success: true,
-      ocr_engine: "in_app_builtin_engine",
-      parser_status: "pixel_perfect_ai",
-      text: "TAX INVOICE: YOGESHWARA TEXTILES YT328 (Bangalore)",
-    });
+    applyReading(SAMPLE_READING);
   };
 
   const handleReset = () => {
-    setFile(null);
+    setFiles([]);
+    setShown(0);
     setRawExtraction(null);
     setExecutionResult(null);
     setError("");
@@ -804,6 +636,8 @@ export default function PurchaseInvoiceImport() {
       sgst: 0,
       igst: 0,
       round_off: 0,
+      discount_amount: 0,
+      other_charges: 0,
       grand_total: 0,
       notes: "Auto-inwarded via Invoice AI",
     });
@@ -834,13 +668,16 @@ export default function PurchaseInvoiceImport() {
         slotProps={{ htmlInput: { "aria-label": `Line ${index + 1} description` } }}
         sx={fieldSx}
       />
-      {item.hsn && (
-        <Typography variant="caption" sx={{ color: "text.secondary", fontSize: TYPE.small }}>
-          HSN: {item.hsn}
-        </Typography>
-      )}
+      <Typography variant="caption" sx={{ color: "text.secondary", fontSize: TYPE.small, display: "block" }}>
+        {[item.sr_no && item.sr_no !== index + 1 && `No. ${item.sr_no} on the bill`, item.hsn && `HSN: ${item.hsn}`, item.discount > 0 && `Discount ${money(item.discount)}`].filter(Boolean).join(" · ")}
+      </Typography>
+      {item.check && <Typography variant="caption" sx={{ color: "warning.dark", fontSize: TYPE.small, display: "block", lineHeight: 1.35 }}>Check: {item.check}</Typography>}
     </>
   );
+  const renderRemove = (item, index) => (
+    <IconButton size="small" onClick={() => removeLine(item.id)} aria-label={`Remove line ${index + 1}`}><X size={14} /></IconButton>
+  );
+  const lineSx = (item) => (item.check ? { bgcolor: (t) => alpha(t.palette.warning.main, 0.08) } : {});
 
   const NUMBER_LABELS = { quantity: "Qty", rate: "Rate", tax_percent: "Tax %", selling_price: "Selling price", mrp: "MRP" };
   const renderNumber = (item, index, field, label) => (
@@ -935,6 +772,20 @@ export default function PurchaseInvoiceImport() {
                   <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>
                 ))}
               </TextField>
+              {taxes.length > 0 && (
+                <TextField
+                  select
+                  label="GST when sold"
+                  size="small"
+                  value={item.new_product_data?.tax_id || ""}
+                  onChange={(e) => updateNewProductField(index, "tax_id", e.target.value)}
+                  sx={fieldSx}
+                >
+                  {taxes.map((t) => (
+                    <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>
+                  ))}
+                </TextField>
+              )}
             </Stack>
           </Box>
         )}
@@ -944,6 +795,15 @@ export default function PurchaseInvoiceImport() {
 
   const isImage = Boolean(file?.type?.startsWith("image/"));
   const hasExtracted = Boolean(rawExtraction);
+  const comparison = compareWithBill(items, invoice);
+  const wrongLines = items.filter((it) => it.check).length;
+  // Kept up to date while the lines are corrected: these two are counted here, not taken from the reading.
+  const notices = hasExtracted ? [
+    ...(wrongLines ? [`${wrongLines === 1 ? "1 line does" : `${wrongLines} lines do`} not add up. ${wrongLines === 1 ? "It is" : "They are"} marked under Line Items: check against the bill.`] : []),
+    ...(items.length && !comparison.matches ? [`The lines come to ${money(comparison.total)}, but the bill total is ${money(invoice.grand_total)}. Check the lines before you save.`] : []),
+    ...(rawExtraction.warnings || []).filter((w) => !["rows", "total"].includes(w.code)).map((w) => w.message),
+    ...repeatedNames(items).map(({ name, rates }) => `${name} is on the bill at ${rates.map(money).join(" and ")}. It is one product, sold at the first line's price. If they are different, give one another description or product.`),
+  ] : [];
 
   return (
     <Box
@@ -1012,19 +872,28 @@ export default function PurchaseInvoiceImport() {
               Start Over
             </Button>
           )}
-          <Chip
-            icon={hasExtracted ? <CheckCircle2 size={14} /> : <Sparkles size={14} />}
-            label={hasExtracted ? "Extracted & Ready for Review" : "AI Ready"}
-            color={hasExtracted ? "success" : "default"}
-            variant="outlined"
-            size="small"
-            sx={{ fontWeight: 600, fontSize: { xs: 10.5, sm: 11 } }}
-          />
+          {hasExtracted && (
+            <Chip
+              icon={<CheckCircle2 size={14} />}
+              label="Extracted & Ready for Review"
+              color="success"
+              variant="outlined"
+              size="small"
+              sx={{ fontWeight: 600, fontSize: { xs: 10.5, sm: 11 } }}
+            />
+          )}
+          {engine && (
+            <Button size="small" variant="outlined" color={engine.active_engine ? "inherit" : "warning"} startIcon={<Sparkles size={14} />} onClick={() => setEngineOpen(true)}
+              sx={{ borderRadius: "8px", textTransform: "none", fontSize: { xs: 11, sm: 12 } }}>
+              AI service: {ENGINES.find((e) => e.id === engine.active_engine)?.name || "not set up"}
+            </Button>
+          )}
         </Stack>
         </>}
       />
 
-      <PhoneUploadDialog open={phoneOpen} onClose={() => setPhoneOpen(false)} onFile={handlePhoneFile} />
+      <PhoneUploadDialog open={phoneOpen} onClose={() => setPhoneOpen(false)} onFiles={handlePhoneFiles} />
+      {engineOpen && <EngineSettingsDialog config={engine} onClose={() => setEngineOpen(false)} onSaved={loadEngine} />}
 
       {/* Error Banner */}
       {error && (
@@ -1041,10 +910,10 @@ export default function PurchaseInvoiceImport() {
               <CheckCircle2 size={32} style={{ color: "#10b981", flexShrink: 0 }} />
               <Box>
                 <Typography variant="h6" sx={{ fontWeight: 700, color: "success.dark", fontSize: { xs: 15, sm: 18 } }}>
-                  Purchase Inwarding Flow Successfully Created!
+                  Purchase saved
                 </Typography>
                 <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.5, fontSize: { xs: 12, sm: 13 } }}>
-                  Transport Entry, Purchase Invoice, Products, Inventory Entry, and Barcodes have all been registered cleanly.
+                  The transport entry, purchase invoice, products and stock are entered.
                 </Typography>
               </Box>
             </Stack>
@@ -1201,11 +1070,6 @@ export default function PurchaseInvoiceImport() {
                 <FileText size={16} style={{ color: INDIGO }} />
                 <Typography sx={{ fontWeight: 600, fontSize: 13.5 }}>Invoice Document</Typography>
               </Stack>
-              {file && (
-                <IconButton size="small" onClick={() => setFile(null)} aria-label="Remove invoice">
-                  <X size={16} />
-                </IconButton>
-              )}
             </Box>
 
             <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
@@ -1214,8 +1078,9 @@ export default function PurchaseInvoiceImport() {
                 id="invoice-upload-input"
                 type="file"
                 accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/*"
+                multiple
                 onChange={(e) => {
-                  handleFileSelect(e.target.files?.[0]);
+                  handleFileSelect(e.target.files);
                   e.target.value = "";
                 }}
                 style={{ display: "none" }}
@@ -1241,7 +1106,7 @@ export default function PurchaseInvoiceImport() {
                     onDrop={(e) => {
                       e.preventDefault();
                       setDragging(false);
-                      handleFileSelect(e.dataTransfer.files?.[0]);
+                      handleFileSelect(e.dataTransfer.files);
                     }}
                     sx={{
                       display: "flex",
@@ -1279,7 +1144,7 @@ export default function PurchaseInvoiceImport() {
                       Drop purchase invoice here or browse
                     </Typography>
                     <Typography sx={{ mt: 0.5, fontSize: TYPE.small, color: "text.secondary" }}>
-                      PDF, JPG, PNG or WEBP (Up to 15 MB)
+                      PDF, JPG, PNG or WEBP, up to 15 MB each. Add every page of the bill, both sides.
                     </Typography>
 
                     <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mt: 2, width: { xs: "100%", sm: "auto" } }}>
@@ -1335,21 +1200,33 @@ export default function PurchaseInvoiceImport() {
                     {isImage ? <ImageIcon size={20} style={{ color: INDIGO }} /> : <FileText size={20} style={{ color: INDIGO }} />}
                     <Box sx={{ minWidth: 0, flex: 1 }}>
                       <Typography sx={{ fontSize: 12.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {file?.name || "Sample Invoice Loaded"}
+                        {files.length > 1 ? `${files.length} pages of one bill` : file?.name || "Sample bill"}
                       </Typography>
                       <Typography sx={{ fontSize: TYPE.small, color: "text.secondary" }}>
-                        {file ? `${(file.size / 1024 / 1024).toFixed(2)} MB` : "Demo Verification"}
+                        {file ? `${(files.reduce((sum, f) => sum + f.size, 0) / 1024 / 1024).toFixed(2)} MB` : "Made-up figures for a try-out"}
                       </Typography>
                     </Box>
                     <Button
                       size="small"
                       variant="text"
+                      startIcon={<Plus size={14} />}
+                      disabled={extracting || files.length >= MAX_BILL_PHOTOS}
                       onClick={() => fileInputRef.current?.click()}
-                      sx={{ textTransform: "none", fontSize: TYPE.small, color: INDIGO, fontWeight: 600 }}
+                      sx={{ textTransform: "none", fontSize: TYPE.small, color: INDIGO, fontWeight: 600, flexShrink: 0 }}
                     >
-                      Change File
+                      Add page
                     </Button>
                   </Stack>
+                  {files.length > 0 && (
+                    <Box sx={{ mb: 2 }}>
+                      <BillPhotos files={files} selected={files.indexOf(file)} onSelect={setShown} onRemove={extracting ? undefined : removeFile} />
+                      {hasExtracted && rawExtraction.ocr_engine !== "sample" && (
+                        <Button size="small" startIcon={<RotateCcw size={14} />} onClick={() => handleExtract()} sx={{ mt: 1, textTransform: "none", fontSize: TYPE.small }}>
+                          Read the bill again
+                        </Button>
+                      )}
+                    </Box>
+                  )}
 
                   {/* PROMINENT TOP ACTION: Proceed to Extract Button */}
                   {!hasExtracted && !extracting && file && (
@@ -1373,7 +1250,7 @@ export default function PurchaseInvoiceImport() {
                           <Typography sx={{ fontSize: 13.5, fontWeight: 700, color: "text.primary" }}>
                           Invoice Ready for Analysis
                         </Typography>
-                          <InfoHint label="About Invoice Ready for Analysis">Extracts GSTIN, supplier, carrier, LR, line items & taxes automatically.</InfoHint>
+                          <InfoHint label="About Invoice Ready for Analysis">Reads the supplier, bill number, transport, items and GST, then checks each line and the total. Add the other side or more pages first, with Add page.</InfoHint>
                         </Box>
                       </Box>
                       <Button
@@ -1414,36 +1291,14 @@ export default function PurchaseInvoiceImport() {
                       <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", justifyContent: "space-between", mb: 1.5 }}>
                         <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
                           <CircularProgress size={18} sx={{ color: INDIGO }} />
-                          <Typography sx={{ fontSize: 13.5, fontWeight: 700, color: "text.primary" }}>
-                            Analyzing Purchase Invoice...
+                          <Typography role="status" sx={{ fontSize: 13.5, fontWeight: 700, color: "text.primary" }}>
+                            Reading the bill
                           </Typography>
                         </Stack>
-                        <Chip
-                          label={`${extractProgress}%`}
-                          size="small"
-                          sx={{
-                            fontWeight: 700,
-                            bgcolor: INDIGO,
-                            color: "#fff",
-                            fontSize: TYPE.small,
-                          }}
-                        />
+                        <Typography sx={{ fontSize: TYPE.small, fontWeight: 700, color: INDIGO }}>{seconds} s</Typography>
                       </Stack>
 
-                      <LinearProgress
-                        variant="determinate"
-                        value={extractProgress}
-                        sx={{
-                          height: 8,
-                          borderRadius: 4,
-                          bgcolor: alpha(INDIGO, 0.15),
-                          "& .MuiLinearProgress-bar": {
-                            bgcolor: INDIGO,
-                            borderRadius: 4,
-                          },
-                          mb: 1.5,
-                        }}
-                      />
+                      <LinearProgress sx={{ height: 8, borderRadius: 4, bgcolor: alpha(INDIGO, 0.15), "& .MuiLinearProgress-bar": { bgcolor: INDIGO }, mb: 1.5 }} />
 
                       <Typography sx={{ fontSize: 12, fontWeight: 500, color: "text.secondary" }}>
                         {extractStep}
@@ -1505,10 +1360,10 @@ export default function PurchaseInvoiceImport() {
                     >
                       <Receipt size={44} style={{ color: INDIGO, marginBottom: 8 }} />
                       <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
-                        Sample Verification Mode
+                        Sample bill
                       </Typography>
                       <Typography sx={{ fontSize: TYPE.small, color: "text.secondary", mt: 0.5, textAlign: "center" }}>
-                        Extracted fields populated across all review tabs for verification.
+                        The review shows the made-up figures of the sample bill.
                       </Typography>
                     </Box>
                   )}
@@ -1577,6 +1432,13 @@ export default function PurchaseInvoiceImport() {
               </Box>
 
               <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
+                {notices.length > 0 && (
+                  <Alert severity="warning" sx={{ mb: 2, borderRadius: "8px" }}>
+                    <Box component="ul" sx={{ m: 0, pl: notices.length > 1 ? 2 : 0, listStyle: notices.length > 1 ? "disc" : "none" }}>
+                      {notices.map((notice) => <li key={notice}>{notice}</li>)}
+                    </Box>
+                  </Alert>
+                )}
                 {/* TAB 1: SUPPLIER & INVOICE DETAILS */}
                 {activeTab === "invoice" && (
                   <Stack spacing={2.5}>
@@ -1666,8 +1528,8 @@ export default function PurchaseInvoiceImport() {
                         size="small"
                         value={invoice.invoice_no}
                         onChange={(e) => setInvoice((prev) => ({ ...prev, invoice_no: e.target.value }))}
+                        placeholder="Leave blank to number it for you"
                         fullWidth
-                        required
                       />
 
                       <TextField
@@ -1887,15 +1749,20 @@ export default function PurchaseInvoiceImport() {
                           <InfoHint label="About Extracted Line Items & Product Mapping">Verify matched products or toggle "New Product" to register them in the master catalog.</InfoHint>
                         </Box>
                       </Box>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        onClick={recalculateTotalsFromItems}
-                        startIcon={<RotateCcw size={14} />}
-                        sx={{ textTransform: "none", fontSize: TYPE.small, flexShrink: 0 }}
-                      >
-                        Recalculate Totals
-                      </Button>
+                      <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+                        <Button size="small" variant="outlined" onClick={addLine} startIcon={<Plus size={14} />} sx={{ textTransform: "none", fontSize: TYPE.small }}>
+                          Add line
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          onClick={recalculateTotalsFromItems}
+                          startIcon={<RotateCcw size={14} />}
+                          sx={{ textTransform: "none", fontSize: TYPE.small }}
+                        >
+                          Recalculate Totals
+                        </Button>
+                      </Stack>
                     </Stack>
 
                     {/* Margin on the purchase rate for selling price and MRP; remembered for this store. */}
@@ -1954,11 +1821,12 @@ export default function PurchaseInvoiceImport() {
                       <Stack spacing={1.5}>
                         {items.map((item, index) => (
                           <Box key={item.id} data-testid="invoice-line" sx={{ p: 1.5, border: "1px solid", borderColor: "divider", borderRadius: "8px",
-                            display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1.15fr) minmax(0, 1fr)" }, gap: 1.5 }}>
+                            display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1.15fr) minmax(0, 1fr)" }, gap: 1.5, ...lineSx(item) }}>
                             <Stack spacing={1.25} sx={{ minWidth: 0 }}>
                               <Stack direction="row" spacing={1} sx={{ alignItems: "flex-start" }}>
                                 <Typography sx={{ fontSize: TYPE.small, fontWeight: 700, pt: 0.75 }}>{index + 1}.</Typography>
                                 <Box sx={{ flex: 1, minWidth: 0 }}>{renderDescription(item, index)}</Box>
+                                {renderRemove(item, index)}
                               </Stack>
                               <Box sx={{ display: "grid", gap: 1,
                                 gridTemplateColumns: { xs: "repeat(3, minmax(0, 1fr))", sm: "repeat(6, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))" } }}>
@@ -1991,11 +1859,12 @@ export default function PurchaseInvoiceImport() {
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, width: 96 }}>MRP (₹)</TableCell>
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, width: 96 }}>Total (₹)</TableCell>
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 260 }}>Product (Existing or New)</TableCell>
+                              <TableCell sx={{ width: 36 }} />
                             </TableRow>
                           </TableHead>
                           <TableBody>
                             {items.map((item, index) => (
-                              <TableRow key={item.id} hover data-testid="invoice-line" sx={{ verticalAlign: "top" }}>
+                              <TableRow key={item.id} hover data-testid="invoice-line" sx={{ verticalAlign: "top", ...lineSx(item) }}>
                                 <TableCell sx={{ fontSize: TYPE.small }}>{index + 1}</TableCell>
                                 <TableCell>{renderDescription(item, index)}</TableCell>
                                 <TableCell>{renderNumber(item, index, "quantity")}</TableCell>
@@ -2005,6 +1874,7 @@ export default function PurchaseInvoiceImport() {
                                 <TableCell>{renderNumber(item, index, "mrp")}</TableCell>
                                 <TableCell sx={{ fontSize: 12, fontWeight: 600 }}>{money(item.amount)}</TableCell>
                                 <TableCell>{renderProduct(item, index)}</TableCell>
+                                <TableCell sx={{ px: 0.5 }}>{renderRemove(item, index)}</TableCell>
                               </TableRow>
                             ))}
                           </TableBody>
@@ -2081,6 +1951,11 @@ export default function PurchaseInvoiceImport() {
                     <Typography variant="subtitle2" sx={{ fontWeight: 700, color: "text.primary" }}>
                       {items.length} Items · Grand Total: ₹{Number(invoice.grand_total || 0).toLocaleString("en-IN")}
                     </Typography>
+                    {items.length > 0 && (
+                      <Typography variant="caption" sx={{ color: comparison.matches ? "success.dark" : "warning.dark", fontWeight: 600 }}>
+                        {comparison.matches ? "The lines add up to the bill total." : `The lines come to ${money(comparison.total)}: ${money(Math.abs(comparison.gap))} ${comparison.gap > 0 ? "less" : "more"} than the bill.`}
+                      </Typography>
+                    )}
                   </Box>
 
                   <Button

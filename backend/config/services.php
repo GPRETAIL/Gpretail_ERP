@@ -74,12 +74,12 @@ return [
     // Ultra-lightweight HTTPS API calls: zero server RAM, zero Python/C++, 100% Hostinger shared hosting safe.
     'gemini' => [
         'key' => env('GEMINI_API_KEY'),
-        'model' => env('GEMINI_MODEL', 'gemini-3.6-flash'),
+        'model' => env('GEMINI_MODEL', 'gemini-3.8-flash'),
     ],
 
     'openai' => [
         'key' => env('OPENAI_API_KEY'),
-        'model' => env('OPENAI_MODEL', 'gpt-4o-mini'),
+        'model' => env('OPENAI_MODEL', 'gpt-6-luna'),
     ],
 
     // ops:error-alerts: new errors go to every admin's notification bell, and to this address when set.

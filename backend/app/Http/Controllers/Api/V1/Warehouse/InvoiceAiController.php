@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Warehouse;
 
+use App\Exceptions\InvoiceUnreadableException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Warehouse\ProcessPurchaseFlowRequest;
 use App\Models\Barcode;
@@ -12,6 +13,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\PurchaseInvoice;
 use App\Models\PurchaseInvoiceItem;
+use App\Models\Store;
 use App\Models\Supplier;
 use App\Models\SystemConfiguration;
 use App\Models\Tax;
@@ -19,6 +21,7 @@ use App\Models\Transport;
 use App\Models\TransportEntry;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Documents\InvoiceOcrService;
+use App\Services\Documents\InvoiceProductMatcher;
 use App\Services\Inventory\StockService;
 use App\Services\Inventory\VariantResolverService;
 use App\Services\Settings\InvoiceMargins;
@@ -32,6 +35,9 @@ use Throwable;
 class InvoiceAiController extends Controller
 {
     private const ADMIN_ROLES = ['super_admin', 'admin'];
+
+    /** Photos of one bill (both sides, several sheets) read together. */
+    private const MAX_PAGES = 6;
 
     public function __construct(
         private readonly StockService $stockService,
@@ -53,21 +59,28 @@ class InvoiceAiController extends Controller
         return null;
     }
 
-    public function extract(Request $request, InvoiceOcrService $ocr)
+    public function extract(Request $request, InvoiceOcrService $ocr, InvoiceProductMatcher $matcher)
     {
+        $rules = ['file', 'max:15360', 'mimes:pdf,jpg,jpeg,png,webp'];
         $request->validate([
-            'file' => ['required', 'file', 'max:15360', 'mimes:pdf,jpg,jpeg,png,webp'],
-        ]);
+            'file' => ['required_without:files', ...$rules],
+            'files' => ['array', 'min:1', 'max:'.self::MAX_PAGES],
+            'files.*' => $rules,
+        ], ['files.max' => 'Send at most '.self::MAX_PAGES.' photos of one bill at a time.']);
+        $files = array_values((array) $request->file('files')) ?: [$request->file('file')];
+        $shop = Store::find($this->resolveStoreId($request))?->only(['name', 'gstin']) ?? [];
 
         try {
-            return response()->json($ocr->extract($request->file('file')));
+            $result = $ocr->extract($files, $shop);
+            $result['invoice']['items'] = $matcher->match($result['invoice']['items']);
+
+            return response()->json($result);
+        } catch (InvoiceUnreadableException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422); // Written for the user.
         } catch (Throwable $e) {
             report($e);
 
-            return response()->json([
-                'success' => false,
-                'message' => $e->getMessage() ?: 'Invoice OCR failed.',
-            ], 422);
+            return response()->json(['success' => false, 'message' => 'The bill could not be read. Try again, or enter it by hand.'], 422);
         }
     }
 
@@ -118,23 +131,21 @@ class InvoiceAiController extends Controller
         $openaiKey = self::resolveStoredApiKey('openai_api_key', 'services.openai.key', 'OPENAI_API_KEY');
         $ocrSpaceKey = self::resolveStoredApiKey('ocr_space_api_key', 'ocr_space.key', 'OCR_SPACE_API_KEY');
 
-        $activeEngine = 'in_app_builtin_engine';
-        if ($geminiKey !== '') {
-            $activeEngine = 'google-gemini-vision';
-        } elseif ($spaceOcrKey !== '') {
-            $activeEngine = 'space-ocr-markdown';
-        } elseif ($openaiKey !== '') {
-            $activeEngine = 'openai-vision';
-        } elseif ($ocrSpaceKey !== '') {
-            $activeEngine = 'ocr.space-engine-3';
-        }
+        // The order InvoiceOcrService tries them in.
+        $activeEngine = match (true) {
+            $geminiKey !== '' => 'gemini',
+            $openaiKey !== '' => 'openai',
+            $spaceOcrKey !== '' => 'space_ocr',
+            $ocrSpaceKey !== '' => 'ocr_space',
+            default => null,
+        };
 
         return response()->json([
             'success' => true,
             'active_engine' => $activeEngine,
             'gemini' => [
                 'configured' => $geminiKey !== '',
-                'model' => config('services.gemini.model', 'gemini-3.6-flash'),
+                'model' => InvoiceOcrService::geminiModels()[0],
                 'masked_key' => self::maskApiKey($geminiKey),
             ],
             'space_ocr' => [
@@ -143,7 +154,7 @@ class InvoiceAiController extends Controller
             ],
             'openai' => [
                 'configured' => $openaiKey !== '',
-                'model' => config('services.openai.model', 'gpt-4o-mini'),
+                'model' => InvoiceOcrService::openAiModels()[0],
                 'masked_key' => self::maskApiKey($openaiKey),
             ],
             'ocr_space' => [
@@ -189,19 +200,16 @@ class InvoiceAiController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'AI Engine configuration updated successfully.',
+            'message' => 'Saved.',
         ]);
     }
 
     /** The sizes (variants) of an existing product, for the line's Size picker: stock is kept per size. */
-    public function productVariants(int $productId)
+    public function productVariants(int $productId, InvoiceProductMatcher $matcher)
     {
         Product::findOrFail($productId); // This store's product only (Product is store-scoped; variants are not).
-        $variants = ProductVariant::with('size:id,name')->where('product_id', $productId)->orderBy('id')->get()
-            ->map(fn (ProductVariant $v) => ['id' => $v->id, 'label' => collect([$v->size?->name, $v->design_no ? 'Design '.$v->design_no : null, $v->sku])
-                ->filter()->unique()->implode(' · ') ?: 'Variant #'.$v->id])->values();
 
-        return response()->json(['success' => true, 'data' => $variants]);
+        return response()->json(['success' => true, 'data' => $matcher->sizes([$productId])->get($productId, collect())->values()]);
     }
 
     /** The store's saved margins (the page's starting values). */
@@ -229,6 +237,24 @@ class InvoiceAiController extends Controller
         return $change;
     }
 
+    /** The barcode of a product, or of its size: the one it already has, or a new one. Barcodes are unique on the server. */
+    private function labelOf(Product $product, ?int $variantId, int $inventoryItemId): Barcode
+    {
+        $own = $variantId ? ProductVariant::whereKey($variantId)->value('barcode') : $product->barcode;
+        $numbered = 'BC'.str_pad((string) $product->id, 6, '0', STR_PAD_LEFT).($variantId ? '-'.$variantId : '');
+        foreach (array_filter([$own, $numbered]) as $code) {
+            $label = Barcode::withoutGlobalScopes()->where('barcode', $code)->first();
+            if (! $label) {
+                return new Barcode(['barcode' => $code]);
+            }
+            if ((int) $label->product_id === (int) $product->id && (int) $label->variant_id === (int) $variantId) {
+                return $label;
+            }
+        }
+
+        return new Barcode(['barcode' => $numbered.'-'.$inventoryItemId]); // Both belong to another shop's product.
+    }
+
     public function processPurchaseFlow(ProcessPurchaseFlowRequest $request)
     {
         // Stock is kept per size: an existing product that has sizes needs the line's size, or the units would be
@@ -243,6 +269,13 @@ class InvoiceAiController extends Controller
             }
         }
 
+        // A bill without one used to be booked to the store's first supplier.
+        $given = (array) $request->input('supplier');
+        if (! filled($given['name'] ?? null) && ! (filled($given['id'] ?? null) && Supplier::whereKey($given['id'])->exists())
+            && ! (filled($given['gstin'] ?? null) && Supplier::where('gstin', $given['gstin'])->exists())) {
+            return response()->json(['success' => false, 'message' => 'Enter the supplier: its name is not on this bill.'], 422);
+        }
+
         $storeId = (int) $this->resolveStoreId($request, 1);
 
         try {
@@ -254,6 +287,7 @@ class InvoiceAiController extends Controller
                 $generateBarcodes = $request->boolean('generate_barcodes', true);
                 $margins = InvoiceMargins::save($request->input('margins'));
                 $newProductIds = [];
+                $priced = [];
                 $pricesUpdated = [];
 
                 // 1. Resolve or create Supplier
@@ -276,13 +310,6 @@ class InvoiceAiController extends Controller
                         'is_active' => 1,
                     ]);
                 }
-                if (! $supplier) {
-                    $supplier = Supplier::first() ?: Supplier::create([
-                        'name' => 'Default Supplier',
-                        'code' => 'SUP_DEF',
-                        'is_active' => 1,
-                    ]);
-                }
 
                 // 2. Resolve or create Transport & Transport Entry
                 $transport = null;
@@ -299,7 +326,8 @@ class InvoiceAiController extends Controller
                     ]);
                 }
                 if (! $transport) {
-                    $transport = Transport::first() ?: Transport::create([
+                    // Not the store's first transporter: the bill names none.
+                    $transport = Transport::where('code', 'TRP_DIR')->first() ?: Transport::create([
                         'name' => 'Direct Transport',
                         'code' => 'TRP_DIR',
                     ]);
@@ -463,6 +491,7 @@ class InvoiceAiController extends Controller
 
                     $resolvedItems[] = [
                         'product' => $product,
+                        'variant_id' => $variantId,
                         'inventory_item_id' => $invItem->id,
                         'quantity' => $qty,
                         'rate' => $rate,
@@ -470,8 +499,10 @@ class InvoiceAiController extends Controller
                         'mrp' => (float) (($item['mrp'] ?? null) ?: ($product->mrp ?: self::withMargin($rate, $margins['mrp_percent']))),
                     ];
 
-                    // An existing product takes this invoice's selling price and MRP (supplier prices go up).
-                    if (! isset($newProductIds[$product->id])) {
+                    // An existing product takes this invoice's selling price and MRP (supplier prices go up). On more than
+                    // one line, the first one sets it.
+                    if (! isset($newProductIds[$product->id]) && ! isset($priced[$product->id.':'.$variantId])) {
+                        $priced[$product->id.':'.$variantId] = true;
                         if ($change = $this->priceChange($product, $item)) {
                             $product->update($change);
                             $pricesUpdated[] = ['product_id' => $product->id, 'name' => $product->name, ...$change];
@@ -488,21 +519,26 @@ class InvoiceAiController extends Controller
                 if ($generateBarcodes) {
                     foreach ($resolvedItems as $ritem) {
                         $prod = $ritem['product'];
-                        $barcodeVal = $prod->barcode ?: 'BC'.str_pad((string) $prod->id, 6, '0', STR_PAD_LEFT);
-                        $barcode = Barcode::create([
-                            'barcode' => $barcodeVal,
+                        $label = $this->labelOf($prod, $ritem['variant_id'], (int) $ritem['inventory_item_id']);
+                        if (isset($createdBarcodes[$label->barcode])) {
+                            continue; // The same product on a second line: one barcode, at the first line's price.
+                        }
+                        // A label the product already had moves to this purchase and takes its new prices: scanning it sells at them.
+                        $label->fill([
                             'batch_no' => 'BATCH-'.date('ymd').'-'.$inventoryEntry->id,
                             'product_id' => $prod->id,
+                            'variant_id' => $ritem['variant_id'],
                             'product_name' => $prod->name,
                             'inventory_entry_id' => $inventoryEntry->id,
                             'inventory_item_id' => $ritem['inventory_item_id'],
                             'mrp' => $ritem['mrp'],
                             'selling_price' => $ritem['selling_price'],
-                            'qty' => (int) ceil($ritem['quantity']),
+                            'final_price' => $ritem['selling_price'],
+                            'discount_perc' => 0,
                             'code_type' => $request->input('code_type', 'barcode'),
                             'is_active' => 1,
-                        ]);
-                        $createdBarcodes[] = $barcode;
+                        ])->save();
+                        $createdBarcodes[$label->barcode] = $label;
                     }
                 }
 
@@ -512,7 +548,7 @@ class InvoiceAiController extends Controller
                     'inventory_entry' => $inventoryEntry,
                     'new_products_created' => $newProductsCreated,
                     'total_items_processed' => count($resolvedItems),
-                    'barcodes' => $createdBarcodes,
+                    'barcodes' => array_values($createdBarcodes),
                     'barcodes_count' => count($createdBarcodes),
                     'prices_updated' => $pricesUpdated,
                 ];

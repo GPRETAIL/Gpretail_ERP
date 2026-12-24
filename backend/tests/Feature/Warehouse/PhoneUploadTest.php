@@ -54,6 +54,26 @@ class PhoneUploadTest extends TestCase
         $this->getJson("/api/phone-upload/$token")->assertStatus(410); // The link is spent.
     }
 
+    public function test_both_sides_of_a_bill_arrive_together_and_each_is_taken_once(): void
+    {
+        $token = $this->start();
+        $this->app['auth']->forgetGuards();
+        $send = fn (int $count) => $this->post("/api/phone-upload/$token", ['files' => array_map(fn ($n) => UploadedFile::fake()->image("side$n.jpg", 60, 80 + $n), range(1, $count))], ['Accept' => 'application/json']);
+        $send(7)->assertStatus(422)->assertJsonPath('errors.files.0', 'Send at most 6 photos of one bill.');
+        $send(3)->assertOk();
+        $send(2)->assertOk(); // Sending again replaces the earlier photos.
+
+        Sanctum::actingAs($this->owner);
+        $this->getJson("/api/v1/invoice-ai/phone-upload/$token")->assertJsonPath('data.files', 2)->assertJsonPath('data.file_name', 'side1.jpg');
+        foreach ([1, 2] as $n) {
+            $file = $this->get("/api/v1/invoice-ai/phone-upload/$token/file?n=$n")->assertOk()->baseResponse->getFile();
+            $this->assertSame(80 + $n, getimagesize($file->getPathname())[1]);
+            unlink($file->getPathname()); // What sending the response does.
+        }
+        $this->getJson("/api/v1/invoice-ai/phone-upload/$token/file?n=1")->assertNotFound();
+        $this->getJson("/api/v1/invoice-ai/phone-upload/$token/file?n=3")->assertNotFound();
+    }
+
     public function test_an_expired_or_unknown_link_takes_nothing(): void
     {
         $token = $this->start();

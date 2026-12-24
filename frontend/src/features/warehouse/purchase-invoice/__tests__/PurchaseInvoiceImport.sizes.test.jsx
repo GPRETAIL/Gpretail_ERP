@@ -8,23 +8,19 @@ import PurchaseInvoiceImport from "@/features/warehouse/purchase-invoice/Purchas
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.get.mockImplementation(async (url) => {
-    if (url === "/products") return { data: { data: [{ id: 7, name: "Linen Shirt", code: "LIN", selling_price: 300, mrp: 350 }] } };
-    if (url === "/v1/invoice-ai/product-variants/7") return { data: { data: [{ id: 71, label: "M" }, { id: 72, label: "L" }] } };
-    return { data: { data: [] } };
-  });
+  api.get.mockResolvedValue({ data: { data: [] } });
   api.post.mockImplementation(async (url) => (url === "/v1/invoice-ai/extract"
-    ? { data: { success: true, invoice: { supplier: { name: "Mill" }, invoice: { number: "M-1" }, items: [{ description: "Linen Shirt", quantity: 2, rate: 200 }] } } }
+    ? { data: { success: true, invoice: { supplier: { name: "Mill" }, invoice: { number: "M-1" }, items: [{ description: "Linen Shirt", quantity: 2, rate: 200,
+      product: { id: 7, name: "Linen Shirt", code: "LIN", selling_price: 300, mrp: 350, sizes: [{ id: 71, label: "M" }, { id: 72, label: "L" }] } }] } } }
     : { data: { success: true, data: { transport_entry: { id: 1 }, purchase_invoice: {}, inventory_entry: {}, barcodes_count: 0, prices_updated: [] } } }));
 });
 
 it("asks for the size of an existing product that keeps stock per size and sends it", async () => {
   render(<MemoryRouter><PurchaseInvoiceImport /></MemoryRouter>);
   fireEvent.change(document.getElementById("invoice-upload-input"), { target: { files: [new File(["x"], "inv.pdf", { type: "application/pdf" })] } });
-  fireEvent.click(screen.getAllByRole("button", { name: /extract invoice/i })[0]);
+  fireEvent.click((await screen.findAllByRole("button", { name: /extract invoice/i }))[0]);
   await screen.findByText("Extracted & Ready for Review");
   fireEvent.click(screen.getByRole("tab", { name: /Line Items/ }));
-  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/v1/invoice-ai/product-variants/7"));
 
   // Without a size the purchase is not sent.
   fireEvent.click(screen.getByRole("button", { name: /Approve & Create Purchase Entry Flow/ }));

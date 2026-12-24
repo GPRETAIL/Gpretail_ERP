@@ -17,16 +17,16 @@ const phoneLink = (token, { phone_base: phoneBase, lan_ip: lanIp }) => {
   return `${base}/phone-upload/${token}`;
 };
 
-/** AI Purchase Invoice > From phone: a QR code the phone scans to send the invoice photo or PDF here. */
-export default function PhoneUploadDialog({ open, onClose, onFile }) {
+/** AI Purchase Invoice > From phone: a QR code the phone scans to send the photos (or PDF) of one bill here. */
+export default function PhoneUploadDialog({ open, onClose, onFiles }) {
   const [session, setSession] = useState(null); // { token, link, qr, expiresAt }
   const [state, setState] = useState("starting"); // starting, waiting, receiving, expired, error
   const [message, setMessage] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const done = useRef(false);
   const checking = useRef(false);
-  const onFileRef = useRef(onFile);
-  useEffect(() => { onFileRef.current = onFile; }, [onFile]);
+  const onFilesRef = useRef(onFiles);
+  useEffect(() => { onFilesRef.current = onFiles; }, [onFiles]);
 
   const start = useCallback(async () => {
     done.current = false;
@@ -67,11 +67,19 @@ export default function PhoneUploadDialog({ open, onClose, onFile }) {
         } else if (status.status === "received") {
           done.current = true;
           setState("receiving");
-          const fileRes = await api.get(`/v1/invoice-ai/phone-upload/${session.token}/file`, { responseType: "blob", timeout: 120000 });
-          onFileRef.current(new File([fileRes.data], status.file_name || "invoice", { type: status.mime || fileRes.data.type }));
+          const files = [];
+          for (let n = 1; n <= Math.max(1, status.files || 1); n += 1) {
+            const { data } = await api.get(`/v1/invoice-ai/phone-upload/${session.token}/file`, { params: { n }, responseType: "blob", timeout: 120000 });
+            files.push(new File([data], n === 1 ? status.file_name || "invoice" : `page-${n}`, { type: data.type || status.mime }));
+          }
+          onFilesRef.current(files);
         }
       } catch {
-        // A missed check is retried on the next tick.
+        // A missed check is retried on the next tick. A photo that did not arrive cannot be: it is given out once.
+        if (done.current) {
+          setState("error");
+          setMessage("The photos did not arrive. Make a new QR code and send them again.");
+        }
       } finally {
         checking.current = false;
       }
@@ -93,7 +101,7 @@ export default function PhoneUploadDialog({ open, onClose, onFile }) {
         {session && ["waiting", "receiving"].includes(state) && (
           <Stack spacing={1.5} sx={{ alignItems: "center", textAlign: "center" }}>
             <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-              Scan with the phone camera, then take a photo of the invoice (or choose a PDF) and send it.
+              Scan with the phone camera, photograph every page of the invoice (or choose a PDF), then send.
             </Typography>
             <Box component="img" src={session.qr} alt="QR code for Upload from phone" sx={{ width: 220, height: 220, bgcolor: "#fff", p: 1, borderRadius: 2 }} />
             <Typography sx={{ fontSize: 11.5, color: "text.secondary", wordBreak: "break-all" }}>{session.link}</Typography>

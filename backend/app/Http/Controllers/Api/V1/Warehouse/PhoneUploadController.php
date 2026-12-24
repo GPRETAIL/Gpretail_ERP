@@ -13,7 +13,8 @@ use Illuminate\Support\Str;
 /**
  * AI Purchase Invoice > Upload from phone. The signed-in page starts a session (POST v1/invoice-ai/phone-upload)
  * and shows its one-time link as a QR code; the phone opens /phone-upload/{token} (no sign-in: the token is the
- * permission, valid for a few minutes) and sends one photo or PDF; the page polls and takes the file.
+ * permission, valid for a few minutes) and sends the photos (both sides, several sheets) or PDF of one bill; the page
+ * polls and takes them. They wait in a folder of their own, named after the token (file_path).
  * Written with DB::table: the phone has no store context, which store-scoped models require.
  */
 class PhoneUploadController extends Controller
@@ -24,13 +25,14 @@ class PhoneUploadController extends Controller
 
     private const DISK_DIR = 'phone-uploads';
 
+    /** The same limit as InvoiceAiController::extract(). */
+    private const MAX_FILES = 6;
+
     /** Signed in: a new session. Also clears old ones (and their files). */
     public function start(Request $request)
     {
         foreach (DB::table(self::TABLE)->where('expires_at', '<', now()->subHour())->get(['id', 'file_path']) as $old) {
-            if ($old->file_path) {
-                Storage::disk('local')->delete($old->file_path);
-            }
+            $this->deleteFiles($old->file_path);
             DB::table(self::TABLE)->where('id', $old->id)->delete();
         }
         $token = Str::random(40);
@@ -57,17 +59,21 @@ class PhoneUploadController extends Controller
         return response()->json(['success' => true, 'data' => [
             'status' => $this->expired($session) && $session->status === 'waiting' ? 'expired' : $session->status,
             'file_name' => $session->file_name, 'size' => $session->size, 'mime' => $session->mime,
+            'files' => $session->status === 'received' ? count($this->files($session)) : 0,
         ]]);
     }
 
-    /** Signed in: the file the phone sent, once; it is then deleted from the server. */
+    /** Signed in: one of the files the phone sent (?n=1, 2...), each once; it is then deleted from the server. */
     public function file(Request $request, string $token)
     {
         $session = $this->ownSession($request, $token);
-        abort_unless($session->status === 'received' && $session->file_path && Storage::disk('local')->exists($session->file_path), 404, 'No file from the phone yet.');
+        $n = max(1, $request->integer('n', 1));
+        $path = collect($this->files($session))->first(fn ($path) => str_starts_with(basename($path), $n.'.'));
+        abort_unless(in_array($session->status, ['received', 'used'], true) && $path !== null, 404, 'No file from the phone yet.');
         DB::table(self::TABLE)->where('id', $session->id)->update(['status' => 'used', 'updated_at' => now()]);
+        $disk = Storage::disk('local');
 
-        return response()->download(Storage::disk('local')->path($session->file_path), $session->file_name, ['Content-Type' => $session->mime])
+        return response()->download($disk->path($path), $n === 1 ? $session->file_name : 'page-'.basename($path), ['Content-Type' => $disk->mimeType($path) ?: 'application/octet-stream'])
             ->deleteFileAfterSend();
     }
 
@@ -85,26 +91,44 @@ class PhoneUploadController extends Controller
             'expires_at' => Carbon::parse($session->expires_at)->toIso8601String()]]);
     }
 
-    /** Phone (no sign-in): the invoice photo or PDF. Sending again replaces the earlier file. */
+    /** Phone (no sign-in): the photos or PDF of one bill. Sending again replaces the earlier ones. */
     public function phoneStore(Request $request, string $token)
     {
         $session = DB::table(self::TABLE)->where('token', $token)->first();
         if (! $session || $this->expired($session) || $session->status === 'used') {
             return response()->json(['success' => false, 'message' => 'This link has expired. Open Upload from phone on the computer again for a new QR code.'], 410);
         }
-        $request->validate(['file' => ['required', 'file', 'max:15360', 'mimes:pdf,jpg,jpeg,png,webp']],
-            ['file.mimes' => 'Send a photo (JPG, PNG, WEBP) or a PDF.', 'file.max' => 'The file is larger than 15 MB.']);
-        $file = $request->file('file');
-        if ($session->file_path) {
-            Storage::disk('local')->delete($session->file_path);
+        $rules = ['file', 'max:15360', 'mimes:pdf,jpg,jpeg,png,webp'];
+        $request->validate(['file' => ['required_without:files', ...$rules], 'files' => ['array', 'min:1', 'max:'.self::MAX_FILES], 'files.*' => $rules], [
+            'file.mimes' => 'Send a photo (JPG, PNG, WEBP) or a PDF.', 'file.max' => 'The file is larger than 15 MB.',
+            'files.*.mimes' => 'Send photos (JPG, PNG, WEBP) or a PDF.', 'files.*.max' => 'One of the files is larger than 15 MB.',
+            'files.max' => 'Send at most '.self::MAX_FILES.' photos of one bill.']);
+        $files = array_values((array) $request->file('files')) ?: [$request->file('file')];
+        $this->deleteFiles($session->file_path);
+        $folder = self::DISK_DIR.'/'.$token;
+        foreach ($files as $i => $file) {
+            $file->storeAs($folder, ($i + 1).'.'.strtolower($file->getClientOriginalExtension() ?: $file->extension()), 'local');
         }
-        $path = $file->storeAs(self::DISK_DIR, $token.'.'.strtolower($file->getClientOriginalExtension() ?: $file->extension()), 'local');
         DB::table(self::TABLE)->where('id', $session->id)->update([
-            'status' => 'received', 'file_path' => $path, 'file_name' => $file->getClientOriginalName() ?: 'invoice.'.$file->extension(),
-            'mime' => $file->getMimeType(), 'size' => $file->getSize(), 'updated_at' => now(),
+            'status' => 'received', 'file_path' => $folder, 'file_name' => $files[0]->getClientOriginalName() ?: 'invoice.'.$files[0]->extension(),
+            'mime' => $files[0]->getMimeType(), 'size' => array_sum(array_map(fn ($file) => $file->getSize(), $files)), 'updated_at' => now(),
         ]);
 
         return response()->json(['success' => true, 'message' => 'Sent. The invoice is on the computer now; you can close this page.']);
+    }
+
+    /** @return list<string> */
+    private function files(object $session): array
+    {
+        return $session->file_path ? Storage::disk('local')->files($session->file_path) : [];
+    }
+
+    private function deleteFiles(?string $path): void
+    {
+        if ($path && str_starts_with($path, self::DISK_DIR.'/')) {
+            Storage::disk('local')->delete($path); // Links made before a bill could have several files point at one file.
+            Storage::disk('local')->deleteDirectory($path);
+        }
     }
 
     private function ownSession(Request $request, string $token): object

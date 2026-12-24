@@ -332,12 +332,12 @@ class NotificationControllerTest extends TestCase
 
     public function test_supplier_bill_alerts_go_when_the_bill_is_paid_or_deleted_and_overdue_shows_once(): void
     {
-        $supplier = DB::table('suppliers')->insertGetId(['name' => 'Yogeshwara Textiles', 'code' => 'SUP-YT', 'created_at' => now(), 'updated_at' => now()]);
+        $supplier = DB::table('suppliers')->insertGetId(['name' => 'Sample Traders', 'code' => 'SUP-ST', 'created_at' => now(), 'updated_at' => now()]);
         $bill = fn (string $no, int $days) => DB::table('direct_purchases')->insertGetId(['store_id' => $this->store->id, 'supplier_id' => $supplier,
             'purchase_no' => $no, 'invoice_no' => $no, 'purchase_date' => now()->subDays($days), 'total_amount' => 1000, 'paid_amount' => 0,
             'payment_status' => 'UNPAID', 'created_at' => now(), 'updated_at' => now()]);
-        $old = $bill('YT328', 460);
-        $recent = $bill('YT400', 40);
+        $old = $bill('ST328', 460);
+        $recent = $bill('ST400', 40);
         $alerts = function () {
             $this->fetchNotifications()->assertOk();
 
@@ -345,11 +345,11 @@ class NotificationControllerTest extends TestCase
                 ->map(fn ($n) => $n->type.' '.strtok($n->message, ' '))->all();
         };
 
-        $this->assertSame(['SUPPLIER_PAYMENT_OVERDUE YT328', 'SUPPLIER_PAYMENT_DUE_SOON YT400'], $alerts(), 'one alert a bill: overdue, or due soon');
-        $this->assertSame(['SUPPLIER_PAYMENT_OVERDUE YT328', 'SUPPLIER_PAYMENT_DUE_SOON YT400'], $alerts(), 'opening again adds nothing');
+        $this->assertSame(['SUPPLIER_PAYMENT_OVERDUE ST328', 'SUPPLIER_PAYMENT_DUE_SOON ST400'], $alerts(), 'one alert a bill: overdue, or due soon');
+        $this->assertSame(['SUPPLIER_PAYMENT_OVERDUE ST328', 'SUPPLIER_PAYMENT_DUE_SOON ST400'], $alerts(), 'opening again adds nothing');
 
         DB::table('direct_purchases')->where('id', $old)->delete();
-        $this->assertSame(['SUPPLIER_PAYMENT_DUE_SOON YT400'], $alerts(), 'a deleted bill loses its alert');
+        $this->assertSame(['SUPPLIER_PAYMENT_DUE_SOON ST400'], $alerts(), 'a deleted bill loses its alert');
 
         DB::table('direct_purchases')->where('id', $recent)->update(['payment_status' => 'PAID']);
         $this->assertSame([], $alerts(), 'a paid bill loses its alert');
