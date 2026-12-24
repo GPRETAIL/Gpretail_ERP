@@ -14,59 +14,7 @@ import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import { toast } from "react-toastify";
 import { muiFieldSx } from "@/shared/theme/formControlSizes";
-
-// ─── Left panel fields (static, matches backend FIELD_CONFIG keys) ─────────
-const ANALYZER_FIELDS = [
-  { key: "agent", label: "AGENT" },
-  { key: "barcode", label: "BARCODE" },
-  { key: "barcode_group", label: "BARCODE GROUP" },
-  { key: "barcoded_on", label: "BARCODED ON" },
-  { key: "brand", label: "BRAND" },
-  { key: "colour", label: "COLOUR" },
-  { key: "company", label: "COMPANY" },
-  { key: "dealer_rate", label: "DEALER RATE" },
-  { key: "dealer_rate_range", label: "DEALER RATE RANGE" },
-  { key: "design", label: "DESIGN" },
-  { key: "discount_rate", label: "DISCOUNT RATE" },
-  { key: "discount_rate_range", label: "DISCOUNT RATE RANGE" },
-  { key: "fit", label: "FIT" },
-  { key: "gln_no", label: "GLN NO" },
-  { key: "hsn_code", label: "HSN CODE" },
-  { key: "invoice_date", label: "INVOICE DATE" },
-  { key: "invoice_no", label: "INVOICE NO" },
-  { key: "item", label: "ITEM" },
-  { key: "job_worker", label: "JOB WORKER" },
-  { key: "lr_entry_no", label: "LR ENTRY NO" },
-  { key: "material", label: "MATERIAL" },
-  { key: "pattern", label: "PATTERN" },
-  { key: "price_tag", label: "PRICE TAG" },
-  { key: "product", label: "PRODUCT" },
-  { key: "product_code", label: "PRODUCT CODE" },
-  { key: "product_group", label: "PRODUCT GROUP" },
-  { key: "purchase_date", label: "PURCHASE DATE" },
-  { key: "purchase_month", label: "PURCHASE MONTH" },
-  { key: "purchase_rate", label: "PURCHASE RATE" },
-  { key: "purchase_rate_range", label: "PURCHASE RATE RANGE" },
-  { key: "purchase_tax", label: "PURCHASE TAX" },
-  { key: "purchase_year", label: "PURCHASE YEAR" },
-  { key: "retail_margin_range", label: "RETAIL MARGIN RANGE" },
-  { key: "sale_margin_range", label: "SALE MARGIN RANGE" },
-  { key: "sale_rate", label: "SALE RATE" },
-  { key: "sale_rate_range", label: "SALE RATE RANGE" },
-  { key: "sales_tax", label: "SALES TAX" },
-  { key: "section", label: "SECTION" },
-  { key: "shelf_age_range", label: "SHELF AGE RANGE" },
-  { key: "size", label: "SIZE" },
-  { key: "sleeve", label: "SLEEVE" },
-  { key: "source_supplier", label: "SOURCE SUPPLIER" },
-  { key: "stock_age_range", label: "STOCK AGE RANGE" },
-  { key: "stock_location", label: "STOCK LOCATION" },
-  { key: "style", label: "STYLE" },
-  { key: "supplier", label: "SUPPLIER" },
-  { key: "supplier_city", label: "SUPPLIER CITY" },
-  { key: "tax_percentage", label: "TAX PERCENTAGE" },
-  { key: "type", label: "TYPE" },
-];
+import { STOCK_FIELDS } from "./utils/analysisFields";
 
 const fmt = (val) => {
   const n = Number(val);
@@ -113,12 +61,12 @@ const StockAnalyzer = () => {
   const handleFieldClick = (key) => setActiveField(key);
 
   const visibleFields = useMemo(() => {
-    if (!fieldSearch.trim()) return ANALYZER_FIELDS;
+    if (!fieldSearch.trim()) return STOCK_FIELDS;
     const q = fieldSearch.toLowerCase().trim();
-    return ANALYZER_FIELDS.filter((f) => f.label.toLowerCase().includes(q));
+    return STOCK_FIELDS.filter((f) => f.label.toLowerCase().includes(q));
   }, [fieldSearch]);
 
-  const activeLabel = ANALYZER_FIELDS.find((f) => f.key === activeField)?.label || activeField;
+  const activeLabel = STOCK_FIELDS.find((f) => f.key === activeField)?.label || activeField;
   const handleBackClick = () => navigate("/analytical");
 
   const columns = useMemo(() => [

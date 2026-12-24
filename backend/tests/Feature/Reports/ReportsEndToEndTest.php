@@ -2,9 +2,12 @@
 
 namespace Tests\Feature\Reports;
 
+use App\Services\Inventory\StockService;
+use App\Services\Reports\AnalysisFields;
 use App\Services\Reports\ReportSummaryService;
 use App\Services\Sales\CashRegisterService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
@@ -270,25 +273,60 @@ class ReportsEndToEndTest extends TestCase
         $this->assertSame([], $mismatches, "Summary layouts that disagree:\n".implode("\n", $mismatches));
     }
 
+    /** Stock on the shelf leads back to the invoice it was bought on; stock with no purchase stays in the totals. */
+    public function test_stock_analyzer_groups_by_the_purchase(): void
+    {
+        $rows = fn (string $field) => collect($this->getJson("/api/stock-analyzer?groupBy=$field")->assertOk()->json('data'))->pluck('qty', 'description')->map(fn ($qty) => (float) $qty)->all();
+        DB::table('stocks')->where('product_id', '!=', $this->productId)->delete(); // the fixture's other item
+        DB::table('stock_batches')->where('variant_id', '!=', $this->variantId)->delete();
+        $day = DB::table('direct_purchases')->value('invoice_date');
+        $day = Carbon::parse($day);
+        // Of the 6 on the shelf, the piece a customer brought back came in with a return, not with a purchase.
+        $this->assertEquals([$day->format('d-m-Y') => 5, 'No invoice recorded' => 1], $rows('invoice_date'));
+        $this->assertEquals(['TPM-501 (Tiruppur Mills)' => 5, 'No invoice recorded' => 1], $rows('invoice_no'));
+        $this->assertEquals(['Tiruppur Mills' => 5, 'Not recorded' => 1], $rows('supplier'));
+        $this->assertEquals([$day->format('M Y') => 5, 'No purchase recorded' => 1], $rows('purchase_month'));
+        $this->assertEquals(['0 to 30 days' => 6], $rows('stock_age_range'));
+        $this->assertEquals(['₹250 to ₹499.99' => 6], $rows('sale_rate_range'));
+
+        // An entry made against a purchase invoice leads to it; stock from no purchase is still counted.
+        $storeId = $this->fixture['store']->id;
+        $supplier = DB::table('suppliers')->value('id');
+        $row = ['store_id' => $storeId, 'created_at' => now(), 'updated_at' => now()];
+        $invoice = DB::table('purchase_invoices')->insertGetId([...$row, 'supplier_id' => $supplier, 'invoice_no' => 'PI-1', 'supplier_invoice_no' => 'TPM-600', 'invoice_date' => '2026-01-05', 'supplier_invoice_date' => '2026-01-02']);
+        $entry = DB::table('inventory_entries')->insertGetId([...$row, 'entry_no' => 'IE-1', 'entry_date' => '2026-01-06', 'invoice_id' => $invoice]);
+        $stock = app(StockService::class);
+        $stock->adjust($storeId, $this->productId, $this->variantId, 3, 'INVENTORY_ENTRY', $entry, 200);
+        DB::table('stocks')->insert([...$row, 'product_id' => $this->productId, 'variant_id' => null, 'quantity' => 7]);
+        $this->assertEquals(['02-01-2026' => 3, $day->format('d-m-Y') => 5, 'No invoice recorded' => 8], $rows('invoice_date'));
+        $this->assertSame('02-01-2026', array_key_first($rows('invoice_date')), 'oldest first');
+        $this->assertEquals(3, $rows('invoice_no')['TPM-600 (Tiruppur Mills)']);
+        $this->assertEquals(['Tiruppur Mills' => 8, 'Not recorded' => 8], $rows('supplier'));
+    }
+
     /**
      * The Analytical pages read the same day: 4 pieces sold (1638 with tax, 1560 before), 1 returned (399, 380 before tax),
      * 10 bought at 200 (+5% tax), 6 on the shelf. Each "group by" the pages offer answers and its rows add up to its totals.
      */
     public function test_analytics_pages_show_the_day(): void
     {
-        $fields = ['brand', 'product', 'item', 'section', 'size', 'colour', 'company', 'customer', 'supplier', 'hsn_code', 'design', 'barcode', 'product_code',
-            'type', 'style', 'material', 'pattern', 'fit', 'sleeve', 'description', 'product_group', 'tax_percentage', 'sale_rate', 'purchase_rate'];
-        foreach (['/api/sales-comparer' => ['qty_sold', 'net_amount', 'net_cost'], '/api/sales-vs-purchase' => ['qty_sold', 'sale_amount', 'purchase_amount'],
-            '/api/sales-vs-stock' => ['sold_pieces', 'stock_pieces'], '/api/stock-analyzer' => ['qty', 'cost_price', 'sale_price']] as $url => $sums) {
-            foreach ($fields as $field) {
+        $js = file_get_contents(base_path('../frontend/src/features/analytical/utils/analysisFields.js'));
+        $listed = fn (string $name) => preg_match("/const $name = \\[(.*?)\\];/s", $js, $m) ? preg_split('/[^a-z_]+/', $m[1], -1, PREG_SPLIT_NO_EMPTY) : [];
+        $this->assertEqualsCanonicalizing(AnalysisFields::of('stock'), [...$listed('ITEM'), ...$listed('PURCHASE')], 'the page offers what the server groups by');
+        $this->assertEqualsCanonicalizing(AnalysisFields::of('sales'), [...$listed('ITEM'), ...$listed('BILL')]);
+        $this->assertEqualsCanonicalizing(AnalysisFields::of('items'), $listed('ITEM'));
+        foreach (['/api/sales-comparer' => ['sales', ['qty_sold', 'net_amount', 'net_cost']], '/api/sales-vs-purchase' => ['items', ['qty_sold', 'sale_amount', 'purchase_amount']],
+            '/api/sales-vs-stock' => ['items', ['sold_pieces', 'stock_pieces']], '/api/stock-analyzer' => ['stock', ['qty', 'cost_price', 'sale_price']]] as $url => [$page, $sums]) {
+            $brand = $this->getJson("$url?groupBy=brand")->json('totals');
+            foreach (AnalysisFields::of($page) as $field) {
                 $data = $this->getJson("$url?groupBy=$field")->assertOk()->json();
-                if (! $data['totals']) {
-                    continue; // A field this page does not group by says so in a notice.
-                }
+                $this->assertArrayNotHasKey('notice', $data, "$url by $field");
                 foreach ($sums as $key) {
                     $this->assertEqualsWithDelta($data['totals'][$key], collect($data['data'])->sum($key), 0.05, "$url by $field: rows add up to the $key total");
+                    $this->assertEqualsWithDelta($brand[$key], $data['totals'][$key], 0.05, "$url by $field has the same $key total as by brand");
                 }
             }
+            $this->assertStringContainsString('not kept in Vynerix', $this->getJson("$url?groupBy=gln_no")->assertOk()->json('notice'));
         }
 
         $comparer = $this->getJson('/api/sales-comparer?groupBy=brand')->json('totals');

@@ -3,9 +3,9 @@
 namespace App\Http\Controllers\Api\V1\Warehouse;
 
 use App\Http\Controllers\Controller;
-use App\Models\Product;
 use App\Models\Stock;
 use App\Models\Store;
+use App\Services\Reports\AnalysisFields;
 use App\Services\Reports\ReportSummaryService;
 use App\Services\Reports\WarehouseReports;
 use App\Services\Tenancy\StoreContext;
@@ -151,76 +151,24 @@ class WarehouseReportController extends Controller
         ]);
     }
 
-    /**
-     * Dimensions available to the 360 Stock Analyzer's field picker, grouping
-     * `stocks` joined to `products` (and, for company, to `stores`). Any field
-     * the frontend lists that isn't here has no backing column in the schema
-     * (garment-attribute leftovers from an older system) and gets a "not
-     * available" notice instead of fake/blank data. "Supplier" is deliberately
-     * not included -- products have no supplier_id, only purchase documents do,
-     * so a real supplier dimension belongs to the dedicated supplier/product
-     * purchase-history report, not a per-product grouping here.
-     */
-    private const STOCK_FIELD_CONFIG = [
-        'brand' => ['label' => 'Brand', 'column' => 'brand_id', 'join_table' => 'brands', 'label_from' => 'brands.name'],
-        'product_group' => ['label' => 'Product Group', 'column' => 'category_id', 'join_table' => 'categories', 'label_from' => 'categories.name'],
-        'hsn_code' => ['label' => 'HSN Code', 'column' => 'hsn_code'],
-        'type' => ['label' => 'Type', 'column' => 'type'],
-        'section' => ['label' => 'Section', 'column' => 'section'],
-        'product' => ['label' => 'Product', 'column' => 'name'],
-        'item' => ['label' => 'Item', 'column' => 'name'],
-        'product_code' => ['label' => 'Product Code', 'column' => 'code'],
-        'barcode' => ['label' => 'Barcode', 'column' => 'barcode'],
-    ];
-
+    /** Stock on hand by any field of AnalysisFields: from the item, or from the purchase the pieces came in with. */
     public function stockAnalyzer(Request $request)
     {
         $field = (string) $request->input('groupBy', 'brand');
-
-        if ($field !== 'company' && ! array_key_exists($field, self::STOCK_FIELD_CONFIG)) {
-            $label = self::STOCK_FIELD_CONFIG[$field]['label'] ?? strtoupper(str_replace('_', ' ', $field));
-
-            return response()->json([
-                'success' => true,
-                'data' => [],
-                'totals' => null,
-                'notice' => "\"{$label}\" is not available for analysis yet -- this attribute has no matching data in the current system.",
-            ]);
+        if (! in_array($field, AnalysisFields::of('stock'), true)) {
+            return response()->json(['success' => true, 'data' => [], 'totals' => null, 'notice' => AnalysisFields::notice($field)]);
         }
 
         $storeId = $request->input('company_id') ?: $request->header('X-Company-Scope-Id');
-        $storeId = ($storeId && $storeId !== 'all') ? $storeId : null;
+        $storeId = ($storeId && $storeId !== 'all') ? (int) $storeId : null;
 
-        $query = StoreQuery::table('stocks as s')->join('products as p', 'p.id', '=', 's.product_id');
-        if ($storeId) {
-            $query->where('s.store_id', $storeId);
-        }
+        $each = ['retail_value' => 'p.selling_price', 'qty' => '1', 'cost_value' => 'p.cost_price'];
+        $rows = in_array($field, AnalysisFields::of('items'), true)
+            ? AnalysisFields::group(StoreQuery::table('stocks as s')->when($storeId, fn ($q) => $q->where('s.store_id', $storeId)), $field, 's', 's',
+                array_map(fn ($value) => "SUM(s.quantity * $value)", $each))
+            : AnalysisFields::stockByOrigin($field, $storeId, $each);
 
-        if ($field === 'company') {
-            $query->leftJoin('stores', 'stores.id', '=', 's.store_id');
-            $groupExpr = 's.store_id';
-            $selects = ["{$groupExpr} as group_value", 'MAX(stores.name) as group_label'];
-        } else {
-            $config = self::STOCK_FIELD_CONFIG[$field];
-            $groupExpr = "p.{$config['column']}";
-            $selects = ["{$groupExpr} as group_value"];
-            if (! empty($config['join_table'])) {
-                $query->leftJoin($config['join_table'], "{$config['join_table']}.id", '=', "p.{$config['column']}");
-                $selects[] = "MAX({$config['label_from']}) as group_label";
-            }
-        }
-
-        $rows = $query->selectRaw(implode(', ', array_merge($selects, [
-            'SUM(s.quantity) as qty',
-            'SUM(s.quantity * p.cost_price) as cost_value',
-            'SUM(s.quantity * p.selling_price) as retail_value',
-        ])))
-            ->groupBy($groupExpr)
-            ->orderByDesc('retail_value')
-            ->limit(500)
-            ->get();
-
-        $data = $rows->map(function ($row) {
+        $data = AnalysisFields::sort($rows->map(function ($row) use ($field) {
             $qty = (float) $row->qty;
             $costValue = (float) $row->cost_value;
             $retailValue = (float) $row->retail_value;
@@ -233,7 +181,8 @@ class WarehouseReportController extends Controller
                 : 0;
 
             return [
-                'description' => empty($row->group_label) ? ($row->group_value === null ? '(Blank)' : (string) $row->group_value) : (string) $row->group_label,
+                'description' => AnalysisFields::describe($field, $row),
+                'sort' => $row->group_value,
                 'qty' => $qty,
                 'cost_price' => round($costValue, 2),
                 'sale_price' => round($retailValue, 2),
@@ -241,7 +190,7 @@ class WarehouseReportController extends Controller
                 'markup_perc' => $markupPerc,
                 'markdown_perc' => $markdownPerc,
             ];
-        });
+        }), $field, 'sale_price');
 
         $totalCost = round($data->sum('cost_price'), 2);
         $totalRetail = round($data->sum('sale_price'), 2);
@@ -255,7 +204,7 @@ class WarehouseReportController extends Controller
             'markdown_perc' => ($totalCost > 0 && $totalRetail < $totalCost) ? round((($totalCost - $totalRetail) / $totalCost) * 100, 2) : 0,
         ];
 
-        return response()->json(['success' => true, 'data' => $data, 'totals' => $totals]);
+        return response()->json(['success' => true, 'data' => $data, 'totals' => $totals, ...WholeList::notice()]);
     }
 
     public function warehouseCustomization(Request $request)
