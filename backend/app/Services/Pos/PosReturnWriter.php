@@ -41,74 +41,13 @@ class PosReturnWriter
         $standalone = (bool) ($input['standalone'] ?? false) || ! $sourcePosSaleId;
         $itemsData = $input['items'];
 
-        // Recompute each item's returnable ceiling server-side - never trust the client's maxQty for a return
-        // against a real sale.
-        $saleLines = collect();
-        $returnedSoFar = collect();
-        if (! $standalone) {
-            // A product can sit on several lines of one bill; return against their combined totals.
-            $saleLines = PosSaleItem::where('pos_sale_id', $sourcePosSaleId)->get()->groupBy('product_id')
-                ->map(fn ($lines) => [
-                    'quantity' => (float) $lines->sum('quantity'),
-                    'price' => (float) $lines->first()->selling_price,
-                    'tax_rate' => (float) $lines->first()->tax_rate,
-                    'discount' => (float) $lines->sum('discount'),
-                    'tax_amount' => (float) $lines->sum('tax_amount'),
-                    'paid' => (float) $lines->sum('subtotal'),
-                ]);
-
-            foreach ($itemsData as $item) {
-                $qty = (float) ($item['qty'] ?? 1);
-                $originalQty = (float) ($saleLines->get($item['productId'])['quantity'] ?? 0);
-                $alreadyReturned = (float) PosReturnItem::where('product_id', $item['productId'])
-                    ->whereHas('posReturn', fn ($q) => $q->where('pos_sale_id', $sourcePosSaleId))
-                    ->sum('quantity');
-                $remaining = max(0, $originalQty - $alreadyReturned);
-                $before = PosReturnItem::where('product_id', $item['productId'])->whereHas('posReturn', fn ($q) => $q->where('pos_sale_id', $sourcePosSaleId));
-                $returnedSoFar->put($item['productId'], [
-                    'quantity' => $alreadyReturned, 'discount' => (float) (clone $before)->sum('discount'),
-                    'tax_amount' => (float) (clone $before)->sum('tax_amount'), 'paid' => (float) (clone $before)->sum('subtotal'),
-                ]);
-
-                if ($qty > $remaining + 0.0001) {
-                    throw new PosReturnNotReturnableException("Cannot return {$qty} of this item: only {$remaining} remains returnable from this bill.");
-                }
+        return DB::transaction(function () use ($request, $storeId, $standalone, $sourcePosSaleId, $itemsData, $input) {
+            // The bill is locked before what is left on it is counted: a second return, or a cancel of the same bill,
+            // waits here and then sees what the first one did.
+            if (! $standalone && ! PosSale::whereKey($sourcePosSaleId)->lockForUpdate()->first(['id'])) {
+                throw new PosReturnNotReturnableException('This bill was not found. It may be cancelled already.');
             }
-        }
-
-        // Refund what the customer actually paid: a bill line's discount and tax are shared out by quantity, so
-        // returning 1 of 3 refunds a third of the discounted, taxed line.
-        $refundLines = array_map(function (array $item) use ($saleLines, $returnedSoFar) {
-            $qty = (float) ($item['qty'] ?? 1);
-            $sold = $saleLines->get($item['productId']);
-            if ($sold && $sold['quantity'] > 0) {
-                $share = $qty / $sold['quantity'];
-                $discount = round($sold['discount'] * $share, 2);
-                $taxAmount = round($sold['tax_amount'] * $share, 2);
-                $paid = $sold['paid'] > 0
-                    ? round($sold['paid'] * $share, 2)
-                    : round($qty * $sold['price'] - $discount + $taxAmount, 2);
-                // The last pieces of a line refund whatever is left of it, so returning a bill piece by piece never
-                // pays back more (or less) than the customer paid, whatever the rounding of each third came to.
-                $before = $returnedSoFar->get($item['productId']);
-                if ($before && $sold['paid'] > 0 && $qty + $before['quantity'] >= $sold['quantity'] - 0.0001) {
-                    $discount = round(max(0, $sold['discount'] - $before['discount']), 2);
-                    $taxAmount = round(max(0, $sold['tax_amount'] - $before['tax_amount']), 2);
-                    $paid = round(max(0, $sold['paid'] - $before['paid']), 2);
-                }
-
-                return [$item, $qty, $sold['price'], $sold['tax_rate'], $discount, $taxAmount, $paid];
-            }
-            $price = (float) ($item['price'] ?? 0);
-            $taxRate = (float) ($item['tax'] ?? 0);
-            $discount = round(max(0, (float) ($item['discount'] ?? 0)), 2);
-            $base = max(0, $qty * $price - $discount);
-            $taxAmount = round($base * $taxRate / 100, 2);
-
-            return [$item, $qty, $price, $taxRate, $discount, $taxAmount, round($base + $taxAmount, 2)];
-        }, $itemsData);
-
-        return DB::transaction(function () use ($request, $storeId, $standalone, $sourcePosSaleId, $refundLines, $input) {
+            $refundLines = $this->refundLines($standalone ? null : (int) $sourcePosSaleId, $itemsData);
             $totalRefund = round(array_sum(array_column($refundLines, 6)), 2);
             // Refunds above the user's limit, or without the original bill, need an approval token.
             $approval = app(ApprovalService::class)->authorizeRefund($request->user(), $storeId, $totalRefund, $standalone, $input['approvalToken'] ?? null);
@@ -197,5 +136,76 @@ class PosReturnWriter
 
             return $posReturn;
         });
+    }
+
+    /**
+     * What each line refunds. Against a bill, the quantity left on it is counted here and never taken from the screen.
+     *
+     * @param  list<array>  $itemsData
+     * @return list<array{0: array, 1: float, 2: float, 3: float, 4: float, 5: float, 6: float}> item, quantity, price, tax rate, discount, tax, refund
+     */
+    private function refundLines(?int $sourcePosSaleId, array $itemsData): array
+    {
+        // A product can sit on several lines of one bill; return against their combined totals.
+        $sold = $sourcePosSaleId === null ? collect() : PosSaleItem::where('pos_sale_id', $sourcePosSaleId)->get()->groupBy('product_id')
+            ->map(fn ($lines) => [
+                'quantity' => (float) $lines->sum('quantity'),
+                'price' => (float) $lines->first()->selling_price,
+                'tax_rate' => (float) $lines->first()->tax_rate,
+                'discount' => (float) $lines->sum('discount'),
+                'tax_amount' => (float) $lines->sum('tax_amount'),
+                'paid' => (float) $lines->sum('subtotal'),
+            ]);
+        $returned = $sourcePosSaleId === null ? [] : PosReturnItem::whereHas('posReturn', fn ($q) => $q->where('pos_sale_id', $sourcePosSaleId))
+            ->get()->groupBy('product_id')->map(fn ($lines) => [
+                'quantity' => (float) $lines->sum('quantity'),
+                'discount' => (float) $lines->sum('discount'),
+                'tax_amount' => (float) $lines->sum('tax_amount'),
+                'paid' => (float) $lines->sum('subtotal'),
+            ])->all();
+
+        $refundLines = [];
+        foreach ($itemsData as $item) {
+            $qty = (float) ($item['qty'] ?? 1);
+            $line = $sold->get($item['productId']);
+            if ($sourcePosSaleId !== null) {
+                $before = $returned[$item['productId']] ?? ['quantity' => 0.0, 'discount' => 0.0, 'tax_amount' => 0.0, 'paid' => 0.0];
+                $remaining = max(0, ($line['quantity'] ?? 0) - $before['quantity']);
+                if ($qty > $remaining + 0.0001) {
+                    throw new PosReturnNotReturnableException("Cannot return {$qty} of this item: only {$remaining} remains returnable from this bill.");
+                }
+                if ($line && $line['quantity'] > 0) {
+                    // Refund what the customer actually paid: a bill line's discount and tax are shared out by quantity,
+                    // so returning 1 of 3 refunds a third of the discounted, taxed line.
+                    $share = $qty / $line['quantity'];
+                    $discount = round($line['discount'] * $share, 2);
+                    $taxAmount = round($line['tax_amount'] * $share, 2);
+                    $paid = $line['paid'] > 0
+                        ? round($line['paid'] * $share, 2)
+                        : round($qty * $line['price'] - $discount + $taxAmount, 2);
+                    // The last pieces of a line refund whatever is left of it, so returning a bill piece by piece never
+                    // pays back more (or less) than the customer paid, whatever the rounding of each third came to.
+                    if ($line['paid'] > 0 && $qty + $before['quantity'] >= $line['quantity'] - 0.0001) {
+                        $discount = round(max(0, $line['discount'] - $before['discount']), 2);
+                        $taxAmount = round(max(0, $line['tax_amount'] - $before['tax_amount']), 2);
+                        $paid = round(max(0, $line['paid'] - $before['paid']), 2);
+                    }
+                    // The same product again further down this return counts against what is left now.
+                    $returned[$item['productId']] = ['quantity' => $before['quantity'] + $qty, 'discount' => $before['discount'] + $discount,
+                        'tax_amount' => $before['tax_amount'] + $taxAmount, 'paid' => $before['paid'] + $paid];
+                    $refundLines[] = [$item, $qty, $line['price'], $line['tax_rate'], $discount, $taxAmount, $paid];
+
+                    continue;
+                }
+            }
+            $price = (float) ($item['price'] ?? 0);
+            $taxRate = (float) ($item['tax'] ?? 0);
+            $discount = round(max(0, (float) ($item['discount'] ?? 0)), 2);
+            $base = max(0, $qty * $price - $discount);
+            $taxAmount = round($base * $taxRate / 100, 2);
+            $refundLines[] = [$item, $qty, $price, $taxRate, $discount, $taxAmount, round($base + $taxAmount, 2)];
+        }
+
+        return $refundLines;
     }
 }

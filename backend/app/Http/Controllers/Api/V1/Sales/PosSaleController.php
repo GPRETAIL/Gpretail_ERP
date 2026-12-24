@@ -864,26 +864,19 @@ class PosSaleController extends Controller
 
     public function destroy(int|string $id)
     {
-        $sale = PosSale::with('items')->find($id);
+        DB::transaction(function () use ($id) {
+            // The bill is locked before anything is checked: a second cancel, or a return of the same bill, waits
+            // here and then sees what the first one did.
+            $sale = PosSale::whereKey($id)->lockForUpdate()->first();
+            abort_unless((bool) $sale, 404, 'This bill was not found. It may be cancelled already.');
+            // Cancelling restores every sold unit, so a bill that already had items returned would put those
+            // units back twice (and leave the refund on the books). Return the rest of the bill instead.
+            abort_if(PosReturn::where('pos_sale_id', $sale->id)->where('status', '!=', 'CANCELLED')->exists(), 422,
+                'This bill has returns against it, so it cannot be cancelled. Return the remaining items instead.');
 
-        if (! $sale) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Sale record not found',
-            ], 404);
-        }
-
-        // Cancelling restores every sold unit, so a bill that already had items returned would put those
-        // units back twice (and leave the refund on the books). Return the rest of the bill instead.
-        if (PosReturn::where('pos_sale_id', $sale->id)->where('status', '!=', 'CANCELLED')->exists()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'This bill has returns against it, so it cannot be cancelled. Return the remaining items instead.',
-            ], 422);
-        }
-
-        DB::transaction(function () use ($sale) {
-            foreach ($sale->items->groupBy(fn ($item) => $item->product_id.':'.($item->variant_id ?: 0)) as $items) {
+            // Services (stitching, alteration) took nothing from stock, so nothing goes back.
+            $services = Product::whereIn('id', $sale->items->pluck('product_id'))->where('is_service', true)->pluck('id');
+            foreach ($sale->items->whereNotIn('product_id', $services)->groupBy(fn ($item) => $item->product_id.':'.($item->variant_id ?: 0)) as $items) {
                 $item = $items->first();
                 $quantity = (float) $items->sum('quantity');
                 // A sale reversal only ever increments stock back, so this

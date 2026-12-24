@@ -86,6 +86,11 @@ class PurchaseReturnController extends Controller
 
         try {
             $return = DB::transaction(function () use ($request, $storeId) {
+                // The labels are locked first: a second return of the same piece waits, and then sees it has gone back.
+                $labelIds = array_filter(array_column($request->input('items', []), 'barcode_id'));
+                if ($labelIds) {
+                    Barcode::query()->whereIn('id', $labelIds)->orderBy('id')->lockForUpdate()->get(['id']);
+                }
                 $supplierId = $request->input('supplier_id');
                 if (! $supplierId) {
                     $defaultSupplier = Supplier::first();
@@ -205,16 +210,10 @@ class PurchaseReturnController extends Controller
 
     public function destroy(int|string $id)
     {
-        $return = PurchaseReturn::with('items')->find($id);
-
-        if (! $return) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Purchase return not found',
-            ], 404);
-        }
-
-        DB::transaction(function () use ($return) {
+        DB::transaction(function () use ($id) {
+            // Locked first, so a second delete waits and then finds nothing left to put back.
+            $return = PurchaseReturn::whereKey($id)->lockForUpdate()->first();
+            abort_unless((bool) $return, 404, 'Purchase return not found');
             foreach ($return->items as $item) {
                 // Reversing a return gives stock back - always a safe
                 // increment, can't throw InsufficientStockException.

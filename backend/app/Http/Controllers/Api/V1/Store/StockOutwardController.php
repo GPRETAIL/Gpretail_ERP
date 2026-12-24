@@ -209,6 +209,7 @@ class StockOutwardController extends Controller
 
         DB::transaction(function () use ($request, $outward, $data, $reported) {
             $outward = StockOutward::whereKey($outward->id)->lockForUpdate()->first();
+            abort_unless((bool) $outward, 404, 'Transfer not found.');
             if ($outward->status !== TransferStatus::InTransit->value) {
                 throw ValidationException::withMessages(['status' => 'This transfer is no longer in transit.']);
             }
@@ -245,6 +246,7 @@ class StockOutwardController extends Controller
         $outward = $this->find($request, $id, 'source');
         DB::transaction(function () use ($request, $outward) {
             $outward = StockOutward::whereKey($outward->id)->lockForUpdate()->first();
+            abort_unless((bool) $outward, 404, 'Transfer not found.');
             if ($outward->status !== TransferStatus::InTransit->value) {
                 throw ValidationException::withMessages(['status' => 'Only a transfer still in transit can be cancelled.']);
             }
@@ -261,6 +263,9 @@ class StockOutwardController extends Controller
 
         try {
             DB::transaction(function () use ($request, $outward) {
+                // Locked first: a receive, a cancel or a second delete waits and then sees this one.
+                $outward = StockOutward::whereKey($outward->id)->lockForUpdate()->first();
+                abort_unless((bool) $outward, 404, 'Transfer not found.');
                 // Undo only what actually happened: in transit -> back to source; received -> also take
                 // back what the target gained (this can fail if that stock was already sold or moved on).
                 if ($outward->status === TransferStatus::InTransit->value) {

@@ -449,7 +449,10 @@ class DirectPurchaseController extends Controller
             $updates['total_qty'] = $data['total_qty'];
         }
 
-        DB::transaction(function () use ($purchase, $data, $updates, $itemsProvided, $request, $receipts, $previousOrderId) {
+        $purchase = DB::transaction(function () use ($purchase, $data, $updates, $itemsProvided, $request, $receipts, $previousOrderId) {
+            // Read again under a lock: its goods may have gone into stock, or it may be deleted, since it was read above.
+            $purchase = DirectPurchase::whereKey($purchase->id)->lockForUpdate()->first();
+            abort_unless((bool) $purchase, 404, 'Direct purchase not found');
             if ($itemsProvided) {
                 // Reverse whatever stock this purchase's OLD items already
                 // contributed (only real if stock_applied - i.e. this is a
@@ -531,6 +534,8 @@ class DirectPurchaseController extends Controller
             foreach (array_unique([$previousOrderId, $purchase->purchase_order_id]) as $orderId) {
                 $receipts->sync($orderId);
             }
+
+            return $purchase;
         });
 
         return response()->json([
@@ -542,17 +547,11 @@ class DirectPurchaseController extends Controller
 
     public function destroy(int|string $id)
     {
-        $purchase = DirectPurchase::with('items')->find($id);
-
-        if (! $purchase) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Direct purchase not found',
-            ], 404);
-        }
-
         try {
-            DB::transaction(function () use ($purchase) {
+            DB::transaction(function () use ($id) {
+                // Locked first, so a second delete or an edit waits and then sees this one.
+                $purchase = DirectPurchase::whereKey($id)->lockForUpdate()->first();
+                abort_unless((bool) $purchase, 404, 'Direct purchase not found');
                 // Only reverse stock if it was actually applied (i.e. this
                 // purchase reached "Completed") - otherwise nothing was ever
                 // added to inventory for it.

@@ -220,21 +220,12 @@ class InventoryEntryController extends Controller
 
     public function destroy(int|string $id)
     {
-        $entry = InventoryEntry::with('items')->find($id);
-
-        if (! $entry) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Inventory entry not found',
-            ], 404);
-        }
-
-        if (Barcode::where('inventory_entry_id', $entry->id)->exists()) {
-            return response()->json(['success' => false, 'message' => 'Barcodes are already generated for this entry, so it cannot be deleted.'], 422);
-        }
-
         try {
-            DB::transaction(function () use ($entry) {
+            DB::transaction(function () use ($id) {
+                // Locked first, so a second delete or an edit waits and then sees this one.
+                $entry = InventoryEntry::whereKey($id)->lockForUpdate()->first();
+                abort_unless((bool) $entry, 404, 'Inventory entry not found');
+                abort_if(Barcode::where('inventory_entry_id', $entry->id)->exists(), 422, 'Barcodes are already generated for this entry, so it cannot be deleted.');
                 foreach ($entry->items as $item) {
                     $this->stockService->adjust(
                         storeId: (int) $entry->store_id,

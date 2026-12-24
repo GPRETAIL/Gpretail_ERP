@@ -5,13 +5,13 @@ namespace App\Services\Forms;
 use App\Models\Barcode;
 use App\Models\InventoryEntry;
 use App\Models\InventoryEntryItem;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Inventory\StockService;
 use App\Services\Inventory\VariantResolverService;
 use App\Services\Tenancy\StoreQuery;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The warehouse inventory step of the LR workflow (LR -> invoice -> inventory -> barcodes): one
@@ -46,6 +46,10 @@ class WarehouseInventoryForm
         $data = $this->validate($existing ? array_replace($this->current($existing), $input) : $input, $existing);
 
         return DB::transaction(function () use ($request, $storeId, $existing, $data, $input) {
+            if ($existing) {
+                // Two saves of one entry, or a save and a delete, would take its old rows out of stock twice.
+                abort_unless((bool) InventoryEntry::whereKey($existing->id)->lockForUpdate()->first(['id']), 404, 'Inventory entry not found');
+            }
             $replaceRows = ! $existing || array_key_exists('items', $input);
             if ($existing && $replaceRows && Barcode::where('inventory_entry_id', $existing->id)->exists()) {
                 throw ValidationException::withMessages(['items' => 'Barcodes are already generated for this entry, so its rows cannot change. Only the details can be edited.']);

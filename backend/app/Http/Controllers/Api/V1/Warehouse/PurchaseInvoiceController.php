@@ -257,17 +257,11 @@ class PurchaseInvoiceController extends Controller
 
     public function destroy(int|string $id)
     {
-        $invoice = PurchaseInvoice::with('items')->find($id);
-
-        if (! $invoice) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Purchase invoice not found',
-            ], 404);
-        }
-
         try {
-            DB::transaction(function () use ($invoice) {
+            DB::transaction(function () use ($id) {
+                // Locked first, so a second delete waits and then finds nothing left to take out of stock.
+                $invoice = PurchaseInvoice::whereKey($id)->lockForUpdate()->first();
+                abort_unless((bool) $invoice, 404, 'Purchase invoice not found');
                 foreach ($invoice->items as $item) {
                     $this->stockService->adjust(
                         storeId: (int) $invoice->store_id,

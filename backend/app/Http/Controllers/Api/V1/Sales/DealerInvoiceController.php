@@ -202,6 +202,11 @@ class DealerInvoiceController extends Controller
 
         try {
             $document = DB::transaction(function () use ($request, $storeId, $isReturn, $lines, $customerId, $source, $totals, $payments, $paidNow) {
+                if ($source) {
+                    // Checked again with the invoice locked: another return or a cancel of it may have just finished.
+                    DealerInvoice::whereKey($source->id)->lockForUpdate()->first(['id']);
+                    $source = $this->sourceInvoice($request, $customerId, $lines);
+                }
                 // As on POS, a discount or a credit beyond the user's limit needs a supervisor/manager approval (HTTP 428,
                 // then retried with the approval token). Dealer prices are wholesale, so only discounts typed on the bill
                 // count; the whole invoice goes on the dealer's account, so all of it is credit. Checked inside the
@@ -257,6 +262,8 @@ class DealerInvoiceController extends Controller
 
                 return $document;
             });
+        } catch (ValidationException $e) {
+            return response()->json(['success' => false, 'message' => collect($e->errors())->flatten()->first(), 'errors' => $e->errors()], 422);
         } catch (InsufficientStockException $e) {
             $name = Product::query()->whereKey($e->productId)->value('name') ?? "product {$e->productId}";
 
@@ -275,19 +282,14 @@ class DealerInvoiceController extends Controller
     /** Cancels an invoice: its stock comes back and LedgerPoster drops its voucher (CANCELLED counts as closed). */
     public function destroy(Request $request, $id)
     {
-        $invoice = DealerInvoice::with('items')->whereKey($id)->first();
-        if (! $invoice) {
-            return response()->json(['success' => false, 'message' => 'Dealer invoice not found'], 404);
-        }
-        if (strtoupper((string) $invoice->status) === 'CANCELLED') {
-            return response()->json(['success' => false, 'message' => 'This dealer invoice is already cancelled.'], 422);
-        }
-        // Cancelling restores every invoiced unit, so goods already returned would come back twice.
-        if (DealerInvoiceReturn::where('dealer_invoice_id', $invoice->id)->where('status', '!=', 'CANCELLED')->exists()) {
-            return response()->json(['success' => false, 'message' => 'This invoice has returns against it, so it cannot be cancelled. Return the remaining items instead.'], 422);
-        }
-
-        DB::transaction(function () use ($invoice, $request) {
+        $invoice = DB::transaction(function () use ($id, $request) {
+            // Locked before the checks: a second cancel, or a return of the same invoice, waits and then sees this one.
+            $invoice = DealerInvoice::whereKey($id)->lockForUpdate()->first();
+            abort_unless((bool) $invoice, 404, 'Dealer invoice not found');
+            abort_if(strtoupper((string) $invoice->status) === 'CANCELLED', 422, 'This dealer invoice is already cancelled.');
+            // Cancelling restores every invoiced unit, so goods already returned would come back twice.
+            abort_if(DealerInvoiceReturn::where('dealer_invoice_id', $invoice->id)->where('status', '!=', 'CANCELLED')->exists(), 422,
+                'This invoice has returns against it, so it cannot be cancelled. Return the remaining items instead.');
             foreach ($invoice->items as $item) {
                 // Same reference as the sale, so StockService restores the original FIFO batches.
                 $this->stockService->adjust(
@@ -297,6 +299,8 @@ class DealerInvoiceController extends Controller
                 );
             }
             $invoice->update(['status' => 'CANCELLED', 'cancelled_at' => now(), 'cancelled_by' => $request->user()?->id]);
+
+            return $invoice;
         });
 
         return response()->json(['success' => true, 'message' => 'Dealer invoice cancelled and its stock restored', 'data' => $this->present($invoice->fresh(['customer', 'items.product']))]);
