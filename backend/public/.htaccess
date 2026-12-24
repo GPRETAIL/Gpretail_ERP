@@ -74,8 +74,9 @@ DirectoryIndex index.php
     RewriteRule ^app(?:/.*)?/?$ index.php [L]
 
     # The SPA shell must come from Laravel (routes/web.php), which adds the app's Content-Security-Policy;
-    # a directly served index.html would go out without it.
-    RewriteRule ^index\.html$ index.php [L]
+    # a directly served index.html would go out without it. robots.txt too: it names each site's own sitemap, and a
+    # copy from an earlier release may still be in this folder.
+    RewriteRule ^(?:index\.html|robots\.txt)$ index.php [L]
 
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
