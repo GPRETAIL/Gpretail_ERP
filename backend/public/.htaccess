@@ -35,7 +35,7 @@ DirectoryIndex index.php
         Header set Pragma "no-cache"
         Header unset Expires
     </FilesMatch>
-    <FilesMatch "^manifest\.webmanifest$">
+    <FilesMatch "^manifest(-[a-z]+)?\.webmanifest$">
         Header set Cache-Control "no-cache, must-revalidate"
     </FilesMatch>
     <FilesMatch "^index\.html$">

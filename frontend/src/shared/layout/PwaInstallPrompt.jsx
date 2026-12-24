@@ -11,11 +11,14 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { Box, Button, IconButton, Typography } from "@mui/material";
+import { isAppleTouchDevice, isPhoneOrTablet } from "@/shared/utils/installTarget";
 
 export default function PwaInstallPrompt() {
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [isInstallable, setIsInstallable] = useState(false);
-  const [isIos] = useState(() => /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase()) && !window.MSStream);
+  const [isIos] = useState(() => isAppleTouchDevice());
+  // Phones and tablets install the mobile app, computers the website (see installTarget.js).
+  const [isMobile] = useState(() => isPhoneOrTablet());
   const [showIosGuide, setShowIosGuide] = useState(false);
   const [isStandalone, setIsStandalone] = useState(() => window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true || document.referrer.includes("android-app://"));
   const [dismissed, setDismissed] = useState(() => {
@@ -149,9 +152,9 @@ export default function PwaInstallPrompt() {
         >
           <CheckCircle2 size={24} style={{ color: "#fff", flexShrink: 0, animation: "app-bounce 1s infinite" }} />
           <Box sx={{ flex: 1 }}>
-            <Typography component="h4" sx={{ fontWeight: 700, fontSize: 14 }}>App Installed Successfully!</Typography>
+            <Typography component="h4" sx={{ fontWeight: 700, fontSize: 14 }}>App installed</Typography>
             <Typography sx={{ fontSize: 12, color: "#d1fae5" }}>
-              Launch Vynerix ERP anytime from your home screen.
+              {isMobile ? "Open Vynerix from your home screen." : "Open Vynerix from your computer's list of apps."}
             </Typography>
           </Box>
         </Box>
@@ -159,20 +162,13 @@ export default function PwaInstallPrompt() {
     );
   }
 
-  // Check if mobile device
-  const isMobile =
-    isIos ||
-    /android|iphone|ipad|ipod|mobile/i.test(
-      (typeof navigator !== "undefined" ? navigator.userAgent : "").toLowerCase()
-    );
-
   // Hide if dismissed and not showing guide
   if (dismissed && !showIosGuide) {
     return null;
   }
 
   // Show banner on mobile browsers, when beforeinstallprompt is ready, on iOS, or
-  // whenever the user explicitly asked via "Install Mobile App" -- desktop Chrome/Edge
+  // whenever the user explicitly asked from the user menu -- desktop Chrome/Edge
   // with no native prompt captured yet still needs to show *something* on request.
   const shouldShow = isMobile || isInstallable || isIos || manualTriggerRequested;
   if (!shouldShow && !showIosGuide) {
@@ -234,7 +230,7 @@ export default function PwaInstallPrompt() {
               <Box sx={{ flex: 1 }}>
                 <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
                   <Typography component="span" sx={{ borderRadius: "4px", bgcolor: "rgba(99,102,241,0.2)", px: 0.75, py: 0.25, fontSize: TYPE.small, fontWeight: 600, letterSpacing: "0.025em", color: "#a5b4fc", textTransform: "uppercase" }}>
-                    Mobile App
+                    {isMobile ? "Mobile App" : "Desktop App"}
                   </Typography>
                   <Typography component="span" sx={{ display: "flex", alignItems: "center", gap: 0.5, fontSize: TYPE.small, fontWeight: 500, color: "#34d399" }}>
                     <Sparkles size={12} /> Fast & Offline
@@ -244,7 +240,9 @@ export default function PwaInstallPrompt() {
                   Install Vynerix ERP App
                 </Typography>
                 <Typography sx={{ mt: 0.25, fontSize: 12, color: "#cbd5e1", lineHeight: 1.375 }}>
-                  Add to your home screen for 1-tap quick billing, mobile POS, and instant camera scanning.
+                  {isMobile
+                    ? "Add to your home screen for 1-tap quick billing, mobile POS, and instant camera scanning."
+                    : "Opens the full website in its own window, without the browser's address bar."}
                 </Typography>
               </Box>
             </Box>

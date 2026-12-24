@@ -19,6 +19,10 @@ React SPA (frontend/)  ──HTTPS──▶  Laravel API (backend/)  ──▶  
    by `routes/web.php`; `public/.htaccess` sends `/` and `index.html` there. Print popups are printed by the
    opener, because the popup inherits the policy and inline scripts are blocked. The backup and sync cron
    endpoints take their token only from a header (`X-Backup-Cron-Token`, `X-Sync-Cron-Token`) or a POST body.
+   Installing the app: a computer gets the website (`manifest-desktop.webmanifest`, opens `/`), a phone or tablet the
+   mobile app (`manifest.webmanifest`, opens `/app/`), and `/hr` its own (`manifest-staff.webmanifest`). `index.html`
+   names the phone's file and `shared/utils/installTarget.js` switches it on a computer. Keep the first two files'
+   `id` the same, or an app installed earlier is added a second time instead of updated.
 2. **Store context.** Every request names the selected store (`X-Store-Id`, or `store_id` in the body).
    `ResolveStoreContext` checks it against the user's stores and records it on the request.
 3. **Permission.** `AuthorizeBusinessAction` maps the controller class and action to an ability

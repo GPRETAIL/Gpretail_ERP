@@ -20,6 +20,7 @@ const PRECACHE_ASSETS = [
   "/app/",
   "/index.html",
   "/manifest.webmanifest",
+  "/manifest-desktop.webmanifest",
   "/hr",
   "/manifest-staff.webmanifest",
   "/pwa-icon.svg",
@@ -182,6 +183,7 @@ self.addEventListener("fetch", (event) => {
             (url.pathname.startsWith("/assets/") ||
               url.pathname.endsWith(".js") ||
               url.pathname.endsWith(".css") ||
+              url.pathname.endsWith(".webmanifest") ||
               url.pathname.endsWith(".svg") ||
               url.pathname.endsWith(".png") ||
               url.pathname.endsWith(".jpg") ||

@@ -39,31 +39,10 @@
   ],
   "shortcuts": [
     {
-      "name": "Mobile Workspace",
-      "short_name": "Mobile App",
-      "description": "Open Vynerix Mobile Operations Workspace",
-      "url": "/app/",
-      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
-    },
-    {
-      "name": "POS Quick Billing",
-      "short_name": "POS Sale",
-      "description": "Open POS Quick Billing Screen",
-      "url": "/sales/pos-sales",
-      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
-    },
-    {
-      "name": "Warehouse Dashboard",
-      "short_name": "Warehouse",
-      "description": "Open Warehouse Stock & Consignments",
-      "url": "/warehouse",
-      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
-    },
-    {
-      "name": "Direct Purchase",
-      "short_name": "Purchase",
-      "description": "Inward Purchase Stock",
-      "url": "/warehouse/direct-purchase",
+      "name": "Notifications",
+      "short_name": "Notifications",
+      "description": "Open your notifications",
+      "url": "/app/?notifications=1",
       "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ],

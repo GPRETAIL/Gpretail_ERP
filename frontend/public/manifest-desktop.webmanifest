@@ -1,0 +1,63 @@
+{
+  "name": "Vynerix ERP",
+  "short_name": "Vynerix",
+  "description": "Vynerix ERP - Point of sale, warehouse and inventory",
+  "start_url": "/",
+  "scope": "/",
+  "id": "/app/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "background_color": "#0f172a",
+  "theme_color": "#4f46e5",
+  "categories": ["business", "finance", "productivity", "shopping", "utilities"],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/pwa-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "POS Sales",
+      "short_name": "POS Sales",
+      "description": "Open the billing screen",
+      "url": "/sales/pos-sales",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Direct Purchase",
+      "short_name": "Purchase",
+      "description": "Enter a purchase invoice",
+      "url": "/warehouse/direct-purchase",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Warehouse",
+      "short_name": "Warehouse",
+      "description": "Open the warehouse pages",
+      "url": "/warehouse",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "prefer_related_applications": false
+}

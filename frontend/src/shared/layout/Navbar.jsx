@@ -2,6 +2,7 @@ import { TYPE } from "@/shared/theme/typeScale";
 import { refreshStoreSelection } from "@/shared/utils/storeSelection";
 import useErpFullscreen from "@/shared/hooks/useErpFullscreen";
 import { EMPTY_ARRAY } from "@/shared/utils/emptyValues";
+import { isPhoneOrTablet } from "@/shared/utils/installTarget";
 // Navbar.js
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -623,7 +624,7 @@ const Navbar = ({ sidebarExpanded, isMobile = false, toggleSidebar, onEnterPosFo
                 <ListItemIcon sx={{ color: "inherit" }}>
                   <DevicePhoneMobileIcon style={{ width: 20, height: 20 }} />
                 </ListItemIcon>
-                <ListItemText>Install Mobile App</ListItemText>
+                <ListItemText>{isPhoneOrTablet() ? "Install Mobile App" : "Install Desktop App"}</ListItemText>
               </MenuItem>
 
               <Divider />

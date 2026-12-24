@@ -5,6 +5,7 @@ import "./index.css";
 import "./shared/theme/themeStyles.css";
 import App from "./app/App.jsx";
 import { listenForUncaughtErrors } from "./shared/utils/clientErrors";
+import { chooseInstallManifest } from "./shared/utils/installTarget";
 
 import store from "./app/store.js";
 import { BrowserRouter } from "react-router-dom";
@@ -14,6 +15,8 @@ import ThemeProvider from "./shared/theme/ThemeProvider.jsx";
 import TenantThemeProvider from "./shared/theme/TenantThemeProvider.jsx";
 import { PrintProvider } from "./features/printing/context/PrintContext.jsx";
 import { SyncStatusProvider } from "./features/sync/context/SyncStatusContext.jsx";
+
+chooseInstallManifest();
 
 // Only register in production builds -- in dev (vite dev), the SW's own caching is exactly what
 // was causing edited JS/CSS to silently keep serving old content after a normal reload, since a
