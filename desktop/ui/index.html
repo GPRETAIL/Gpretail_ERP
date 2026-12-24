@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vynerix</title>
+    <link rel="stylesheet" href="start.css" />
+    <script src="start.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header><img src="icon.png" alt="" width="44" height="44" /><h1>Vynerix</h1></header>
+
+      <section id="opening" role="status"><p>Opening Vynerix...</p></section>
+
+      <section id="down" hidden>
+        <h2>Vynerix cannot be reached</h2>
+        <p id="down-reason"></p>
+        <p>This page tries again every 15 seconds.</p>
+        <div class="actions">
+          <button type="button" class="main" id="retry">Try again now</button>
+          <button type="button" id="anyway">Open without the server</button>
+          <button type="button" id="to-settings">Settings</button>
+        </div>
+        <p class="note">Opening without the server works only if this PC has saved the Vynerix pages. A counter that was set up for offline billing can then go on billing.</p>
+      </section>
+
+      <section id="settings" hidden>
+        <form id="address-form" novalidate>
+          <h2 id="address-title">Shop address</h2>
+          <label for="address">The address you type in the browser to open Vynerix</label>
+          <input id="address" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="shop.example.com" />
+          <p class="note">If this PC has the Vynerix Billing shortcut, enter localhost:5050.</p>
+          <p class="note warn" id="change-note" hidden>Bills made without internet are saved under the address they were made on. Before you change it, open POS and check that no bill is waiting to sync.</p>
+          <p class="error" id="address-error" role="alert"></p>
+          <div class="actions"><button type="submit" class="main" id="connect">Open Vynerix</button></div>
+        </form>
+
+        <div id="options" hidden>
+          <h2>This PC</h2>
+          <label class="check"><input type="checkbox" id="start-with-windows" /> Start Vynerix when Windows starts</label>
+          <label class="check"><input type="checkbox" id="full-screen" /> Open in full screen</label>
+          <p class="note">To leave full screen, press the Windows key, click the Vynerix icon beside the clock and choose Full screen on or off.</p>
+          <p class="error" id="options-error" role="alert"></p>
+
+          <h2>Printing</h2>
+          <p id="printing">Checking the print connector...</p>
+        </div>
+      </section>
+
+      <footer id="version"></footer>
+    </main>
+  </body>
+</html>

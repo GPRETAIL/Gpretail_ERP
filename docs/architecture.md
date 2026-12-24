@@ -224,4 +224,7 @@ address, e.g. `http://mainserver:5173` (Vite, forwarding `/api` to the on-prem b
   off. It copies newer builds from the main server (`/api/connector/app-version`, `/api/connector/app-bundle`).
   Without it, a counter whose main server PC is off cannot load the page (a plain-http intranet page can't work
   offline); open tabs keep billing.
+- **Desktop app** (`desktop/`, Tauri 2; not built yet). A Windows window on the shop's own address, or on the counter
+  client's `http://localhost:5050`. It ships no screens, runs the print connector itself, and names itself
+  `VynerixDesktop/<version>` in the user agent (`frontend/src/shared/utils/desktopApp.js`). See `desktop-app.md`.
 

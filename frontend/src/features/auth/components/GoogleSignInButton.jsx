@@ -2,11 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import api from "@/shared/api/apiClient";
 import { Box, Button, Typography } from "@mui/material";
 import { FaGoogle } from "react-icons/fa";
+import { isDesktopApp } from "@/shared/utils/desktopApp";
 
 const SCRIPT_ID = "google-gsi";
 const SCRIPT_URL = "https://accounts.google.com/gsi/client";
 
-export default function GoogleSignInButton({ onCredential, disabled = false, theme = "outline" }) {
+/** Google does not allow its sign-in inside another program's window, so the desktop app asks for the password instead. */
+export default function GoogleSignInButton(props) {
+  if (isDesktopApp()) return <Typography sx={{ width: "100%", textAlign: "center", fontSize: 12, color: "text.secondary" }}>Google sign-in works only in a browser. Here, use your username and password.</Typography>;
+  return <GoogleButton {...props} />;
+}
+
+function GoogleButton({ onCredential, disabled = false, theme = "outline" }) {
   const host = useRef(null);
   const callback = useRef(onCredential);
   const [clientId, setClientId] = useState("");

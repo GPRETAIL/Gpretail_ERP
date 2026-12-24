@@ -21,7 +21,7 @@ vi.mock("@/features/printing/context/PrintContext", () => ({
   }),
 }));
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it("lists the store's users for printer routing and shows Any user when none is chosen", async () => {
   render(<Provider store={configureStore({ reducer: { auth: authReducer }, preloadedState: { auth: { user: { id: 1, role: "manager", company_id: 2 }, token: "t" } } })}><PrintingConfiguration /></Provider>);
@@ -35,4 +35,15 @@ it("lists the store's users for printer routing and shows Any user when none is 
   expect(await screen.findByRole("option", { name: "Mahendiran" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("option", { name: "Shop" }));
   expect(userPicker).toHaveTextContent("Shop");
+});
+
+it("has nothing to download in the desktop app, which starts the connector itself", async () => {
+  vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/159.0.0.0 VynerixDesktop/0.1.0" });
+  render(<Provider store={configureStore({ reducer: { auth: authReducer }, preloadedState: { auth: { user: { id: 1, role: "manager", company_id: 2 }, token: "t" } } })}><PrintingConfiguration /></Provider>);
+
+  expect(await screen.findByText(/^The desktop app starts the print connector by itself/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Download Connector" })).toBeNull();
+  expect(screen.queryByText("How It Works")).toBeNull();
+  // The printers of this PC are still routed here.
+  expect((await screen.findAllByText("BILL PRINTER")).length).toBeGreaterThan(0);
 });

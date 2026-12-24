@@ -13,6 +13,7 @@ import WifiOffRounded from "@mui/icons-material/WifiOffRounded";
 import WifiRounded from "@mui/icons-material/WifiRounded";
 import { getHomePathForUser } from "./utils/accessControl";
 import GoogleSignInButton from "./components/GoogleSignInButton";
+import { isDesktopApp } from "@/shared/utils/desktopApp";
 import LoginFlow from "./components/LoginFlow";
 import ActivationWizard from "@/features/activation/ActivationWizard";
 import VynerixLogo from "@/shared/brand/VynerixLogo";
@@ -147,7 +148,7 @@ const Login = () => {
               Sign in
             </Button>
 
-            <Divider className="vy-login-divider"><span>or</span></Divider>
+            {!isDesktopApp() && <Divider className="vy-login-divider"><span>or</span></Divider>}
             <Box className="vy-login-google"><GoogleSignInButton onCredential={handleGoogleLogin} disabled={loading || !online} theme={dark ? "filled_black" : "outline"} /></Box>
           </Box>
 

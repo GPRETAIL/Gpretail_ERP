@@ -65,6 +65,7 @@ import { navItems, ownerNavItems } from "./navItems";
 import { canSwitchStores, getVisibleNavItems } from "@/features/auth/utils/accessControl";
 import InfoHint from "@/shared/components/InfoHint";
 import UserAvatar from "@/shared/components/UserAvatar";
+import { isDesktopApp } from "@/shared/utils/desktopApp";
 
 const PRINTER_FUNCTION_OPTIONS = [
   { value: "", label: "Select function" },
@@ -614,18 +615,20 @@ const Navbar = ({ sidebarExpanded, isMobile = false, toggleSidebar, onEnterPosFo
                 <ListItemText>Mobile Workspace</ListItemText>
               </MenuItem>
 
-              <MenuItem
-                onClick={() => {
-                  closeMenu();
-                  window.dispatchEvent(new CustomEvent("pwa-show-install-prompt"));
-                }}
-                sx={{ color: "primary.main", fontWeight: 600 }}
-              >
-                <ListItemIcon sx={{ color: "inherit" }}>
-                  <DevicePhoneMobileIcon style={{ width: 20, height: 20 }} />
-                </ListItemIcon>
-                <ListItemText>{isPhoneOrTablet() ? "Install Mobile App" : "Install Desktop App"}</ListItemText>
-              </MenuItem>
+              {!isDesktopApp() && (
+                <MenuItem
+                  onClick={() => {
+                    closeMenu();
+                    window.dispatchEvent(new CustomEvent("pwa-show-install-prompt"));
+                  }}
+                  sx={{ color: "primary.main", fontWeight: 600 }}
+                >
+                  <ListItemIcon sx={{ color: "inherit" }}>
+                    <DevicePhoneMobileIcon style={{ width: 20, height: 20 }} />
+                  </ListItemIcon>
+                  <ListItemText>{isPhoneOrTablet() ? "Install Mobile App" : "Install Desktop App"}</ListItemText>
+                </MenuItem>
+              )}
 
               <Divider />
 

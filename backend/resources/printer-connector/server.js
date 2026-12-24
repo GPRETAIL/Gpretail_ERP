@@ -17,7 +17,11 @@ const os = require('os');
 const EventEmitter = require('events');
 
 const PORT = process.env.PORT || 5001;
-const CONFIG_FILE = path.join(__dirname, 'printer_config.json');
+// Settings and the log sit beside this file. The Vynerix desktop app names another folder, because its own
+// program folder is replaced by every update.
+const DATA_DIR = process.env.VYNERIX_CONNECTOR_DATA_DIR || __dirname;
+if (DATA_DIR !== __dirname) fs.mkdirSync(DATA_DIR, { recursive: true });
+const CONFIG_FILE = path.join(DATA_DIR, 'printer_config.json');
 // Maximum WebSocket frame/message size (16 MB) to prevent unbounded memory exhaustion
 const MAX_WS_PAYLOAD_BYTES = 16 * 1024 * 1024;
 
@@ -38,8 +42,9 @@ const ALLOWED_ORIGIN_PATTERNS = [
   /^https?:\/\/172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}(:\d+)?$/i,
 ];
 
-// trusted_sites.json comes inside the download: the website it was downloaded from.
-const TRUSTED_SITES_FILE = path.join(__dirname, 'trusted_sites.json');
+// trusted_sites.json comes inside the download: the website it was downloaded from. The desktop app writes its own,
+// with the shop address it opens.
+const TRUSTED_SITES_FILE = path.join(DATA_DIR, 'trusted_sites.json');
 function loadTrustedSites() {
   try {
     const parsed = JSON.parse(fs.readFileSync(TRUSTED_SITES_FILE, 'utf8'));
@@ -69,7 +74,7 @@ function sanitizePrinterName(name) {
 // The connector normally runs as a hidden background process (install_autostart.bat /
 // start_background.bat) with no visible console, so console.log alone is invisible to whoever's
 // debugging a real print job - append to a real file next to the script instead.
-const DEBUG_LOG_FILE = path.join(__dirname, 'print-debug.log');
+const DEBUG_LOG_FILE = path.join(DATA_DIR, 'print-debug.log');
 const logDebug = (line) => {
   try {
     fs.appendFileSync(DEBUG_LOG_FILE, `[${new Date().toISOString()}] ${line}\n`);
@@ -1285,6 +1290,17 @@ if (require.main === module) {
     require('./counter').startCounter();
   } catch (err) {
     console.error('[counter] Not started:', err.message);
+  }
+  // Started by the desktop app: stop when it closes. It holds this process's input open, and Windows closes that
+  // pipe even when the app crashes. A taken port ends the process, so the app sees it and tries again later.
+  if (process.env.VYNERIX_CONNECTOR_STOP_WITH_PARENT === '1') {
+    process.stdin.on('error', () => process.exit(0));
+    process.stdin.on('close', () => process.exit(0));
+    process.stdin.resume();
+    server.on('error', (err) => {
+      console.error('[Connector] Not started:', err.message);
+      process.exit(1);
+    });
   }
   server.listen(PORT, '127.0.0.1', () => {
     console.log('================================================================');

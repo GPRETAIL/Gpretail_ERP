@@ -8,6 +8,7 @@ layout grouped by business module; the frontend uses feature folders.
 ```
 backend/     Laravel 13 API (Sanctum, MariaDB/MySQL)
 frontend/            React 19 + Vite + MUI single-page app, Playwright e2e suite in frontend/e2e
+desktop/             Windows desktop app (Tauri 2): ui/ (its own start page), src-tauri/ (Rust), scripts/. See desktop-app.md
 docs/                architecture, API reference, deployment, testing; reports/ (dated audits), features/, history/
 .github/             CI/CD workflow and the Hostinger deploy script
 ```

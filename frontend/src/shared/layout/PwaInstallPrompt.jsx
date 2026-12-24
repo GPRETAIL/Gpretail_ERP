@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Box, Button, IconButton, Typography } from "@mui/material";
 import { isAppleTouchDevice, isPhoneOrTablet } from "@/shared/utils/installTarget";
+import { isDesktopApp } from "@/shared/utils/desktopApp";
 
 export default function PwaInstallPrompt() {
   const [deferredPrompt, setDeferredPrompt] = useState(null);
@@ -135,8 +136,8 @@ export default function PwaInstallPrompt() {
     localStorage.setItem("gpretail_pwa_dismissed_at", Date.now().toString());
   };
 
-  // Don't render if already in standalone app mode
-  if (isStandalone) {
+  // Nothing to install in the installed web app or in the desktop app.
+  if (isStandalone || isDesktopApp()) {
     return null;
   }
 

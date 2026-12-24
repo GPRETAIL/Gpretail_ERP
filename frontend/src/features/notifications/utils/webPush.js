@@ -1,4 +1,5 @@
 import api from "@/shared/api/apiClient";
+import { isDesktopApp } from "@/shared/utils/desktopApp";
 
 // The staff app (/hr) has no ERP user in storage, so it names its own storage key: { deviceKey: "..." }.
 const deviceKey = (override) => {
@@ -16,6 +17,7 @@ const changed = () =>
   window.dispatchEvent(new Event("vx-notifications-updated"));
 export async function pushDeviceState({ deviceKey: storageKey } = {}) {
   if (
+    isDesktopApp() || // Windows' built-in web view, which the desktop app uses, has no push notifications
     !window.isSecureContext ||
     !("serviceWorker" in navigator) ||
     !("PushManager" in window) ||

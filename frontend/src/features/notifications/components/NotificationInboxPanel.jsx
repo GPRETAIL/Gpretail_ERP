@@ -4,6 +4,7 @@ import { Alert, Box, Button, Checkbox, Chip, Divider, FormControlLabel, Paper, S
 import { Bell, CheckCheck, RefreshCw, Settings2 } from "lucide-react";
 import { enableWebPush, disableWebPush, pushDeviceState } from "@/features/notifications/utils/webPush";
 import api from "@/shared/api/apiClient";
+import { isDesktopApp } from "@/shared/utils/desktopApp";
 import useAsyncQuery from "@/shared/hooks/useAsyncQuery";
 import useNotificationFeed from "@/features/notifications/hooks/useNotificationFeed";
 import NotificationCard from "./NotificationCard";
@@ -51,7 +52,7 @@ function NotificationPreferences() {
       <Divider />
       <Box><Typography component="h2" sx={{ fontWeight: 600 }}>This device</Typography><Typography variant="body2" color="text.secondary" sx={{ my: 1 }}>Get browser notifications when you are away from the inbox.</Typography>
         <Button variant="outlined" disabled={saving || !data.device?.supported || (!data.push?.enabled && !data.device?.registered)} onClick={() => save(() => data.device?.registered ? disableWebPush() : enableWebPush(), "Device notification preference saved.")}>{data.device?.registered ? "Disable push on this device" : "Enable notifications on this device"}</Button>
-        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>{!data.device?.supported ? "Background push requires trusted HTTPS and a supported browser. iPhone/iPad users should open the installed Home Screen app." : !data.push?.enabled ? "Browser push is not configured on this ERP server. Your inbox still receives updates." : "Your browser will ask for permission when you enable notifications."}</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>{isDesktopApp() ? "The desktop app does not get background notifications. Your inbox still receives updates." : !data.device?.supported ? "Background push requires trusted HTTPS and a supported browser. iPhone/iPad users should open the installed Home Screen app." : !data.push?.enabled ? "Browser push is not configured on this ERP server. Your inbox still receives updates." : "Your browser will ask for permission when you enable notifications."}</Typography>
       </Box>
       <Divider />
       <Box><Typography component="h2" sx={{ fontWeight: 600 }}>Quiet hours</Typography><Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Choose when to silence background push, using your local time zone.</Typography>

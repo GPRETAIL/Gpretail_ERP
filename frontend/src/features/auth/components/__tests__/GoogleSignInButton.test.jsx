@@ -33,4 +33,12 @@ describe("shared Google sign-in", () => {
     await waitFor(() => expect(renderButton).toHaveBeenCalled());
     expect(get).toHaveBeenCalledTimes(2);
   });
+  it("asks for the password in the desktop app, where Google does not allow its sign-in", () => {
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/159.0.0.0 VynerixDesktop/0.1.0" });
+    render(<GoogleSignInButton onCredential={vi.fn()} />);
+    expect(screen.getByText("Google sign-in works only in a browser. Here, use your username and password.")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(get).not.toHaveBeenCalled();
+    expect(document.getElementById("google-gsi")).toBeNull();
+  });
 });

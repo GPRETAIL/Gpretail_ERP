@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "start-page",
+  "description": "Only the app's own start page (window \"start\") may call the app. The shop's pages (window \"shop\") get no commands: do not add that window or a \"remote\" entry here.",
+  "windows": ["start"],
+  "permissions": ["allow-status", "allow-connect", "allow-open", "allow-options", "allow-printing"]
+}

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isDesktopApp } from "@/shared/utils/desktopApp";
 
 const DISMISS_KEY = "vx-staff-install-dismissed-at";
 const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
 
 const isStandaloneNow = () => {
   try {
-    return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+    return isDesktopApp() || window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
   } catch {
     return false;
   }

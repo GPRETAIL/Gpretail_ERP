@@ -28,6 +28,7 @@ import { isRestrictedRole } from "../utils/rolePermissions";
 import { canOpenMobileScreen, useMobileAccess } from "../utils/mobileAccessContext";
 import LoadingSkeleton from "@/shared/components/LoadingSkeleton";
 import { PHONE_PRINT_METHODS, PHONE_RECEIPT_WIDTHS, getPhonePrintPrefs, savePhonePrintPrefs } from "../utils/phonePrintPrefs";
+import { isDesktopApp } from "@/shared/utils/desktopApp";
 
 const RemoteSupport = lazy(() => import("@/features/settings/RemoteSupport"));
 
@@ -171,13 +172,15 @@ export default function SettingsScreen({ onLogout, onTriggerPwa, appLock, biomet
             subtitle="Pending offline changes & manual retry"
             onClick={onOpenSyncCenter}
           />
-          <MenuItem
-            icon={Smartphone}
-            title="PWA / Mobile App Settings"
-            subtitle="Install or configure home screen app"
-            highlight
-            onClick={onTriggerPwa}
-          />
+          {!isDesktopApp() && (
+            <MenuItem
+              icon={Smartphone}
+              title="PWA / Mobile App Settings"
+              subtitle="Install or configure home screen app"
+              highlight
+              onClick={onTriggerPwa}
+            />
+          )}
           <MenuItem
             icon={Sparkles}
             title="About Vynerix ERP"

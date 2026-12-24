@@ -17,6 +17,7 @@ import {
 } from "@/features/printing/utils/localPrinterService";
 import { muiFieldSx } from "@/shared/theme/formControlSizes";
 import InfoHint from "@/shared/components/InfoHint";
+import { isDesktopApp } from "@/shared/utils/desktopApp";
 
 const DEFAULT_PRINTER_SERVICE_URL =
   import.meta.env.VITE_LOCAL_PRINTER_SERVICE_URL ||
@@ -348,15 +349,17 @@ export default function PrintingConfiguration() {
                 </Button>
               )}
 
-              <Button
-                type="button"
-                onClick={handleDownloadInstaller}
-                disabled={downloadingInstaller}
-                className="glass-btn glass-btn-success"
-              >
-                <Download size={16} style={{marginRight: 6}} />
-                {downloadingInstaller ? "Downloading..." : "Download Connector"}
-              </Button>
+              {!isDesktopApp() && (
+                <Button
+                  type="button"
+                  onClick={handleDownloadInstaller}
+                  disabled={downloadingInstaller}
+                  className="glass-btn glass-btn-success"
+                >
+                  <Download size={16} style={{marginRight: 6}} />
+                  {downloadingInstaller ? "Downloading..." : "Download Connector"}
+                </Button>
+              )}
 
               <Button
                 type="button"
@@ -370,9 +373,13 @@ export default function PrintingConfiguration() {
                 Refresh
               </Button>
             </Stack>
-            <Typography variant="body2" sx={{ mt: 1 }}>If the connector is running but connection fails, allow local-network access for this ERP site in browser settings. Run install_autostart.bat from the downloaded package to start the connector at Windows sign-in. Automatic retries stop after three attempts; use Reconnect to try again.</Typography>
+            <Typography variant="body2" sx={{ mt: 1 }}>
+              {isDesktopApp()
+                ? "The desktop app starts the print connector by itself, so there is nothing to download. Choose what each printer is for in the table below. If the connector stays offline, click the Vynerix icon beside the Windows clock and open Settings to see why. Automatic retries stop after three attempts; use Reconnect to try again."
+                : "If the connector is running but connection fails, allow local-network access for this ERP site in browser settings. Run install_autostart.bat from the downloaded package to start the connector at Windows sign-in. Automatic retries stop after three attempts; use Reconnect to try again."}
+            </Typography>
 
-            {installerMeta && (
+            {installerMeta && !isDesktopApp() && (
               <Box sx={{ ...innerBoxSx, fontSize: 10.5, color: "text.secondary" }}>
                 <Box><Box component="b">Package:</Box> {installerMeta.fileName}</Box>
                 <Box><Box component="b">Type:</Box> {installerMeta.type}</Box>
@@ -382,43 +389,45 @@ export default function PrintingConfiguration() {
           </Stack>
         </Box>
 
-        <Box sx={{ ...cardSx, p: 2 }}>
-          <Typography component="h2" sx={{ fontSize: 13, fontWeight: 600, color: "text.primary" }}>
-            How It Works
-          </Typography>
-          <Stack spacing={1.5} sx={{ mt: 2, fontSize: 12.25, color: "text.secondary" }}>
-            <Box sx={innerBoxSx}>
-              <Box component="b">1. Download and extract the connector package.</Box>
-              <Typography sx={{ mt: 0.5, fontSize: 10.5, color: "text.secondary" }}>
-                Use the download button on the left. The package is served from your deployed ERP backend.
-              </Typography>
-            </Box>
-            <Box sx={innerBoxSx}>
-              <Box component="b">2. Run `run.bat` on Windows or `run.sh` on macOS.</Box>
-              <Typography sx={{ mt: 0.5, fontSize: 10.5, color: "text.secondary" }}>
-                The terminal lists all printers currently visible to the operating system, including paired Bluetooth printers.
-              </Typography>
-            </Box>
-            <Box sx={innerBoxSx}>
-              <Box component="b">3. Select one or more printers in terminal.</Box>
-              <Typography sx={{ mt: 0.5, fontSize: 10.5, color: "text.secondary" }}>
-                You can enter values like `1,2,3`. The selected printers are saved locally by the connector, then this page routes them by function and user.
-              </Typography>
-            </Box>
-            <Box sx={innerBoxSx}>
-              <Box component="b">4. The connector auto-starts on system login.</Box>
-              <Typography sx={{ mt: 0.5, fontSize: 10.5, color: "text.secondary" }}>
-                If the saved printer is available, printing goes there automatically. If the connector is offline, ERP falls back to normal browser printing.
-              </Typography>
-            </Box>
-            <Box sx={innerBoxSx}>
-              <Box component="b">5. To change printer later, run the connector script again.</Box>
-              <Typography sx={{ mt: 0.5, fontSize: 10.5, color: "text.secondary" }}>
-                Use `run.bat configure` or `./run.sh configure`. That is where printer reassignment happens.
-              </Typography>
-            </Box>
-          </Stack>
-        </Box>
+        {!isDesktopApp() && (
+          <Box sx={{ ...cardSx, p: 2 }}>
+            <Typography component="h2" sx={{ fontSize: 13, fontWeight: 600, color: "text.primary" }}>
+              How It Works
+            </Typography>
+            <Stack spacing={1.5} sx={{ mt: 2, fontSize: 12.25, color: "text.secondary" }}>
+              <Box sx={innerBoxSx}>
+                <Box component="b">1. Download and extract the connector package.</Box>
+                <Typography sx={{ mt: 0.5, fontSize: 10.5, color: "text.secondary" }}>
+                  Use the download button on the left. The package is served from your deployed ERP backend.
+                </Typography>
+              </Box>
+              <Box sx={innerBoxSx}>
+                <Box component="b">2. Run `run.bat` on Windows or `run.sh` on macOS.</Box>
+                <Typography sx={{ mt: 0.5, fontSize: 10.5, color: "text.secondary" }}>
+                  The terminal lists all printers currently visible to the operating system, including paired Bluetooth printers.
+                </Typography>
+              </Box>
+              <Box sx={innerBoxSx}>
+                <Box component="b">3. Select one or more printers in terminal.</Box>
+                <Typography sx={{ mt: 0.5, fontSize: 10.5, color: "text.secondary" }}>
+                  You can enter values like `1,2,3`. The selected printers are saved locally by the connector, then this page routes them by function and user.
+                </Typography>
+              </Box>
+              <Box sx={innerBoxSx}>
+                <Box component="b">4. The connector auto-starts on system login.</Box>
+                <Typography sx={{ mt: 0.5, fontSize: 10.5, color: "text.secondary" }}>
+                  If the saved printer is available, printing goes there automatically. If the connector is offline, ERP falls back to normal browser printing.
+                </Typography>
+              </Box>
+              <Box sx={innerBoxSx}>
+                <Box component="b">5. To change printer later, run the connector script again.</Box>
+                <Typography sx={{ mt: 0.5, fontSize: 10.5, color: "text.secondary" }}>
+                  Use `run.bat configure` or `./run.sh configure`. That is where printer reassignment happens.
+                </Typography>
+              </Box>
+            </Stack>
+          </Box>
+        )}
       </Box>
 
       <Box sx={{ ...cardSx, overflow: "auto" }}>

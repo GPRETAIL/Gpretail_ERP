@@ -20,6 +20,7 @@ import { Box, Typography } from "@mui/material";
 import { getSyncQueue, getDrafts } from "../offline/db";
 import { processSyncQueue } from "../offline/syncManager";
 import { useTheme } from "@/shared/theme/themeContext";
+import { isDesktopApp } from "@/shared/utils/desktopApp";
 
 /**
  * Mobile User Profile Drawer & Quick Action Sheet
@@ -260,30 +261,32 @@ export default function UserProfileModal({
           </Box>
 
           {/* Install PWA App */}
-          <Box
-            component="button"
-            type="button"
-            onClick={() => {
-              onClose();
-              if (onTriggerPwa) onTriggerPwa();
-            }}
-            sx={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", p: 1.5, borderRadius: "16px", border: "1px solid transparent", textAlign: "left", transition: "all 0.15s", "&:hover": { bgcolor: "#f8fafc", borderColor: "#e2e8f0" } }}
-          >
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
-              <Box sx={{ width: 36, height: 36, borderRadius: "12px", bgcolor: "#ecfdf5", color: "#059669", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <Download size={18} />
+          {!isDesktopApp() && (
+            <Box
+              component="button"
+              type="button"
+              onClick={() => {
+                onClose();
+                if (onTriggerPwa) onTriggerPwa();
+              }}
+              sx={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", p: 1.5, borderRadius: "16px", border: "1px solid transparent", textAlign: "left", transition: "all 0.15s", "&:hover": { bgcolor: "#f8fafc", borderColor: "#e2e8f0" } }}
+            >
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                <Box sx={{ width: 36, height: 36, borderRadius: "12px", bgcolor: "#ecfdf5", color: "#059669", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <Download size={18} />
+                </Box>
+                <Box>
+                  <Typography component="h4" sx={{ fontSize: 12, fontWeight: 700, color: "#0f172a", lineHeight: 1.25 }}>
+                    Install Vynerix App
+                  </Typography>
+                  <Typography component="p" sx={{ fontSize: 11, color: "#64748b" }}>
+                    Add to home screen for fullscreen mode
+                  </Typography>
+                </Box>
               </Box>
-              <Box>
-                <Typography component="h4" sx={{ fontSize: 12, fontWeight: 700, color: "#0f172a", lineHeight: 1.25 }}>
-                  Install Vynerix App
-                </Typography>
-                <Typography component="p" sx={{ fontSize: 11, color: "#64748b" }}>
-                  Add to home screen for fullscreen mode
-                </Typography>
-              </Box>
+              <ChevronRight size={16} style={{ color: "#94a3b8" }} />
             </Box>
-            <ChevronRight size={16} style={{ color: "#94a3b8" }} />
-          </Box>
+          )}
         </Box>
 
         {/* Footer with Logout */}
