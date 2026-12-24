@@ -51,7 +51,6 @@ class WebAppController extends Controller
             'Content-Type' => 'text/html; charset=UTF-8',
             'Content-Security-Policy' => SecurityHeaders::APP_POLICY,
             'Link' => '<'.url('/').'/>; rel="canonical", </llms.txt>; rel="alternate"; type="text/plain"',
-            'Vary' => 'Accept',
         ])->setEtag(sha1($html));
         if ($known) {
             $response->isNotModified($request); // An unchanged page is answered with a short 304.

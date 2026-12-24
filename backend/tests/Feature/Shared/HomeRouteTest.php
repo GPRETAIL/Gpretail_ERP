@@ -32,6 +32,8 @@ class HomeRouteTest extends TestCase
             ->assertHeader('Link', '<https://shop.example.test/>; rel="canonical", </llms.txt>; rel="alternate"; type="text/plain"')
             ->assertSee('<link rel="canonical" href="https://shop.example.test/" /></head>', false)->assertSee('app</body>', false);
         $this->assertStringContainsString('no-cache', $page->headers->get('Cache-Control'));
+        // The service worker looks its saved page up without an Accept header. "Vary: Accept" would hide it: a blank page offline.
+        $this->assertStringNotContainsStringIgnoringCase('accept', implode(',', $page->headers->all('Vary')));
 
         $this->withHeader('If-None-Match', $page->headers->get('ETag'))->get('https://shop.example.test/')->assertStatus(304);
     }

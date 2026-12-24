@@ -8,7 +8,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Baseline browser hardening. JSON responses get a lock-down CSP since they never render; the SPA shell gets
- * APP_POLICY from routes/web.php (public/.htaccess routes every HTML page through Laravel so it always applies).
+ * APP_POLICY from WebAppController (public/.htaccess routes every HTML page through Laravel so it always applies).
  */
 class SecurityHeaders
 {

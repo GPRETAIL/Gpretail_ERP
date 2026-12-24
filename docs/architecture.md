@@ -16,7 +16,8 @@ React SPA (frontend/)  ──HTTPS──▶  Laravel API (backend/)  ──▶  
    and IP (`Services/Security/FailedAttempts`). Signed-in routes sit behind `auth:sanctum`. An unknown
    username still costs one password-hash check, so response time doesn't reveal which accounts exist.
    The app pages carry `SecurityHeaders::APP_POLICY` (CSP: scripts only from the app and Google sign-in), served
-   by `routes/web.php`; `public/.htaccess` sends `/` and `index.html` there. Print popups are printed by the
+   by `WebAppController`; `public/.htaccess` sends `/`, `index.html` and `robots.txt` there. An address whose first part
+   is not in its `PAGES` list answers 404 and still shows the app, so add new top-level routes to that list. Print popups are printed by the
    opener, because the popup inherits the policy and inline scripts are blocked. The backup and sync cron
    endpoints take their token only from a header (`X-Backup-Cron-Token`, `X-Sync-Cron-Token`) or a POST body.
    Installing the app: a computer gets the website (`manifest-desktop.webmanifest`, opens `/`), a phone or tablet the
