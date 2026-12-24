@@ -7,6 +7,25 @@ use Tests\TestCase;
 
 class HomeRouteTest extends TestCase
 {
+    private string $public;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // The built page is made by each release and is not in the repository.
+        $this->public = sys_get_temp_dir().DIRECTORY_SEPARATOR.uniqid('vynerix-public-', true);
+        mkdir($this->public);
+        file_put_contents($this->public.'/index.html', '<html><body>app</body></html>');
+        $this->app->usePublicPath($this->public);
+    }
+
+    protected function tearDown(): void
+    {
+        unlink($this->public.'/index.html');
+        rmdir($this->public);
+        parent::tearDown();
+    }
+
     /**
      * A basic test example.
      */
