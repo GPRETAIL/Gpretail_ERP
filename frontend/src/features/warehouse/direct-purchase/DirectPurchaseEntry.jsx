@@ -33,6 +33,14 @@ import {
 import { muiFieldSx, SEARCHABLE_TRIGGER_SX } from "@/shared/theme/formControlSizes";
 import LoadingSkeleton from "@/shared/components/LoadingSkeleton";
 
+// Tax Details: the headings and their boxes share one set of columns, and so do the list's heading, rows and totals.
+// minmax(0, ...) keeps a column's width the same whatever it holds.
+const TAX_ENTRY_COLUMNS = "minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.85fr) 30px";
+const taxListRowSx = {
+  display: "grid", gridTemplateColumns: "minmax(0, 0.9fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.2fr) 64px", gap: 0.5, px: 1.5,
+  overflowWrap: "anywhere",
+};
+
 // ─── Sub-components (outside to prevent focus loss) ─────────────────────────
 
 const LField = ({ label, children, className = "" }) => (
@@ -2788,7 +2796,7 @@ const DirectPurchaseEntry = () => {
             <Typography component="h4" sx={{ fontSize: TYPE.small, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, color: "text.primary" }}>Tax Details</Typography>
           </Box>
 
-          <Box sx={{ display: "grid", gridTemplateColumns: "1.3fr 1.4fr 0.9fr 0.9fr 30px", alignItems: "center", gap: 0.75, px: 0.5, fontSize: TYPE.small, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, color: "error.dark" }}>
+          <Box sx={{ display: "grid", gridTemplateColumns: TAX_ENTRY_COLUMNS, alignItems: "center", gap: 0.75, whiteSpace: "nowrap", fontSize: TYPE.small, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, color: "error.dark" }}>
             <Box>Tax Type</Box>
             <Box>Value</Box>
             <Box>Discount</Box>
@@ -2796,7 +2804,7 @@ const DirectPurchaseEntry = () => {
             <Box></Box>
           </Box>
 
-          <Box sx={{ mt: 0.5, mb: 1.5, display: "grid", gridTemplateColumns: "1.3fr 1.4fr 0.9fr 0.9fr 30px", alignItems: "center", gap: 0.75 }}>
+          <Box sx={{ mt: 0.5, mb: 1.5, display: "grid", gridTemplateColumns: TAX_ENTRY_COLUMNS, alignItems: "center", gap: 0.75 }}>
             <AsyncSearchSelect
               name="taxTypeId"
               value={taxDraft.taxTypeId}
@@ -2844,17 +2852,17 @@ const DirectPurchaseEntry = () => {
           </Box>
 
           <Box sx={{ borderRadius: "3.5px", border: "1px solid", borderColor: "divider" }}>
-            <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr 108px", gap: 1, borderBottom: 1, borderColor: "divider", bgcolor: "background.paper", px: 2, py: 1.5, fontSize: 12.25, fontWeight: 600, color: "text.secondary" }}>
+            <Box sx={{ ...taxListRowSx, borderBottom: 1, borderColor: "divider", bgcolor: "background.paper", overflow: "hidden", scrollbarGutter: "stable", py: 1.5, fontSize: 12.25, fontWeight: 600, color: "text.secondary" }}>
               <Box>Tax %</Box>
               <Box>Taxable</Box>
               <Box>Discount</Box>
               <Box>Tax</Box>
               <Box></Box>
             </Box>
-            <Box sx={{ height: 144, overflowY: "auto" }}>
+            <Box sx={{ height: 144, overflowY: "auto", scrollbarGutter: "stable" }}>
               {taxRows.length ? (
                 taxRows.map((line) => (
-                  <Box key={line.id} sx={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr 108px", alignItems: "center", gap: 1, borderBottom: 1, borderColor: "divider", "&:last-child": { borderBottom: 0 }, px: 2, py: 1.5, fontSize: 12.25, color: "text.primary" }}>
+                  <Box key={line.id} sx={{ ...taxListRowSx, alignItems: "center", borderBottom: 1, borderColor: "divider", "&:last-child": { borderBottom: 0 }, py: 1.5, fontSize: 12.25, color: "text.primary" }}>
                     <Box>{line.chargeTypeLabel || line.taxPerc.toFixed(2)}</Box>
                     <Box>{line.taxable.toFixed(2)}</Box>
                     <Box>{(parseFloat(line.taxDiscount) || 0).toFixed(2)}</Box>
@@ -2879,7 +2887,7 @@ const DirectPurchaseEntry = () => {
                 <Box sx={{ display: "flex", height: "100%", alignItems: "center", justifyContent: "center", px: 2, fontSize: 12.25, color: "text.disabled" }}>No tax rows added</Box>
               )}
             </Box>
-            <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 1, borderTop: 1, borderColor: "divider", bgcolor: "action.hover", px: 2, py: 1.5, fontSize: 12.25, fontWeight: 700, color: "text.primary" }}>
+            <Box sx={{ ...taxListRowSx, borderTop: 1, borderColor: "divider", bgcolor: "action.hover", overflow: "hidden", scrollbarGutter: "stable", py: 1.5, fontSize: 12.25, fontWeight: 700, color: "text.primary" }}>
               <Box>{taxRows.reduce((sum, row) => sum + row.taxPerc, 0).toFixed(2)}</Box>
               <Box>{taxSummary.taxable.toFixed(2)}</Box>
               <Box>{taxSummary.discount.toFixed(2)}</Box>
