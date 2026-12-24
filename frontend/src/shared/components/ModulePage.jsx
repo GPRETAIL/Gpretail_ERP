@@ -2,8 +2,11 @@ import React from "react";
 import { Link, useParams } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { Box, Card, Typography } from "@mui/material";
+import { ScanLine } from "lucide-react";
 import { navItems } from "@/shared/layout/navItems";
-import { getVisibleNavItems } from "@/features/auth/utils/accessControl";
+import { canAccessPath, getVisibleNavItems } from "@/features/auth/utils/accessControl";
+
+const AI_INVOICE_PATH = "/warehouse/invoice/ai-import";
 
 const ModulePage = () => {
   const { moduleName } = useParams();
@@ -92,8 +95,6 @@ const ModulePage = () => {
     );
   }
 
-  const isWarehouse = normalizedModuleName === "warehouse";
-
   return (
     // Same fix as the "modules" hub branch above -- this is the far more common case in practice
     // (every module's own sub-page grid), and was clipping content just as silently.
@@ -123,10 +124,12 @@ const ModulePage = () => {
           </Typography>
         </Card>
 
-        {isWarehouse && (
+        {/* It has no menu entry of its own, so it is offered here. */}
+        {normalizedModuleName === "warehouse" && canAccessPath(AI_INVOICE_PATH, user) && (
           <Card
             component={Link}
-            to="/warehouse/invoice/ai-import"
+            to={AI_INVOICE_PATH}
+            variant="outlined"
             sx={{
               display: "flex",
               alignItems: "center",
@@ -134,23 +137,17 @@ const ModulePage = () => {
               p: 2,
               textDecoration: "none",
               minHeight: 72,
-              bgcolor: "#4f46e5",
-              boxShadow: 3,
               transition: "all 0.2s",
-              "&:hover": { bgcolor: "#4338ca", boxShadow: 4 },
+              "&:hover": { boxShadow: 3, bgcolor: "action.hover" },
             }}
           >
-            <Box sx={{ width: 40, height: 40, borderRadius: 1.5, bgcolor: "rgba(255,255,255,0.15)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 20, fontWeight: 600 }}>
-              +
-            </Box>
+            <ScanLine style={{ width: 24, height: 24, color: "#6366f1", flexShrink: 0 }} />
             <Box>
-              <Typography component="span" sx={{ display: "block", fontWeight: 600, color: "#fff" }}>New Page</Typography>
-              <Typography component="span" sx={{ display: "block", fontSize: 12, color: "#e0e7ff", mt: 0.25 }}>Invoice AI intake</Typography>
+              <Typography component="span" sx={{ display: "block", fontWeight: 500, color: "text.primary" }}>AI Purchase Invoice</Typography>
+              <Typography component="span" sx={{ display: "block", fontSize: 12, color: "text.secondary", mt: 0.25 }}>Read a supplier&apos;s bill from photos or a PDF</Typography>
             </Box>
           </Card>
         )}
-
-
       </Box>
 
       {/* Submenu Cards */}

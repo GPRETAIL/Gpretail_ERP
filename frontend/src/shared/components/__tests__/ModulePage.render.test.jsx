@@ -5,10 +5,10 @@ import { Provider } from "react-redux";
 import { configureStore } from "@reduxjs/toolkit";
 import ModulePage from "@/shared/components/ModulePage";
 
-const createMockStore = (userRole = "super_admin") =>
+const createMockStore = (userRole = "super_admin", more = {}) =>
   configureStore({
     reducer: {
-      auth: (state = { user: { id: 1, role: userRole, company_id: 1 } }) => state,
+      auth: (state = { user: { id: 1, role: userRole, company_id: 1, ...more } }) => state,
     },
   });
 
@@ -20,6 +20,23 @@ describe("ModulePage", () => {
     expect(screen.getAllByRole("link", { name: /Print Formats/i })).toHaveLength(1);
     expect(screen.queryByText("Portrait, Landscape & Templates")).not.toBeInTheDocument();
   });
+  it("offers AI Purchase Invoice in Warehouse only to those who may open it", () => {
+    const open = (store) => render(<Provider store={store}><MemoryRouter initialEntries={["/warehouse"]}><Routes>
+      <Route path="/:moduleName" element={<ModulePage />} />
+    </Routes></MemoryRouter></Provider>);
+    const { unmount } = open(createMockStore());
+    expect(screen.getByRole("link", { name: /AI Purchase Invoice/ })).toHaveAttribute("href", "/warehouse/invoice/ai-import");
+    expect(screen.queryByText("New Page")).not.toBeInTheDocument();
+    unmount();
+    // It opens with the Invoice page's permission.
+    const invoice = open(createMockStore("user", { page_permissions: { "/warehouse/invoice": { view: true } } }));
+    expect(screen.getByRole("link", { name: /AI Purchase Invoice/ })).toBeInTheDocument();
+    invoice.unmount();
+    open(createMockStore("user", { page_permissions: { "/warehouse/transport-entry": { view: true } } }));
+    expect(screen.getByRole("link", { name: "Transport Entry" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /AI Purchase Invoice/ })).not.toBeInTheDocument();
+  });
+
   it("displays HRMS card on the All Modules hub page (/modules)", () => {
     const store = createMockStore();
     render(
