@@ -16,6 +16,9 @@ use ZipArchive;
 
 class BackupService
 {
+    /** Settings that hold keys and passwords (as a group or a single key). They never go into a backup file or come from one. */
+    private const SECRET_CONFIGURATIONS = ['messaging', 'invoice_ai', 'gemini_api_key', 'space_ocr_api_key', 'openai_api_key', 'ocr_space_api_key'];
+
     /**
      * Module slug => [table => scope spec].
      * Scope types: none, self_id, store_id, store_id_or_company_id,
@@ -238,7 +241,7 @@ class BackupService
                 $this->applyScope($query, $table, $spec, $companyId, $manifest);
 
                 if ($table === 'system_configurations') {
-                    $internalKeys = ['invoice_ai', 'gemini_api_key', 'space_ocr_api_key', 'openai_api_key', 'ocr_space_api_key'];
+                    $internalKeys = self::SECRET_CONFIGURATIONS;
                     foreach (['group', 'group_name', 'key', 'config_key'] as $column) {
                         if (Schema::hasColumn($table, $column)) {
                             $query->where(fn ($q) => $q->whereNull($column)->orWhereNotIn($column, $internalKeys));
@@ -738,7 +741,7 @@ class BackupService
         if ($table !== 'system_configurations') {
             return $rows;
         }
-        $internalKeys = ['invoice_ai', 'gemini_api_key', 'space_ocr_api_key', 'openai_api_key', 'ocr_space_api_key'];
+        $internalKeys = self::SECRET_CONFIGURATIONS;
         $columns = array_intersect(['group', 'group_name', 'key', 'config_key'], Schema::getColumnListing($table));
         $protectedIds = DB::table($table)->where(function ($query) use ($columns, $internalKeys) {
             foreach ($columns as $column) {

@@ -7,6 +7,7 @@ use App\Models\Store;
 use App\Models\SystemConfiguration;
 use App\Models\User;
 use App\Services\Backup\BackupService;
+use App\Services\Messaging\MessagingSettings;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
@@ -52,6 +53,7 @@ class BackupSnapshotHardeningTest extends TestCase
             'config_key' => 'gemini_api_key',
             'value' => Crypt::encryptString('AIzaSecretKey'),
         ]);
+        app(MessagingSettings::class)->save($store->id, 'sms', ['enabled' => true, 'auth_key' => 'sms-secret']);
 
         SystemConfiguration::create([
             'store_id' => $store->id,
