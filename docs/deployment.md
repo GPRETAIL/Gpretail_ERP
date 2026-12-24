@@ -183,6 +183,32 @@ Google sign-in only signs in a user whose email already exists on that site. It 
 
   Send the alert to an email address that is not on the same Hostinger account.
 
+## Replacing the app key
+
+The app key (`APP_KEY` in `.env`) locks the passwords that Vynerix saves: e-invoice password, GST access key, SMS, WhatsApp
+and email keys, the AI key and the password for scheduled backups. If the key was seen by someone else, replace it with this
+script. **Never use `php artisan key:generate` on a site with data:** it changes the key without saving those passwords again.
+
+For the main site, over SSH, in `~/domains/dev.gpsoftware.in/public_html`:
+
+```
+bash deploy/replace-app-key.sh check      # looks only: how many saved values there are, and any it cannot read
+bash deploy/replace-app-key.sh replace    # makes the change, about 2 minutes
+```
+
+- **Run it soon after a deploy**, and not while one is running. Each deploy saves the database to `~/.gp-erp-recovery` first.
+- **The site stays open** and nobody is signed out. Links to private files (10 minutes) and loyalty codes (5 minutes) that are
+  open at the end stop working: open the file again or send a new code. Devices keep getting notifications.
+- **If it stops halfway**, run `replace` again. Until its last step the site reads values made with either key.
+- **"A scheduled backup is running":** wait until it ends, then run `replace` again.
+- **Other companies are not touched.** Each has its own `.env` and key. A site under "Another company on the same files" runs
+  the same steps through `tenant/artisan`: `security:replace-app-key start`, `config:cache`, wait a minute,
+  `security:replace-app-key convert`, `security:replace-app-key finish`, `config:cache`. Leave out both `config:cache` steps if
+  `tenant/storage/config-cache.php` does not exist: once it does, an edit of `tenant/.env` counts only after `config:cache`.
+- **A new key does not protect a password that was already copied.** If a database copy or a backup file left the server while the
+  key was known, also change the GST, SMS, WhatsApp, email and AI passwords with their providers.
+- **After restoring an older database copy** the saved passwords in it need the old key. Enter them again on their settings pages.
+
 ## Rollback
 
 Work from the least to the most drastic step, and stop as soon as the site is healthy. The app folder is

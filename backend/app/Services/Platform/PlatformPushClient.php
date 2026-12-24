@@ -5,18 +5,28 @@ namespace App\Services\Platform;
 use App\Models\PlatformActivation;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\Tenancy\MobileAccess;
+use App\Services\Tenancy\StoreContext;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use App\Services\Tenancy\MobileAccess;
-use App\Services\Tenancy\StoreContext;
 
 class PlatformPushClient
 {
-    public function userKey(User $user): string
+    /** The id Vynerix Admin knows this user's devices by. It must stay the same, or their notifications stop. */
+    public function userKey(User $user, ?object $preferences = null): string
     {
-        return hash_hmac('sha256', PlatformActivation::current()?->deployment_id.'|'.$user->id, (string) config('app.key'));
+        $preferences ??= DB::table('notification_preferences')->where('user_id', $user->id)->first();
+
+        return $preferences?->push_key ?: hash_hmac('sha256', PlatformActivation::current()?->deployment_id.'|'.$user->id, (string) config('app.key'));
+    }
+
+    /** Before the app key is replaced: saves the ids made with it for everyone who has a device registered. */
+    public function keepUserKeys(): void
+    {
+        User::withoutGlobalScopes()->whereIn('id', DB::table('notification_devices')->select('user_id'))->orderBy('id')
+            ->each(fn (User $user) => DB::table('notification_preferences')->updateOrInsert(['user_id' => $user->id], ['push_key' => $this->userKey($user)]));
     }
 
     /** Set when Vynerix Admin did not answer: the rest of this run's pushes are skipped, the next run tries again. */
@@ -53,7 +63,7 @@ class PlatformPushClient
         $stores = app(StoreContext::class)->stores($user);
         $preferences = DB::table('notification_preferences')->where('user_id', $user->id)->first();
 
-        return ['user_key' => $this->userKey($user), 'email_hash' => hash('sha256', strtolower(trim($user->email))),
+        return ['user_key' => $this->userKey($user, $preferences), 'email_hash' => hash('sha256', strtolower(trim($user->email))),
             'active' => (bool) $user->is_active && ((bool) $user->web_access || (bool) $user->mobile_access || app(MobileAccess::class)->tenantAdmin($user)),
             'tenant_admin' => app(MobileAccess::class)->tenantAdmin($user), 'store_admin' => in_array($user->role, ['admin', 'super_admin'], true),
             'marketing' => (bool) ($preferences->marketing ?? false), 'quiet_start' => $preferences->quiet_start ?? 21, 'quiet_end' => $preferences->quiet_end ?? 8, 'timezone' => $preferences->timezone ?? config('app.timezone'),
@@ -83,7 +93,7 @@ class PlatformPushClient
                 $token = DB::table('personal_access_tokens')->where('id', $device->token_id)->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))->exists();
                 if (! $user || ! $token || ! $user->is_active) {
                     if ($user && $this->request('unsubscribe', ['user_key' => $this->userKey($user), 'device_id' => $device->device_id])['ok']) {
-                        DB::table('notification_devices')->where('id',$device->id)->delete();
+                        DB::table('notification_devices')->where('id', $device->id)->delete();
                     }
                 }
             }

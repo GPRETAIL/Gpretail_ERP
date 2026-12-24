@@ -13,7 +13,7 @@ class NotificationPreferenceController extends Controller
 {
     public function show(Request $request): JsonResponse
     {
-        return response()->json(['success' => true, 'data' => DB::table('notification_preferences')->where('user_id', $request->user()->id)->first() ?? ['marketing' => false, 'push_enabled' => false, 'quiet_start' => 21, 'quiet_end' => 8]]);
+        return response()->json(['success' => true, 'data' => DB::table('notification_preferences')->where('user_id', $request->user()->id)->first(['marketing', 'push_enabled', 'quiet_start', 'quiet_end', 'timezone']) ?? ['marketing' => false, 'push_enabled' => false, 'quiet_start' => 21, 'quiet_end' => 8]]);
     }
 
     public function update(UpdateNotificationPreferencesRequest $request): JsonResponse

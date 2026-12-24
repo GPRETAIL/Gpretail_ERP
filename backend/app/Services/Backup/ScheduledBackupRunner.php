@@ -17,12 +17,15 @@ use Throwable;
  */
 class ScheduledBackupRunner
 {
+    /** Held while a run works. A key change takes it too: a run writes back the backup settings it read at its start. */
+    public const LOCK = 'backups:scheduled-run';
+
     public function __construct(private readonly BackupService $backups) {}
 
     /** @return array{checked: int, results: array<int, array<string, mixed>>, skipped?: string} */
     public function run(?int $storeId = null): array
     {
-        $lock = Cache::lock('backups:scheduled-run', 3600);
+        $lock = Cache::lock(self::LOCK, 3600);
         if (! $lock->get()) {
             return ['checked' => 0, 'results' => [], 'skipped' => 'Another scheduled backup run is in progress.'];
         }
