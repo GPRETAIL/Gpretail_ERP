@@ -7,9 +7,6 @@
     "start": "node server.js",
     "configure": "node configure.js"
   },
-  "dependencies": {
-    "ws": "^8.18.0"
-  },
   "author": "Vynerix",
   "license": "ISC",
   "engines": {
