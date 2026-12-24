@@ -1051,8 +1051,8 @@ class SimpleWebSocketConnection extends EventEmitter {
         this.emit('close');
         return;
       } else if (opcode === 0x9) {
-        // Ping -> Pong
-        this.sendFrame(0xa, payload);
+        // Ping -> Pong, only while little is waiting: a client that never reads must not fill the memory.
+        if (this.socket.writableLength < 1048576) this.sendFrame(0xa, payload);
       } else if (opcode === 0x1 || opcode === 0x2) {
         // Start of a text/binary message
         if (isFin) {
