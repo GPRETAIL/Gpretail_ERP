@@ -9,7 +9,8 @@ const items = ROWS.map(([description, quantity, rate], i) => ({
 }));
 const total = items.reduce((sum, item) => sum + item.amount, 0);
 
-export const SAMPLE_PHOTO = "/sample_invoice.jpg";
+// Raise the number when the picture changes: browsers and the web host keep a copy for a week.
+export const SAMPLE_PHOTO = "/sample_invoice.jpg?v=2";
 
 /** The answer /v1/invoice-ai/extract gives for the sample bill. */
 export const SAMPLE_READING = {
