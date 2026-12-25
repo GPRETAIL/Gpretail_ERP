@@ -8,6 +8,7 @@ use App\Models\PosSale;
 use App\Support\BusinessDay;
 use App\Support\WholeList;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -94,8 +95,16 @@ class WarehouseReports
         };
     }
 
-    /** Tax per bill and rate: a direct purchase's tax lines, and a purchase invoice's lines by their tax. */
     private function purchaseTax(array $storeIds): Collection
+    {
+        return $this->purchaseTaxLines($storeIds)->map(fn (array $row) => Arr::except($row, 'document'));
+    }
+
+    /**
+     * Tax per bill and rate: a direct purchase's tax lines, and a purchase invoice's lines by their tax. `document` tells
+     * bills apart, as two suppliers can use the same bill number.
+     */
+    private function purchaseTaxLines(array $storeIds): Collection
     {
         $direct = DB::table('direct_purchases as h')->whereIn('h.store_id', $storeIds)
             ->where(fn ($q) => $q->whereNull('h.invoice_workflow_status')->orWhere('h.invoice_workflow_status', '<>', 'temporary'))
@@ -112,7 +121,7 @@ class WarehouseReports
         $direct = $direct
             ->flatMap(function ($row) use ($lineTaxes) {
                 $lines = json_decode($row->tax_lines ?? '[]', true) ?: [];
-                $base = ['source' => 'Direct purchase', 'bill_no' => $row->invoice_no ?: $row->purchase_no, 'date' => substr((string) $row->purchase_date, 0, 10),
+                $base = ['document' => "direct-{$row->id}", 'source' => 'Direct purchase', 'bill_no' => $row->invoice_no ?: $row->purchase_no, 'date' => substr((string) $row->purchase_date, 0, 10),
                     'supplier' => $row->supplier ?? $row->supplier_name ?? '-'];
                 if (! $lines && $lineTaxes->has($row->id)) {
                     return $lineTaxes->get($row->id)->map(fn ($tax) => [...$base, 'tax_name' => $tax->tax_name ?? '-', 'rate' => (float) $tax->rate,
@@ -132,19 +141,51 @@ class WarehouseReports
             ->leftJoin('taxes as t', 't.id', '=', 'i.tax_id')
             ->leftJoin('suppliers as s', 's.id', '=', 'h.supplier_id')
             ->groupBy('h.id', 'i.tax_id')
-            ->selectRaw('MAX(h.invoice_no) as bill_no, MAX(h.invoice_date) as bill_date, MAX(s.name) as supplier, MAX(t.name) as tax_name, MAX(COALESCE(t.rate, 0)) as rate,
+            ->selectRaw('h.id, MAX(h.invoice_no) as bill_no, MAX(h.invoice_date) as bill_date, MAX(s.name) as supplier, MAX(t.name) as tax_name, MAX(COALESCE(t.rate, 0)) as rate,
                 SUM(i.total - i.tax_amount) as taxable, SUM(i.tax_amount) as tax')
             ->pipe(fn ($q) => WholeList::capped($q, 20000))
-            ->map(fn ($row) => ['source' => 'Purchase invoice', 'bill_no' => $row->bill_no, 'date' => substr((string) $row->bill_date, 0, 10), 'supplier' => $row->supplier ?? '-',
+            ->map(fn ($row) => ['document' => "invoice-{$row->id}", 'source' => 'Purchase invoice', 'bill_no' => $row->bill_no, 'date' => substr((string) $row->bill_date, 0, 10), 'supplier' => $row->supplier ?? '-',
                 'tax_name' => $row->tax_name ?? '-', 'rate' => (float) $row->rate, 'taxable' => round((float) $row->taxable, 2), 'tax' => round((float) $row->tax, 2)]);
 
-        return $direct->concat($invoices)->sortByDesc('date')->values();
+        return $direct->concat($invoices)->concat($this->formInvoiceTax($storeIds))->sortByDesc('date')->values();
+    }
+
+    /** Invoice Entry keeps a bill's amounts by tax in its details, not as product lines. One that has product lines is counted by those. */
+    private function formInvoiceTax(array $storeIds): Collection
+    {
+        $invoices = DB::table('purchase_invoices as h')->whereIn('h.store_id', $storeIds)
+            ->where(fn ($q) => $q->whereNull('h.status')->orWhere('h.status', '<>', 'CANCELLED'))
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('purchase_invoice_items as i')->whereColumn('i.purchase_invoice_id', 'h.id'))
+            ->leftJoin('suppliers as s', 's.id', '=', 'h.supplier_id')
+            ->select('h.id', 'h.invoice_no', 'h.invoice_date', 'h.subtotal', 'h.discount_amount', 'h.tax_amount', 'h.master_details', 's.name as supplier')
+            ->orderByDesc('h.invoice_date')->pipe(fn ($q) => WholeList::capped($q, 10000))
+            ->map(function ($row) {
+                $row->lines = collect(json_decode($row->master_details ?? '[]', true)['warehouse_items'] ?? []);
+
+                return $row;
+            });
+        $names = DB::table('taxes')->whereIn('id', $invoices->flatMap(fn ($row) => $row->lines->pluck('tax_id'))->filter()->unique())->pluck('name', 'id');
+
+        return $invoices->flatMap(function ($row) use ($names) {
+            $base = ['document' => "invoice-{$row->id}", 'source' => 'Purchase invoice', 'bill_no' => $row->invoice_no, 'date' => substr((string) $row->invoice_date, 0, 10),
+                'supplier' => $row->supplier ?? '-'];
+            if ($row->lines->isEmpty()) {
+                return [[...$base, 'tax_name' => '-', 'rate' => 0.0, 'taxable' => round((float) $row->subtotal - (float) $row->discount_amount, 2), 'tax' => (float) $row->tax_amount]];
+            }
+
+            return $row->lines->groupBy(fn ($line) => ($line['tax_id'] ?? '').'|'.(float) ($line['tax_perc'] ?? 0))->map(function (Collection $lines) use ($base, $names) {
+                $taxable = $lines->sum(fn ($line) => (float) ($line['amount_on'] ?? 0) - (float) ($line['discount'] ?? 0));
+
+                return [...$base, 'tax_name' => $names[$lines->first()['tax_id'] ?? 0] ?? '-', 'rate' => (float) ($lines->first()['tax_perc'] ?? 0),
+                    'taxable' => round($taxable, 2), 'tax' => round($lines->sum(fn ($line) => (float) ($line['net_amount'] ?? 0)) - $taxable, 2)];
+            })->values()->all();
+        });
     }
 
     private function purchaseTaxSummary(array $storeIds): Collection
     {
-        return $this->purchaseTax($storeIds)->groupBy(fn ($row) => number_format($row['rate'], 2))->map(fn (Collection $rows, $rate) => [
-            'rate' => (float) $rate, 'bills' => $rows->pluck('bill_no')->unique()->count(),
+        return $this->purchaseTaxLines($storeIds)->groupBy(fn ($row) => number_format($row['rate'], 2))->map(fn (Collection $rows, $rate) => [
+            'rate' => (float) $rate, 'bills' => $rows->pluck('document')->unique()->count(),
             'taxable' => round($rows->sum('taxable'), 2), 'tax' => round($rows->sum('tax'), 2), 'total' => round($rows->sum('taxable') + $rows->sum('tax'), 2),
         ])->sortBy('rate')->values();
     }

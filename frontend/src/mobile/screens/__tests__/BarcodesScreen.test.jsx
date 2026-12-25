@@ -96,3 +96,12 @@ it("previews every label in the app and prints the sheet from there, with no pop
   fireEvent.click(screen.getByRole("button", { name: "Close preview" }));
   expect(screen.queryByTitle("Label sheet")).toBeNull();
 });
+
+it("keeps a completed purchase completed when more barcodes are made", async () => {
+  const usual = api.get.getMockImplementation();
+  api.get.mockImplementation(async (url) => (url === "/direct-purchases/9" ? { data: { data: { ...PURCHASE, invoice_workflow_status: "invoice_completed" } } } : usual(url)));
+  api.post.mockResolvedValue({ data: { data: { created: [{}, {}], skipped: [] } } });
+  renderScreen({ kind: "direct", id: 9 });
+  fireEvent.click(await screen.findByRole("button", { name: "Make 2 barcodes" }));
+  await waitFor(() => expect(api.put).toHaveBeenCalledWith("/direct-purchases/9", { invoiceWorkflowStatus: "invoice_completed" }));
+});

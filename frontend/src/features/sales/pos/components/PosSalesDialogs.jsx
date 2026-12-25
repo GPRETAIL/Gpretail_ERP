@@ -60,6 +60,7 @@ export function SalesManDialog({ value, onChange, onSave, onClose }) {
             }
           }}
           placeholder="Write or scan Sales Man ID"
+          slotProps={{ htmlInput: { "data-enter-ignore": "true" } }}
           size="small"
           fullWidth
           autoFocus

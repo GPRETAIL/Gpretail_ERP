@@ -135,7 +135,7 @@ const PurchaseInvoiceSearch = () => {
     try {
       await api.delete(`/invoices/${invoice.id}`);
       setResults((prev) => prev.filter((r) => r.id !== invoice.id));
-      showToast("success", `Invoice #${invoice.invoice_no || invoice.id} deleted successfully`);
+      showToast("success", `Invoice #${invoice.invoice_no || invoice.id} deleted`);
       fetchResults();
     } catch (err) {
       console.error("Delete failed:", err);

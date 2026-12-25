@@ -220,7 +220,7 @@ const CashOpening = () => {
     setSaving(true);
     try {
       await api.post("/cash-openings", payload);
-      toast.success("Cash opening saved successfully");
+      toast.success("Cash opening saved");
       reloadMeta();
       // The counter just opened can't be opened again, so it is cleared from the form.
       setFormData((prev) => ({

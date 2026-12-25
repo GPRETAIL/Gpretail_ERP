@@ -124,7 +124,7 @@ export default function SettingsScreen({ onLogout, onTriggerPwa, appLock, biomet
   const handleClearCache = () => {
     localStorage.clear();
     sessionStorage.clear();
-    alert("Local app cache cleared successfully! Re-launching...");
+    alert("Local app cache cleared. Opening the app again...");
     window.location.reload();
   };
 

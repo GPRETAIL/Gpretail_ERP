@@ -905,21 +905,24 @@ const PurchaseReturnEntry = () => {
                 />
 
                 <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                  <TextField
-                    label="BAR CODE"
-                    name="barcodeSearch"
-                    value={header.barcodeSearch}
-                    onChange={handleHeaderChange}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleSearchStock();
-                      }
-                    }}
-                    placeholder="Scan or write barcode"
-                    inline
-                    sx={{ flex: 1 }}
-                  />
+                  {/* data-enter-ignore: Enter (a scanner's last key) searches and stays here, so the next scan replaces this one. */}
+                  <Box data-enter-ignore="true" sx={{ flex: 1 }}>
+                    <TextField
+                      label="BAR CODE"
+                      name="barcodeSearch"
+                      value={header.barcodeSearch}
+                      onChange={handleHeaderChange}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          e.target.select();
+                          handleSearchStock();
+                        }
+                      }}
+                      placeholder="Scan or write barcode"
+                      inline
+                    />
+                  </Box>
                   <Button
                     type="button"
                     onClick={handleSearchStock}

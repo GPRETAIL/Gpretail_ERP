@@ -558,7 +558,7 @@ const WarehouseDashboard = () => {
       await api.delete(deletePath);
       setEntries((prev) => prev.filter((e) => e.dashboardKey !== entry.dashboardKey));
       if (selectedRowKey === entry.dashboardKey) setSelectedRowKey(null);
-      setToast({ open: true, type: "success", message: "Entry deleted successfully" });
+      setToast({ open: true, type: "success", message: "Entry deleted" });
     } catch (err) {
       console.error("Failed to delete entry:", err);
       setToast({ open: true, type: "error", message: "Failed to delete entry" });

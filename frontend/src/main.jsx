@@ -44,7 +44,8 @@ createRoot(document.getElementById("root")).render(
           <PrintProvider>
             <SyncStatusProvider>
               <StrictMode>
-                <ToastContainer position="top-right" autoClose={3000} />
+                {/* Not top-right: the pages have their Save buttons there, and a notice stays while the mouse rests on it. */}
+                <ToastContainer position="top-center" autoClose={3000} />
                 <App />
               </StrictMode>
             </SyncStatusProvider>

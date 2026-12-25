@@ -33,6 +33,8 @@ class ReportsEndToEndTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Midday, so the server's day and the shop's day are the same whatever time the tests run.
+        $this->travelTo(now()->setTime(8, 0));
         $this->fixture = PosPerformanceFixture::create(1);
         $user = $this->fixture['user'];
         Sanctum::actingAs($user);

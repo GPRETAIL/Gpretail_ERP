@@ -510,7 +510,7 @@ export default function Item() {
         } else {
           await api.put(`/items/${editingId}`, form);
         }
-        toast.success("Item updated successfully");
+        toast.success("Item updated");
       } else {
         if (imageFile) {
           const fd = new FormData();
@@ -524,7 +524,7 @@ export default function Item() {
         } else {
           await api.post("/items", form);
         }
-        toast.success("Item saved successfully");
+        toast.success("Item saved");
       }
       handleNew();
     } catch (err) {

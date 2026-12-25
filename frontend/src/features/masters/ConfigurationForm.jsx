@@ -406,10 +406,10 @@ const ConfigurationForm = () => {
       if (isEdit) {
         await api.put(`/configurations/${apiType}/${recordId}`, payload);
         initialFormRef.current = normalizeFormSignature(formData);
-        toast.success("Updated successfully!");
+        toast.success("Updated");
       } else {
         await api.post(`/configurations/${apiType}`, payload);
-        toast.success("Saved successfully!");
+        toast.success("Saved");
         setFormData(prev => ({ ...prev, code: "", name: "", sort_order: "0" }));
         initialFormRef.current = null;
       }

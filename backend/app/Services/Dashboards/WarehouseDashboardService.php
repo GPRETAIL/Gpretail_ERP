@@ -5,6 +5,7 @@ namespace App\Services\Dashboards;
 use App\Models\Category;
 use App\Models\Stock;
 use App\Models\Store;
+use App\Services\Accounting\StockValuation;
 use App\Services\Tenancy\StoreQuery;
 use App\Support\BusinessDay;
 use Carbon\Carbon;
@@ -329,33 +330,18 @@ class WarehouseDashboardService
      */
     public function getInventoryValuation(?int $storeId): array
     {
-        // Category valuation
-        $byCategory = StoreQuery::table('stocks')
-            ->join('products', 'stocks.product_id', '=', 'products.id')
-            ->leftJoin('categories', 'products.category_id', '=', 'categories.id')
-            ->when($storeId, fn ($q) => $q->where('stocks.store_id', $storeId))
-            ->selectRaw('
-                COALESCE(categories.name, "Uncategorized") as category_name,
-                COALESCE(SUM(stocks.quantity), 0) as qty,
-                COALESCE(SUM(stocks.quantity * COALESCE(products.cost_price, 0)), 0) as cost_value,
-                COALESCE(SUM(stocks.quantity * COALESCE(products.selling_price, 0)), 0) as retail_value
-            ')
-            ->groupBy('categories.name')
-            ->orderByDesc('cost_value')
-            ->limit(8)
-            ->get()
-            ->map(function ($row) {
-                // MySQL SUM()/COALESCE() aggregates come back through PDO as
-                // numeric strings, not native floats/ints - left uncast, JS
-                // consumers silently string-concatenate them instead of
-                // summing (e.g. 0 + "12.00" === "012.00"), corrupting any
-                // downstream percentage/ratio math into NaN.
-                $row->qty = (float) $row->qty;
-                $row->cost_value = (float) $row->cost_value;
-                $row->retail_value = (float) $row->retail_value;
-
-                return $row;
-            });
+        // At what was paid for the goods, first in first out: the same figure as the dashboard and the Balance Sheet.
+        $lines = collect(StockValuation::lines($storeId ? [$storeId] : StoreQuery::table('stocks')->distinct()->pluck('store_id')->all()));
+        $products = StoreQuery::table('products')->leftJoin('categories', 'products.category_id', '=', 'categories.id')
+            ->get(['products.id', 'products.selling_price', 'categories.name'])->keyBy('id');
+        $byCategory = $lines->groupBy(fn ($line) => $products->get($line['product_id'])?->name ?? 'Uncategorized')
+            ->map(fn ($rows, $name) => (object) [
+                'category_name' => $name,
+                'qty' => (float) $rows->sum('qty'),
+                'cost_value' => round((float) $rows->sum('value'), 2),
+                'retail_value' => round((float) $rows->sum(fn ($line) => $line['qty'] * (float) $products->get($line['product_id'])?->selling_price), 2),
+            ])
+            ->sortByDesc('cost_value')->take(8)->values();
 
         return [
             'by_category' => $byCategory,

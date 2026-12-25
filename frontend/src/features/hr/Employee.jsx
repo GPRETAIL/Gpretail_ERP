@@ -416,13 +416,13 @@ const Employee = () => {
       if (currentId) {
         await api.put(`/employees/${currentId}`, payload);
         initialFormRef.current = { id: currentId, sig: normalizeFormSignature(currentPayload) };
-        toast.success("Employee updated successfully");
+        toast.success("Employee updated");
       } else {
         const res = await api.post("/employees", payload);
         const newId = res.data.data.id;
         setCurrentId(newId);
         initialFormRef.current = { id: newId, sig: normalizeFormSignature(currentPayload) };
-        toast.success("Employee saved successfully");
+        toast.success("Employee saved");
       }
       // Clear form after successful save
       setCurrentId(null);
@@ -540,7 +540,7 @@ const Employee = () => {
           headers: { "Content-Type": "multipart/form-data" },
         });
         setFormData((prev) => ({ ...prev, [fieldName]: res.data.data[fieldName] }));
-        toast.success("File uploaded successfully");
+        toast.success("File uploaded");
       } catch {
         toast.error("Upload failed");
       }

@@ -109,7 +109,8 @@ export default function StockOutward() {
           <TextField size="small" type="date" label="Date" value={date} onChange={(e) => setDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} helperText=" " />
           <TextField size="small" label="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} slotProps={{ htmlInput: { maxLength: 1000 } }} sx={{ flex: 1 }} helperText=" " />
         </Stack>
-        <Box component="form" onSubmit={addScan} sx={{ mt: 1 }}>
+        {/* data-enter-ignore: Enter (a scanner's last key) adds the item here instead of moving to the next field. */}
+        <Box component="form" onSubmit={addScan} data-enter-ignore="true" sx={{ mt: 1 }}>
           <TextField inputRef={scanRef} autoFocus fullWidth size="small" label="Scan or type a barcode / product code" value={scan} onChange={(e) => setScan(e.target.value)} />
         </Box>
       </Card>

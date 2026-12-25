@@ -15,6 +15,7 @@ use App\Models\Stock;
 use App\Models\StockOutward;
 use App\Models\Store;
 use App\Services\Accounting\LedgerPoster;
+use App\Services\Accounting\StockValuation;
 use App\Services\Accounting\SupplierDues;
 use App\Services\Dashboards\DashboardFigures;
 use App\Services\Dashboards\DashboardMetricHistory;
@@ -180,7 +181,7 @@ class DashboardController extends Controller
         $totalTaxCollected = (float) $salesAgg->tax;
         $prevTotalTax = (float) $prevSalesAgg->tax;
 
-        // Gross profit - sum(qty * (selling_price - cost_price)) across sold line items in range.
+        // Gross profit: what each line brought in without its tax and after its discount, less the cost of the pieces.
         // cost_price is only recorded on items where the sale screen actually sent one (older/manual
         // entries can be null), so this is a real but partial figure - flagged via hasIncompleteCost
         // rather than silently understating profit as if every line item were accounted for.
@@ -192,7 +193,7 @@ class DashboardController extends Controller
             ->when($storeId && $storeId !== 'all', fn ($q) => $q->where('pos_sales.store_id', $storeId))
             ->selectRaw(
                 'COALESCE(SUM(CASE WHEN pos_sale_items.cost_price IS NOT NULL '
-                .'THEN pos_sale_items.quantity * (pos_sale_items.selling_price - pos_sale_items.cost_price) '
+                .'THEN pos_sale_items.subtotal - COALESCE(pos_sale_items.tax_amount, 0) - pos_sale_items.quantity * pos_sale_items.cost_price '
                 .'ELSE 0 END), 0) as profit, '
                 .'SUM(CASE WHEN pos_sale_items.cost_price IS NULL THEN 1 ELSE 0 END) as missing_cost_count'
             )
@@ -204,19 +205,13 @@ class DashboardController extends Controller
             ->whereBetween('pos_sales.sale_date', BusinessDay::range($prevFrom, $prevTo))
             ->when($storeId && $storeId !== 'all', fn ($q) => $q->where('pos_sales.store_id', $storeId))
             ->whereNotNull('pos_sale_items.cost_price');
-        $prevGrossProfit = (float) ($prevProfitQuery->sum(DB::raw('pos_sale_items.quantity * (pos_sale_items.selling_price - pos_sale_items.cost_price)')));
+        $prevGrossProfit = (float) ($prevProfitQuery->sum(DB::raw('pos_sale_items.subtotal - COALESCE(pos_sale_items.tax_amount, 0) - pos_sale_items.quantity * pos_sale_items.cost_price')));
 
-        // Calculate Stock Value (Qty * Product Cost Price)
-        $stockValQuery = StoreQuery::table('stocks')
-            ->join('products', 'stocks.product_id', '=', 'products.id');
-        if ($storeId && $storeId !== 'all') {
-            $stockValQuery->where('stocks.store_id', $storeId);
-        }
-        $stockValues = $stockValQuery->selectRaw('stocks.store_id, SUM(stocks.quantity * COALESCE(products.cost_price, products.selling_price, 0)) as total')
-            ->groupBy('stocks.store_id')->pluck('total', 'stocks.store_id')->all();
-        $totalStockValue = (float) array_sum($stockValues);
+        // Stock at what was paid for it, first in first out: the same figure as the Balance Sheet.
         $metricStoreIds = app(StoreContext::class)->available($request->user())
             ->when($storeId && $storeId !== 'all', fn ($q) => $q->whereKey($storeId))->pluck('id')->all();
+        $stockValues = StockValuation::now($metricStoreIds);
+        $totalStockValue = (float) array_sum($stockValues);
         $metricHistory = app(DashboardMetricHistory::class)->compareAndRecord($metricStoreIds, $employeeTotals, $stockValues);
 
         // Top Selling Items for Highlight Card - joined through pos_sales (previously ungrouped by

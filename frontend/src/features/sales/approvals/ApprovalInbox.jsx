@@ -176,7 +176,7 @@ const ApprovalInbox = () => {
     setActingAction("approve");
     try {
       const res = await api.post(`/sales-on-approval/${row.id}/accept`);
-      toast.success(res.data?.message || "Approved successfully");
+      toast.success(res.data?.message || "Approved");
 
       await runSearch();
       if (viewOpen && String(selectedSale?.id) === String(row.id)) {
@@ -202,7 +202,7 @@ const ApprovalInbox = () => {
     setActingAction("decline");
     try {
       const res = await api.post(`/sales-on-approval/${row.id}/reject`);
-      toast.success(res.data?.message || "Declined successfully");
+      toast.success(res.data?.message || "Declined");
 
       await runSearch();
       if (viewOpen && String(selectedSale?.id) === String(row.id)) {

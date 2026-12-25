@@ -781,7 +781,7 @@ const CustomerOrderForm = () => {
       const res = isEdit
         ? await api.put(`/customer-orders/${id}`, payload)
         : await api.post("/customer-orders", payload);
-      toast.success(res.data?.message || "Customer order saved successfully");
+      toast.success(res.data?.message || "Customer order saved");
       navigate("/crm/customer-orders");
     } catch (err) {
       toast.error(err?.response?.data?.message || "Failed to save customer order");

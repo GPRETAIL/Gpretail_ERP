@@ -269,10 +269,10 @@ const HrConfigurationForm = () => {
       if (isEdit) {
         await api.put(`${baseEndpoint}/${recordId}`, payload);
         initialFormRef.current = normalizeFormSignature(formData);
-        toast.success(`${typeLabel} updated successfully`);
+        toast.success(`${typeLabel} updated`);
       } else {
         await api.post(baseEndpoint, payload);
-        toast.success(`${typeLabel} created successfully`);
+        toast.success(`${typeLabel} created`);
       }
       navigate("/hrms/hr-configuration");
     } catch (err) {

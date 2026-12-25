@@ -23,9 +23,11 @@ it("keeps the generated code when saving an edit immediately after creation", as
   const inputs = fillNewBrand();
   fireEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
   await waitFor(() => expect(inputs[0].value).toBe("BR-GENERATED"));
+  expect(mocks.success).toHaveBeenLastCalledWith("Brand saved");
   fireEvent.change(inputs[1], { target: { value: "Changed brand" } });
   fireEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
   await waitFor(() => expect(mocks.put).toHaveBeenCalledWith("/brands/11", expect.objectContaining({ code: "BR-GENERATED", name: "Changed brand" })));
+  await waitFor(() => expect(mocks.success).toHaveBeenLastCalledWith("Brand updated"));
 });
 it("shows duplicate code validation instead of an unexplained save failure", async () => {
   mocks.post.mockRejectedValue({ response: { data: { errors: { code: ["The code has already been taken."] } } } });

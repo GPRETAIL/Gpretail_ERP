@@ -190,13 +190,13 @@ const Agent = () => {
       if (currentId) {
         await api.put(`/agents/${currentId}`, formData);
         initialFormRef.current = { id: currentId, sig: normalizeFormSignature(formData) };
-        toast.success("Agent updated successfully");
+        toast.success("Agent updated");
       } else {
         const res = await api.post("/agents", formData);
         const newId = res.data.data.id;
         setCurrentId(newId);
         initialFormRef.current = { id: newId, sig: normalizeFormSignature(formData) };
-        toast.success("Agent saved successfully");
+        toast.success("Agent saved");
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to save agent");

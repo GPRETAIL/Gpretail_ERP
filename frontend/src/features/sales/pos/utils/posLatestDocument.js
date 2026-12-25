@@ -6,11 +6,8 @@ const toNum = (value, fallback = 0) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
-const formatReturnNo = (value) => {
-  const raw = String(value || "").trim().toUpperCase();
-  if (raw.startsWith("RR/") || raw.startsWith("RO/")) return raw;
-  return `RR/${toNum(value, 0)}`;
-};
+// The short number a return is known by everywhere else: RR/ and its id. return_no is the long one (RET-MAIN-20261225-0002).
+const returnNumber = (doc) => doc.display_return_no || (doc.id ? `RR/${doc.id}` : doc.return_no || "");
 
 const LATEST_POS_DOCUMENT_META = {
   sale: { label: "POS Sale", deletePath: (id) => `/pos-sales/${id}` },
@@ -45,7 +42,7 @@ const normalizeLatestDocument = (type, row) => {
 export const formatLatestPosDocumentNumber = (doc) => {
   if (!doc) return "";
   if (doc.type === "return") {
-    return doc.display_return_no || formatReturnNo(doc.return_no);
+    return returnNumber(doc);
   }
   return formatSaleBillNo(doc.bill_no || doc.id);
 };
@@ -54,8 +51,7 @@ export const formatLatestPosDocumentLabel = (doc) => {
   if (!doc) return "";
   const meta = LATEST_POS_DOCUMENT_META[doc.type] || LATEST_POS_DOCUMENT_META.sale;
   if (doc.type === "return") {
-    const returnNo = doc.display_return_no || formatReturnNo(doc.return_no);
-    return `${meta.label} ${returnNo}`;
+    return `${meta.label} ${returnNumber(doc)}`;
   }
   return `${meta.label} ${formatSaleBillNo(doc.bill_no || doc.id)}`;
 };

@@ -186,10 +186,10 @@ const CustomerForm = () => {
     try {
       if (isEdit) {
         await api.put(`/customers/${id}`, formData);
-        toast.success("Customer updated successfully");
+        toast.success("Customer updated");
       } else {
         await api.post("/customers", formData);
-        toast.success("Customer saved successfully");
+        toast.success("Customer saved");
       }
       navigate("/crm/customer");
     } catch (err) {

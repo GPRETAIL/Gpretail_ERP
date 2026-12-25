@@ -427,7 +427,7 @@ const Settlement = () => {
       const res = await api.post("/settlements", payload);
       const settlementNo = res.data?.data?.settlement_no;
       toast.success(
-        settlementNo ? `Settlement saved (${settlementNo})` : "Settlement saved successfully"
+        settlementNo ? `Settlement saved (${settlementNo})` : "Settlement saved"
       );
       try {
         await printSettlementSlip({

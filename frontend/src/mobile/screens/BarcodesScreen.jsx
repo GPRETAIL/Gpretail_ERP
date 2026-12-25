@@ -4,6 +4,7 @@ import { Printer, CheckCircle2, X } from "lucide-react";
 import api from "@/shared/api/apiClient";
 import { buildStickerLabels, buildLabelQrSources, buildBarcodeSheetPreviewHtml } from "@/features/warehouse/barcodes/BarcodeGeneration";
 import { fetchWarehouseBarcodeCustomization } from "@/features/warehouse/barcodes/utils/barcodeCustomisation";
+import { labelledPurchaseStatus } from "@/features/warehouse/barcodes/utils/labelledPurchaseStatus";
 import { useMobileAccess } from "../utils/mobileAccessContext";
 import { PrimaryButton, Notice } from "../components/FormBits";
 import { apiError } from "../utils/apiError";
@@ -171,7 +172,7 @@ export default function BarcodesScreen({ record, onNavigate }) {
       const made = res.data?.data?.created?.length || 0;
       // Marked done as the web Barcode page's Save does, so lists show the goods as labelled.
       await (source.kind === "direct"
-        ? api.put(`/direct-purchases/${source.id}`, { invoiceWorkflowStatus: "invoice_progress" })
+        ? labelledPurchaseStatus(api, source.id).then((invoiceWorkflowStatus) => api.put(`/direct-purchases/${source.id}`, { invoiceWorkflowStatus }))
         : api.put(`/transport-entries/${source.id}`, { status: "barcode_generated" })).catch(() => {});
       setMessage(source.kind === "direct"
         ? `${made} barcodes are made, and the goods are in stock. Print the labels below.`

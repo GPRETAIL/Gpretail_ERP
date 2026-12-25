@@ -398,6 +398,27 @@ main > .p-6 {
     0 1px 0 rgba(255, 255, 255, 0.7) inset !important;
 }
 
+/* ── Dark theme: light text on a dark button (the frosted white above turns mid-grey over a dark page) ──
+   :where() keeps the specificity of the rules above, so a button's own sx still wins. */
+:where(:root.dark) :is(.topbar-action-btn, .glass-btn) {
+  color: #e5e7eb !important;
+  border-color: rgba(148, 163, 184, 0.4) !important;
+  background: linear-gradient(180deg, rgba(51, 65, 85, 0.92) 0%, rgba(30, 41, 59, 0.92) 100%);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 1px 0 rgba(255, 255, 255, 0.08) inset !important;
+}
+/* Some icons carry their own dark colour. */
+:where(:root.dark) :is(.topbar-action-btn, .glass-btn) svg { color: inherit !important; }
+:where(:root.dark) :is(.topbar-action-btn, .glass-btn)::before { filter: opacity(0.15); }
+:where(:root.dark) :is(.topbar-action-new, .glass-btn-primary):hover { color: #bfdbfe !important; }
+:where(:root.dark) :is(.topbar-action-upload, .glass-btn-warning):hover { color: #fcd34d !important; }
+:where(:root.dark) :is(.topbar-action-export, .glass-btn-success):hover { color: #6ee7b7 !important; }
+:where(:root.dark) .glass-btn-danger:hover { color: #fecaca !important; }
+:where(:root.dark) .glass-btn-secondary:hover { color: #f8fafc !important; }
+:where(:root.dark) :is(.topbar-action-btn, .glass-btn):hover {
+  background: linear-gradient(180deg, rgba(71, 85, 105, 0.95) 0%, rgba(51, 65, 85, 0.95) 100%);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.1) inset !important;
+}
+
 /* ═══════════════════════════════════════════════════
    MOBILE-FIRST RESPONSIVE STYLES (max-width: 767px)
    Scoped to exclude the dedicated Vynerix mobile PWA (.vx-workspace) -

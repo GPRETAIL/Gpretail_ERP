@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\ImportsMasterRows;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\Stock;
+use App\Services\Accounting\StockValuation;
 use App\Services\Forms\MasterFormData;
 use App\Services\Masters\IdOrCode;
 use App\Services\Masters\SafeDelete;
@@ -31,10 +32,7 @@ class ItemController extends Controller
     {
         $totalItems = Product::count();
         $totalBarcodes = Product::whereNotNull('barcode')->where('barcode', '!=', '')->count();
-        $totalStockValue = StoreQuery::table('stocks')
-            ->join('products', 'stocks.product_id', '=', 'products.id')
-            ->selectRaw('SUM(stocks.quantity * products.cost_price) as stock_value')
-            ->value('stock_value') ?? 0;
+        $totalStockValue = array_sum(StockValuation::now(StoreQuery::table('stocks')->distinct()->pluck('store_id')));
         $lowStockItems = Stock::where('quantity', '<=', 5)->where('quantity', '>', 0)->count();
 
         return response()->json([

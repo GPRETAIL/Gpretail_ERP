@@ -329,7 +329,7 @@ const SupplierPayment = () => {
       const res = await api.post("/supplier-payments", supplierPaymentPayload({
         bills: paymentItems, allocations, amount: amt, mode: paymentMode, date: paymentDate, referenceNo: refNo, chequeDate, notes: remarks,
       }));
-      toast.success(res.data?.message || "Payment saved successfully");
+      toast.success(res.data?.message || "Payment saved");
       setScreen("search");
       handleSearch(); // refresh the pending list
     } catch (err) {

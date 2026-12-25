@@ -145,4 +145,37 @@ class ReportFiguresTest extends TestCase
             $this->getJson("/api/sales-reports/summary/deliveries?layout=$layout")->assertOk();
         }
     }
+
+    public function test_purchase_tax_covers_invoice_entry_bills_once_and_counts_bills_not_numbers(): void
+    {
+        $supplier = fn (string $name) => $this->postJson('/api/suppliers', ['name' => $name, 'code' => strtoupper($name)])->assertCreated()->json('data.id');
+        [$mill, $loom] = [$supplier('Mill'), $supplier('Loom')];
+        $tax = DB::table('taxes')->insertGetId(['store_id' => $this->store, 'name' => 'GST 5', 'code' => 'GST5', 'rate' => 5, 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+        $lr = $this->postJson('/api/transport-entries', ['lr_no' => 'LR-1'])->assertCreated()->json('data.id');
+        $enter = fn (string $no) => $this->postJson('/api/invoices', ['transportEntryId' => $lr, 'supplierId' => $mill, 'invoiceNo' => $no, 'invoiceDate' => '2026-12-20', 'entryDate' => '2026-12-20',
+            'baseAmount' => 1500, 'discount' => 100, 'taxCharges' => 105, 'netAmount' => 1505, 'items' => [
+                ['type' => 'Amount', 'amountOn' => 1000, 'disPerc' => 10, 'discount' => 100, 'taxId' => $tax, 'taxPerc' => 5, 'netAmount' => 945],
+                ['type' => 'Amount', 'amountOn' => 500, 'discount' => 0, 'taxId' => null, 'taxPerc' => 12, 'netAmount' => 560]]])->assertCreated()->json('data.id');
+        $enter('B-1');
+        DB::table('purchase_invoices')->where('id', $enter('B-2'))->update(['status' => 'CANCELLED']);
+        // An invoice read from a picture keeps both its product lines and its amounts by tax.
+        $read = $enter('B-3');
+        DB::table('purchase_invoice_items')->insert(['purchase_invoice_id' => $read, 'product_id' => Product::value('id'), 'quantity' => 1, 'rate' => 200,
+            'tax_id' => $tax, 'tax_amount' => 10, 'total' => 210, 'created_at' => now(), 'updated_at' => now()]);
+        // Two suppliers' bills with one number.
+        foreach ([$mill, $loom] as $from) {
+            DB::table('direct_purchases')->insert(['store_id' => $this->store, 'supplier_id' => $from, 'purchase_no' => "DP-$from", 'invoice_no' => '77', 'purchase_date' => '2026-12-21',
+                'bill_value' => 100, 'tax_lines' => json_encode([['taxTypeName' => 'GST 5', 'taxPerc' => 5, 'taxValue' => 100, 'taxAmount' => 5]]), 'created_at' => now(), 'updated_at' => now()]);
+        }
+
+        $rows = collect($this->getJson('/api/warehouse-reports/data/purchase_tax?all=true')->assertOk()->json('data'));
+        $of = fn (string $no) => $rows->where('bill_no', $no)->map(fn ($row) => [$row['tax_name'], (float) $row['rate'], (float) $row['taxable'], (float) $row['tax']])->values()->all();
+        $this->assertSame([['GST 5', 5.0, 900.0, 45.0], ['-', 12.0, 500.0, 60.0]], $of('B-1'));
+        $this->assertSame([], $of('B-2'));
+        $this->assertSame([['GST 5', 5.0, 200.0, 10.0]], $of('B-3'));
+        $this->assertArrayNotHasKey('document', $rows->first());
+
+        $five = collect($this->getJson('/api/warehouse-reports/data/purchase_tax_summary?all=true')->assertOk()->json('data'))->firstWhere('rate', 5);
+        $this->assertEquals([4, 1300, 65], [$five['bills'], $five['taxable'], $five['tax']]);
+    }
 }

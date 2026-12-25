@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import StoreTransfers from "@/features/store/StoreTransfers";
 import StockOutward from "@/features/warehouse/stock/StockOutward";
 import api from "@/shared/api/apiClient";
+import { handleEnterKeyNavigation } from "@/shared/utils/enterToNextField";
 
 const user = vi.hoisted(() => ({ current: { id: 5, store_id: 2 } }));
 vi.mock("react-redux", () => ({ useSelector: (selector) => selector({ auth: { user: user.current } }) }));
@@ -67,4 +68,23 @@ it("dispatches scanned stock with a time-ordered transfer key, refusing more tha
     transfer_key: expect.stringMatching(/^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/),
   })));
   expect(await screen.findByText(/TRF-1 is in transit to Branch/)).toBeInTheDocument();
+});
+
+it("adds every scan: Enter stays in the scan box inside the app layout", async () => {
+  user.current = { id: 4, store_id: 1 };
+  // jsdom lays nothing out, so the layout helper would see every field as hidden and do nothing.
+  const rects = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{ width: 10, height: 10 }]);
+  api.get.mockImplementation(async (url) => ({ data: { data: url === "/stock-outwards/destinations" ? []
+    : { id: 9, variantId: 90, name: "Cotton Shirt", code: "SHIRT", barcode: "AC00001", stock_qty: 5, final_price: 399 } } }));
+  render(<MemoryRouter><main data-enter-scope="true" onKeyDownCapture={handleEnterKeyNavigation}><StockOutward /></main></MemoryRouter>);
+  const scan = screen.getByLabelText("Scan or type a barcode / product code");
+  for (const count of ["1", "2"]) {
+    scan.focus();
+    fireEvent.change(scan, { target: { value: "AC00001" } });
+    // A key the layout leaves alone goes on to submit the form, as the browser does.
+    if (fireEvent.keyDown(scan, { key: "Enter" })) fireEvent.submit(scan.closest("form"));
+    await waitFor(() => expect(screen.getByLabelText("Quantity Cotton Shirt")).toHaveValue(Number(count)));
+    expect(scan).toHaveFocus();
+  }
+  rects.mockRestore();
 });

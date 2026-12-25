@@ -125,7 +125,7 @@ const CustomerOrderList = () => {
     setConfirm({ open: false, id: null, name: "" });
     try {
       await api.delete(`/customer-orders/${id}`);
-      toast.success(`Order "${name}" deleted successfully.`);
+      toast.success(`Order "${name}" deleted.`);
       fetchOrders();
     } catch (err) {
       toast.error(err?.response?.data?.message || "Failed to delete order");

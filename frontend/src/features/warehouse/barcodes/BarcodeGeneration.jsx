@@ -15,6 +15,7 @@ import PageHeader from "@/shared/components/PageHeader";
 import OpenFromDashboard from "@/features/warehouse/OpenFromDashboard";
 import AsyncSearchSelect from "@/shared/components/AsyncSearchSelect";
 import matchLabelRows from "./utils/matchLabelRows";
+import { labelledPurchaseStatus } from "./utils/labelledPurchaseStatus";
 import { usePrintContext } from "@/features/printing/context/PrintContext";
 import { buildCode39SvgMarkup } from "@/features/sales/customisation/utils/salesReceiptCustomisation";
 import {
@@ -2665,7 +2666,7 @@ const BarcodeGeneration = () => {
     try {
       if (directPurchaseId) {
         await api.put(`/direct-purchases/${directPurchaseId}`, {
-          invoiceWorkflowStatus: "invoice_progress",
+          invoiceWorkflowStatus: await labelledPurchaseStatus(api, directPurchaseId),
         });
       } else {
         await api.put(`/transport-entries/${transportEntryId}`, {

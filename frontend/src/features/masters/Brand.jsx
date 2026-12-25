@@ -216,7 +216,7 @@ const Brand = ({ initialCreate = false }) => {
       if (currentId) {
         await api.put(`/brands/${currentId}`, payload);
         initialFormRef.current = { id: currentId, sig: buildBrandSig(currentState) };
-        toast.success("Brand updated successfully");
+        toast.success("Brand updated");
       } else {
         const res = await api.post("/brands", payload);
         const newId = res.data.data.id;
@@ -224,7 +224,7 @@ const Brand = ({ initialCreate = false }) => {
         setCode(savedCode);
         setCurrentId(newId);
         initialFormRef.current = { id: newId, sig: buildBrandSig({ ...currentState, code: savedCode }) };
-        toast.success("Brand created successfully");
+        toast.success("Brand saved");
       }
     } catch (err) {
       toast.error(apiErrorMessage(err));
