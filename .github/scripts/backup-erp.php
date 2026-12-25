@@ -10,9 +10,26 @@ if (! is_string($directory) || ! is_file($directory.'/artisan')) {
     throw new RuntimeException('ERP directory was not verified.');
 }
 chdir($directory);
-require 'vendor/autoload.php';
-$app = require 'bootstrap/app.php';
+// Another company on the same files (docs/deployment.md): its own folder says which database is saved.
+$tenant = getenv('ERP_DEPLOY_TENANT_DIR') ?: null;
+if ($tenant !== null) {
+    // Checked here too: without its .env the tenant bootstrap stops quietly, and that must not look like a saved database.
+    if (! is_file($tenant.'/.env') || ! is_file($tenant.'/bootstrap.php')) {
+        throw new RuntimeException('The company folder has no .env or bootstrap.php.');
+    }
+    require $tenant.'/bootstrap.php';
+    $app = tenant_boot();
+} else {
+    require 'vendor/autoload.php';
+    $app = require 'bootstrap/app.php';
+}
 $app->make(Kernel::class)->bootstrap();
+// The framework's own handler shows an error and then ends with code 0, which the deploy reads as "saved". Any error must
+// end with code 1, so the deploy stops. The log of the job is public: only the message goes there.
+set_exception_handler(static function (Throwable $exception): void {
+    fwrite(STDERR, ($exception instanceof RuntimeException ? $exception->getMessage() : get_class($exception))."\n");
+    exit(1);
+});
 $connection = config('database.connections.'.config('database.default'));
 if (! in_array($connection['driver'] ?? '', ['mysql', 'mariadb'], true)) {
     throw new RuntimeException('Deployment backup requires MySQL or MariaDB.');
@@ -30,7 +47,9 @@ foreach (['host', 'port', 'username', 'password'] as $name) {
     $option = $name === 'username' ? 'user' : $name;
     $options .= $option.'="'.$escape((string) ($connection[$name] ?? '')).'"'."\n";
 }
-$path = $recovery.'/database-'.gmdate('YmdHis').'-'.bin2hex(random_bytes(4)).'.sql.gz';
+// "database-<date>" is the main site, "database-<site>-<date>" another company.
+$site = $tenant === null ? '' : preg_replace('/[^a-zA-Z0-9.-]/', '_', basename(dirname($tenant))).'-';
+$path = $recovery.'/database-'.$site.gmdate('YmdHis').'-'.bin2hex(random_bytes(4)).'.sql.gz';
 $output = null;
 try {
     if ($optionsFile === false || file_put_contents($optionsFile, $options) === false) {
@@ -57,7 +76,16 @@ try {
     }
     chmod($path, 0600);
     file_put_contents($path.'.sha256', hash_file('sha256', $path)."\n");
-    echo "Private database backup completed before deployment.\n";
+    if ($site !== '') {
+        // A company's older copies: the last 10 are kept.
+        $copies = glob($recovery.'/database-'.$site.'[0-9]*.sql.gz') ?: [];
+        rsort($copies);
+        foreach (array_slice($copies, 10) as $old) {
+            unlink($old);
+            @unlink($old.'.sha256');
+        }
+    }
+    echo 'Private database backup completed before deployment'.($site === '' ? '' : ' for '.rtrim($site, '-')).".\n";
 } catch (Throwable $exception) {
     if (is_resource($output)) {
         gzclose($output);

@@ -56,6 +56,16 @@ LOWPRI=()
 command -v nice >/dev/null 2>&1 && LOWPRI+=(nice -n 19)
 command -v ionice >/dev/null 2>&1 && LOWPRI+=(ionice -c3)
 ${LOWPRI[@]+"${LOWPRI[@]}"} "$PHP" "$RECOVERY_DIR/backup-erp.php"
+# The other companies on these files have their own databases, and each one is migrated further down. All are saved here,
+# before anything is changed: when one cannot be saved the deploy stops now and every site keeps running as it was.
+for TENANT_ARTISAN in "$HOME"/domains/*/tenant/artisan; do
+  [ -f "$TENANT_ARTISAN" ] || continue
+  TENANT_DIR=$(dirname "$TENANT_ARTISAN")
+  if ! ERP_DEPLOY_TENANT_DIR="$TENANT_DIR" ${LOWPRI[@]+"${LOWPRI[@]}"} "$PHP" "$RECOVERY_DIR/backup-erp.php"; then
+    echo "::error::The database of $(basename "$(dirname "$TENANT_DIR")") could not be saved, so nothing was deployed"
+    exit 1
+  fi
+done
 CODE_BACKUP="$RECOVERY_DIR/code-$(date -u +%Y%m%dT%H%M%SZ)-$$.tar.gz"
 ${LOWPRI[@]+"${LOWPRI[@]}"} tar -czf "$CODE_BACKUP" --exclude='./.env' --exclude='./.env.*' --exclude='./storage' --exclude='./bootstrap/cache/*.php' --exclude='./vendor' --exclude='./.git' --exclude='./node_modules' --exclude='./deploy.zip' --exclude='./deploy.tar.gz' -C "$APP_DIR" .
 test -s "$CODE_BACKUP"
