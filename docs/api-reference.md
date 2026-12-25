@@ -1,6 +1,6 @@
 # API reference
 
-Every endpoint under `/api`, grouped by module (808 endpoints). Generated from
+Every endpoint under `/api`, grouped by module (806 endpoints). Generated from
 `php artisan route:list --sort=definition --json`; regenerate it after changing routes.
 
 - Each signed-in endpoint is also served under `/api/v1/...` with the same behaviour.
@@ -23,9 +23,9 @@ Every endpoint under `/api`, grouped by module (808 endpoints). Generated from
 - [Other](#other) (1)
 - [Platform](#platform) (29)
 - [Sales](#sales) (137)
-- [Settings](#settings) (94)
+- [Settings](#settings) (90)
 - [Store](#store) (32)
-- [Warehouse](#warehouse) (62)
+- [Warehouse](#warehouse) (64)
 
 ## Analytical
 
@@ -763,10 +763,6 @@ Every endpoint under `/api`, grouped by module (808 endpoints). Generated from
 | POST | `/api/user-access/groups` | UserAccessController@groupsStore | yes |
 | PUT | `/api/user-access/groups/{id}` | UserAccessController@groupsUpdate | yes |
 | DELETE | `/api/user-access/groups/{id}` | UserAccessController@groupsDestroy | yes |
-| GET | `/api/user-access/store-groups` | UserAccessController@storeGroupsIndex | yes |
-| POST | `/api/user-access/store-groups` | UserAccessController@storeGroupsStore | yes |
-| PUT | `/api/user-access/store-groups/{id}` | UserAccessController@storeGroupsUpdate | yes |
-| DELETE | `/api/user-access/store-groups/{id}` | UserAccessController@storeGroupsDestroy | yes |
 | POST | `/api/user-access/{id}/force-logout` | UserAccessController@forceLogout | yes |
 | GET | `/api/user-access` | UserAccessController@index | yes |
 | POST | `/api/user-access` | UserAccessController@store | yes |
@@ -848,6 +844,8 @@ Every endpoint under `/api`, grouped by module (808 endpoints). Generated from
 | GET | `/api/transport-entries/duplicates` | TransportEntryController@duplicates | yes |
 | POST | `/api/transport-entries/{id}/attachments` | TransportEntryController@storeAttachment | yes |
 | DELETE | `/api/transport-entries/attachments/{attId}` | TransportEntryController@destroyAttachment | yes |
+| GET | `/api/transport-entries/attachments/{attId}` | TransportEntryController@downloadAttachment | yes |
+| GET | `/api/transport-entries/issues` | TransportEntryController@issues | yes |
 | GET | `/api/transport-entries/next-issue-number` | TransportEntryController@nextIssueNumber | yes |
 | GET | `/api/transport-entries/next-receipt-number` | TransportEntryController@nextReceiptNumber | yes |
 | GET | `/api/transport-entries/grouped` | TransportEntryController@groupedSummary | yes |

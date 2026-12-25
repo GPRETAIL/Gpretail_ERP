@@ -66,14 +66,24 @@ for TENANT_ARTISAN in "$HOME"/domains/*/tenant/artisan; do
     exit 1
   fi
 done
+# Every database must answer before a site is closed. Asked again further down, right before each migration.
+for SITE_ARTISAN in "$APP_DIR/artisan" "$HOME"/domains/*/tenant/artisan; do
+  [ -f "$SITE_ARTISAN" ] || continue
+  ANSWERED=0
+  for attempt in 1 2 3 4; do
+    if "$PHP" "$SITE_ARTISAN" migrate:status >/dev/null 2>&1; then ANSWERED=1; break; fi
+    sleep $((attempt * 5))
+  done
+  [ "$ANSWERED" = "1" ] || { echo "::error::A database did not answer ($SITE_ARTISAN), so nothing was deployed"; exit 1; }
+done
 CODE_BACKUP="$RECOVERY_DIR/code-$(date -u +%Y%m%dT%H%M%SZ)-$$.tar.gz"
 ${LOWPRI[@]+"${LOWPRI[@]}"} tar -czf "$CODE_BACKUP" --exclude='./.env' --exclude='./.env.*' --exclude='./storage' --exclude='./bootstrap/cache/*.php' --exclude='./vendor' --exclude='./.git' --exclude='./node_modules' --exclude='./deploy.zip' --exclude='./deploy.tar.gz' -C "$APP_DIR" .
 test -s "$CODE_BACKUP"
 "$PHP" artisan down --retry=60
-# A failed step after "down" must not leave the shop on the maintenance page. The new code is already unpacked, so
-# bring the site back up and still fail the job, so the failure is seen. (A migrate that broke halfway is the one case
-# where this is not wanted: the next block marks that case and keeps the site down.)
-KEEP_DOWN=1 # until the licence trust check below has passed: a failed trust check must never reopen the site
+# The new code is already unpacked after this. Until the trust check has passed and EVERY database (this one and each
+# company's) is up to date with that code, a failure keeps the sites closed: new code on an old database fails on real
+# bills. After that a failed step (a cache) reopens them and still fails the job, so the failure is seen.
+KEEP_DOWN=1
 on_fail() {
   status=$?
   trap - ERR
@@ -89,7 +99,6 @@ trap on_fail ERR
 (umask 022; tar -xzf "$ARCHIVE")
 "$PHP" artisan config:clear
 "$PHP" artisan platform:verify-trust
-KEEP_DOWN=0
 # The database is sometimes unreachable for a moment on shared hosting ([2002]). Retry the connection, never a migration
 # that has started: only a run that could not connect at all is repeated.
 REACHED=0
@@ -104,18 +113,11 @@ if [ "$REACHED" != "1" ]; then
   echo '::error::The database could not be reached after 4 tries (nothing was migrated)'
   false
 fi
-KEEP_DOWN=1
 "$PHP" artisan migrate --force --no-interaction
-KEEP_DOWN=0
-"$PHP" artisan config:cache
-"$PHP" artisan route:cache
-"$PHP" artisan view:cache
-"$PHP" artisan queue:restart
 # Other companies run on these same files, each with its own database (docs/deployment.md, "Another company on the
 # same files"). They are in maintenance mode too while this runs (their index.php follows this site's maintenance
 # file), so each one is brought up to date here, before the site is opened. A failure keeps everything in maintenance
 # mode, like a failed migration above, because a database that is half migrated needs a person to look at it.
-KEEP_DOWN=1
 for TENANT_ARTISAN in "$HOME"/domains/*/tenant/artisan; do
   [ -f "$TENANT_ARTISAN" ] || continue
   TENANT_DIR=$(dirname "$TENANT_ARTISAN")
@@ -140,22 +142,41 @@ for TENANT_ARTISAN in "$HOME"/domains/*/tenant/artisan; do
   if [ -f "$TENANT_DIR/storage/config-cache.php" ]; then "$PHP" "$TENANT_ARTISAN" config:cache; fi
 done
 KEEP_DOWN=0
+"$PHP" artisan config:cache
+"$PHP" artisan route:cache
+"$PHP" artisan view:cache
+"$PHP" artisan queue:restart
 "$PHP" artisan up
-# /api/health answers 503 in maintenance mode and 200 when the app is live (/up serves the web page either way). One slow
-# answer must not take a healthy site down again (run #459: the host stalled for a few minutes right after the deploy),
-# so it is asked up to 4 times before the site is put back into maintenance.
-LIVE=0
-for attempt in 1 2 3 4; do
-  if curl --fail --silent --show-error --max-time 20 https://dev.gpsoftware.in/api/health >/dev/null; then
-    LIVE=1
-    break
-  fi
-  sleep 15
+# /api/health answers 200 when the app and its database are live, and 503 in maintenance mode or when the database is
+# away (/up serves the web page either way). One slow answer must not take a healthy site down again (run #459: the host
+# stalled for a few minutes right after the deploy), so it is asked up to 4 times.
+site_is_live() { # $1 = site; leaves its last answer in ANSWER
+  for attempt in 1 2 3 4; do
+    ANSWER=$(curl --silent --show-error --max-time 20 "https://$1/api/health" || true)
+    case "$ANSWER" in *'"status":"UP"'*) return 0 ;; esac
+    sleep 15
+  done
+  return 1
+}
+trap - ERR
+if ! site_is_live dev.gpsoftware.in; then
+  case "$ANSWER" in
+    # Closing the site does not bring a database back, and it would then stay closed after the host has recovered.
+    *'"database":"DOWN"'*) echo '::error::The new version is live, but its database does not answer. The site was left open' ;;
+    *) "$PHP" artisan down --retry=60
+       echo '::error::The site did not answer /api/health after 4 tries; it was put back into maintenance mode' ;;
+  esac
+  exit 1
+fi
+# The company sites run on the same code, so a fault in one is its own (settings, database): the others stay open.
+FAILED_SITES=''
+for TENANT_ARTISAN in "$HOME"/domains/*/tenant/artisan; do
+  [ -f "$TENANT_ARTISAN" ] || continue
+  TENANT_SITE=$(basename "$(dirname "$(dirname "$TENANT_ARTISAN")")")
+  if site_is_live "$TENANT_SITE"; then echo "Company site $TENANT_SITE: live"; else FAILED_SITES="$FAILED_SITES $TENANT_SITE"; fi
 done
-if [ "$LIVE" != "1" ]; then
-  trap - ERR
-  "$PHP" artisan down --retry=60
-  echo '::error::The site did not answer /api/health after 4 tries; it was put back into maintenance mode'
+if [ -n "$FAILED_SITES" ]; then
+  echo "::error::The new version is live, but these company sites do not answer /api/health:$FAILED_SITES"
   exit 1
 fi
 rm -- "$ARCHIVE" "$RECOVERY_DIR/backup-erp.php"

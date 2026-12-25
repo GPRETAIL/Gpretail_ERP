@@ -18,17 +18,20 @@ Runs on every push and pull request to `main`. Only a push to `main` deploys.
 ## What the deploy script does on the server
 
 1. Backs up the database (`backup-erp.php`), the database of every other company on the same files, and the current
-   code. If one database cannot be saved, the deploy stops here: nothing was changed and every site keeps running.
+   code. Before anything is closed it also asks every database for its migration status, up to 4 times. If one cannot be
+   saved or does not answer, the deploy stops here: nothing was changed and every site keeps running.
 2. Puts the site in maintenance mode, then unpacks the release over the app folder.
 3. Runs `platform:verify-trust`. If it fails, the site stays in maintenance mode on purpose.
-4. Asks the database for its migration status up to 4 times (5, 10, 15 and 20 seconds apart). If it never
-   answers, nothing is migrated and the site is brought back up on the new code.
-5. Runs `migrate --force`. If it fails, the site stays in maintenance mode, because a migration that stopped
-   part way needs a person to look at it.
-6. Rebuilds the config, route and view caches and restarts the queue. A failure here brings the site back up.
-7. Brings the site up, then asks `/api/health` up to 4 times, 15 seconds apart. `/api/health` answers 503 in
-   maintenance mode and 200 when the app is live (`/up` serves the web page either way). If it never answers
-   200, the site goes back into maintenance mode.
+4. Asks the database for its migration status again, up to 4 times (5, 10, 15 and 20 seconds apart), then runs
+   `migrate --force`.
+5. Does the same for every other company on the same files. If a database does not answer or a migration fails in step 4
+   or 5, all sites stay in maintenance mode: the new code is already in place, and it must not run on an old database.
+6. Rebuilds the config, route and view caches and restarts the queue. A failure here brings the sites back up, because
+   every database matches the code by then.
+7. Brings the sites up, then asks `/api/health` of the main site and of each company site up to 4 times, 15 seconds apart.
+   It answers 200 when the app and its database are live, and 503 in maintenance mode or when the database is away (`/up`
+   serves the web page either way). If the main site does not answer, it goes back into maintenance mode, unless the answer
+   says that only the database is away. A company site that does not answer fails the job, and the others stay open.
 
 Any failure after step 2 fails the job, so a red run means the release needs a look even when the site came
 back up. See "Rollback" below.
@@ -208,12 +211,13 @@ Google sign-in only signs in a user whose email already exists on that site. It 
 - **Error alerts:** errors reach admins' notification bell by themselves (`ops:error-alerts` runs from
   the cron). To get them by email too, set `OPS_ALERT_EMAIL` and the `MAIL_*` settings in the server's `.env`.
 - **Downtime:** set up an external uptime monitor (any free one that checks every 5 minutes or faster), because a
-  site that is down can't send its own alert. Watch these three addresses, and alert when a check fails twice in
+  site that is down can't send its own alert. Watch these addresses, and alert when a check fails twice in
   a row (one slow answer is common on shared hosting):
 
   | Address | Healthy answer | A failure means |
   |---|---|---|
-  | `https://dev.gpsoftware.in/api/health` | 200 and the text `"scheduler":"running"` | Down, in maintenance mode (503), or the cron stopped |
+  | `https://dev.gpsoftware.in/api/health` | 200 and the text `"scheduler":"running"` | Down, in maintenance mode (503), its database does not answer (503 and `"database":"DOWN"`), or the cron stopped |
+  | `https://vbbs.gpsoftware.in/api/health`, and the same for each company site | 200 and the text `"scheduler":"running"` | The same, for that company only |
   | `https://admin.gpsoftware.in/api/health` | 200 and the texts `"scheduler":"running"` and `"queue":"running"` | Vynerix Admin is down or its cron or queue stopped |
   | `https://remote.gpsoftware.in/` | 200 and the text `Vynerix Remote Tool` | The remote support tool is down, or its DNS points somewhere else |
 
@@ -252,15 +256,18 @@ Work from the least to the most drastic step, and stop as soon as the site is he
 `PHP=/opt/alt/php84/usr/bin/php`.
 
 **1. The site shows the maintenance page after a failed deploy.** Read the red step in the GitHub Actions run.
-- A database that could not be reached, or a cache step: the script has already brought the site back up.
-  Re-run the failed jobs once the database answers.
+- "nothing was deployed" in the message: the sites are open on the old version. Re-run the failed jobs once the database
+  answers.
+- A cache step failed: the script has already brought the sites back up. Re-run the failed jobs.
+- A database stopped answering after the sites were closed: they are held in maintenance. Re-run the failed jobs.
 - `platform:verify-trust` or `migrate` failed: the site is held in maintenance on purpose. Fix the cause, then
   re-run the jobs, or bring the site up by hand with `$PHP artisan up` only when you are sure the database
   matches the code that is on the server.
 
 **2. A release is live but wrong.** Redeploy the last good commit. This is the safest way, because it rebuilds
 the full package (code, `vendor/` and the frontend) in one go:
-- GitHub > Actions > the last green run > **Re-run all jobs**, or
+- GitHub > Actions > the last green run > **Re-run all jobs** (its check for known weak packages can stop an old release:
+  then use step 3), or
 - `git revert <bad commit>` and push.
 
 **3. GitHub is not available, or a deploy is needed in minutes.** Roll the code back from the archive the last

@@ -9,4 +9,9 @@ define('ARTISAN_BINARY', __FILE__);
 
 require __DIR__.'/bootstrap.php';
 
+// While the shared code is being replaced this company's own database may not match it yet: skip the minute's jobs.
+if (($argv[1] ?? '') === 'schedule:run' && is_file(APP_DIR.'/storage/framework/down')) {
+    exit(0);
+}
+
 exit(tenant_boot()->handleCommand(new ArgvInput));

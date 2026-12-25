@@ -43,6 +43,7 @@ APP_DEBUG=false
 APP_TIMEZONE=Asia/Kolkata
 APP_URL=https://$SITE
 LOG_CHANNEL=stack
+LOG_STACK=daily
 LOG_LEVEL=warning
 DB_CONNECTION=mysql
 DB_HOST=127.0.0.1
