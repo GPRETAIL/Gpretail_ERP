@@ -34,6 +34,8 @@ const DEFAULT_RANGED_TAX_ITEMS = [
     },
   ];
 
+const HINT_SX = { fontSize: TYPE.small, color: "text.secondary", ml: "40%", mt: -0.5 };
+
 const TaxForm = () => {
   const [rangedTaxItems, setRangedTaxItems] = useState(() => DEFAULT_RANGED_TAX_ITEMS.map(row => ({ ...row })));
 
@@ -64,6 +66,8 @@ const TaxForm = () => {
     taxCharges: "",
     isSalesTax: false,
     isPurchaseTax: false,
+    salesPriceIncludesTax: false,
+    purchaseCostIncludesTax: false,
     isDisabled: false,
     taxPercentage: 0,
     extraFields: {},
@@ -80,6 +84,8 @@ const TaxForm = () => {
         taxCharges: value,
         isSalesTax: false,
         isPurchaseTax: false,
+    salesPriceIncludesTax: false,
+    purchaseCostIncludesTax: false,
         isDisabled: false,
         taxPercentage: 0,
         extraFields: {},
@@ -179,6 +185,8 @@ const TaxForm = () => {
           taxPercentage: payload.taxPercentage,
           is_sales_tax: payload.isSalesTax,
           is_purchase_tax: payload.isPurchaseTax,
+          sales_price_includes_tax: payload.salesPriceIncludesTax,
+          purchase_cost_includes_tax: payload.purchaseCostIncludesTax,
           is_disabled: payload.isDisabled,
           extra_fields: payload.extraFields,
           company_id: payload.companyId,
@@ -187,7 +195,7 @@ const TaxForm = () => {
           id: taxCode,
           sig: normalizeFormSignature({ formData, rangedTaxItems, storeId }),
         };
-        toast.success("Tax record updated successfully!");
+        toast.success("Tax saved");
       } else {
         await api.post("/taxes", {
           tax_code: payload.taxCode,
@@ -196,17 +204,21 @@ const TaxForm = () => {
           taxPercentage: payload.taxPercentage,
           is_sales_tax: payload.isSalesTax,
           is_purchase_tax: payload.isPurchaseTax,
+          sales_price_includes_tax: payload.salesPriceIncludesTax,
+          purchase_cost_includes_tax: payload.purchaseCostIncludesTax,
           is_disabled: payload.isDisabled,
           extra_fields: payload.extraFields,
           company_id: payload.companyId,
         });
-        toast.success("Tax record saved successfully!");
+        toast.success("Tax saved");
         setFormData({
           taxCode: "",
           name: "",
           taxCharges: "",
           isSalesTax: false,
           isPurchaseTax: false,
+    salesPriceIncludesTax: false,
+    purchaseCostIncludesTax: false,
           isDisabled: false,
           taxPercentage: 0,
           extraFields: {},
@@ -253,6 +265,8 @@ const TaxForm = () => {
           taxCharges: t.tax_type ?? t.type ?? "GST",
           isSalesTax: t.is_sales_tax ?? true,
           isPurchaseTax: t.is_purchase_tax ?? true,
+          salesPriceIncludesTax: Boolean(t.sales_price_includes_tax),
+          purchaseCostIncludesTax: Boolean(t.purchase_cost_includes_tax),
           isDisabled: t.is_disabled ?? (t.is_active === false),
           taxPercentage: t.tax_percentage ?? t.rate ?? 0,
           extraFields: t.extra_fields || {
@@ -476,6 +490,19 @@ const TaxForm = () => {
               )}
 
               <CheckboxInput
+                label="Sales price includes tax"
+                name="salesPriceIncludesTax"
+                checked={formData.salesPriceIncludesTax}
+                onChange={handleChange}
+                disabled={isView}
+              />
+              <Typography sx={HINT_SX}>
+                {formData.salesPriceIncludesTax
+                  ? "New bills treat the selling price as the full amount the customer pays, tax inside it."
+                  : "New bills add the tax on top of the selling price."}
+              </Typography>
+
+              <CheckboxInput
                 label="Purchase Tax"
                 name="isPurchaseTax"
                 checked={formData.isPurchaseTax}
@@ -487,6 +514,18 @@ const TaxForm = () => {
                   {errors.purchaseTax}
                 </Typography>
               )}
+              <CheckboxInput
+                label="Purchase cost includes tax"
+                name="purchaseCostIncludesTax"
+                checked={formData.purchaseCostIncludesTax}
+                onChange={handleChange}
+                disabled={isView}
+              />
+              <Typography sx={HINT_SX}>
+                {formData.purchaseCostIncludesTax
+                  ? "New purchases take the tax out of the cost you type. Stock keeps the cost without tax."
+                  : "New purchases add the tax on top of the cost you type."}
+              </Typography>
               <CheckboxInput
                 label="Disable"
                 name="isDisabled"

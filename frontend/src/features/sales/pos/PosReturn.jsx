@@ -297,6 +297,7 @@ const PosReturn = () => {
         returnedQty: isStandalone ? 0 : Math.max(0, toInt(item.returnedQty, 0)),
         price: Math.max(0, toNum(item.price, 0)),
         tax: Math.max(0, toNum(item.tax, 0)),
+        taxInclusive: Boolean(item.taxInclusive),
         cost: item.cost == null ? null : Math.max(0, toNum(item.cost, 0)), // Not sent to a role that may not see costs.
         ...(isStandalone ? {} : billLineMoney(item)),
       };
@@ -551,6 +552,7 @@ const PosReturn = () => {
         maxQty: line.maxQty,
         price: line.price,
         tax: line.tax,
+        taxInclusive: Boolean(line.taxInclusive),
       })),
       ...(typeof approvalToken === "string" ? { approvalToken } : {}),
     };
@@ -705,6 +707,7 @@ const PosReturn = () => {
                   value={billLookup}
                   onChange={(e) => setBillLookup(e.target.value)}
                   onKeyDown={handleBillKeyDown}
+                  slotProps={{ htmlInput: { "data-enter-ignore": "true" } }}
                   placeholder="Bill (SB/…) or product barcode"
                   size="small"
                   fullWidth

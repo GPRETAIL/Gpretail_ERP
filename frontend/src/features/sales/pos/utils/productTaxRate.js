@@ -8,3 +8,7 @@ export default function productTaxRate(product) {
   const number = Number(rate);
   return Number.isFinite(number) && number > 0 ? number : 0;
 }
+
+/** True when the product's sales tax is already inside its price (Master > Tax > Sales price includes tax). */
+export const priceIncludesTax = (product) =>
+  Boolean((product?.sales_tax ?? product?.salesTax ?? product?.tax)?.sales_price_includes_tax);

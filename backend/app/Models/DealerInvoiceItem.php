@@ -20,6 +20,7 @@ class DealerInvoiceItem extends Model
         'price',
         'discount',
         'tax_amount',
+        'tax_inclusive',
         'total',
     ];
 
@@ -31,6 +32,7 @@ class DealerInvoiceItem extends Model
             'price' => 'decimal:2',
             'discount' => 'decimal:2',
             'tax_amount' => 'decimal:2',
+            'tax_inclusive' => 'boolean',
             'total' => 'decimal:2',
         ];
     }

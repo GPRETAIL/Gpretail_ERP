@@ -19,6 +19,7 @@ export async function fetchServiceRows() {
       tax: Number(service.tax_rate || 0),
       taxName: service.tax_name || "",
       taxType: service.tax_type || "",
+      taxInclusive: Boolean(service.tax_inclusive),
       hsnCode: service.hsn_code || "",
       isService: true,
     }));

@@ -75,7 +75,7 @@ class ApprovalService
      *
      * @return array{max_percent: float, lines: array<int, array<string, mixed>>}
      */
-    public function basketDiscount(array $items, Collection $products, Collection $barcodes, ?Collection $customerPrices = null): array
+    public function basketDiscount(array $items, Collection $products, Collection $barcodes, ?Collection $customerPrices = null, bool $pricesIncludeTax = false): array
     {
         $lines = [];
         $max = 0.0;
@@ -91,6 +91,16 @@ class ApprovalService
             $qty = max(0.0001, (float) ($item['qty'] ?? 0));
             $effective = ((float) ($item['price'] ?? 0) * $qty - (float) ($item['discount'] ?? 0)) / $qty;
             $percent = $reference > 0 ? max(0, round((1 - $effective / $reference) * 100, 2)) : 0.0;
+            // Leaving the tax out, or saying the price already has it, gives money away too: what the customer pays is
+            // compared with what the product's own tax makes them pay. Only checked when the caller loaded the taxes.
+            if ($reference > 0 && $product?->relationLoaded('tax') && isset($item['tax'])) {
+                // The lowest of the product's own rates: a slab rate can differ between the label's and the product's price.
+                $own = $pricesIncludeTax ? 1 : (collect([$product->salesTax, $product->tax])->filter()
+                    ->flatMap(fn ($tax) => $tax->sales_price_includes_tax ? [1] : [1 + $tax->rateForPrice($effective) / 100, 1 + $tax->rateForPrice((float) $product->selling_price) / 100])
+                    ->min() ?? 1);
+                $billed = $pricesIncludeTax || filter_var($item['taxInclusive'] ?? false, FILTER_VALIDATE_BOOLEAN) ? 1 : 1 + (float) $item['tax'] / 100;
+                $percent = max($percent, round((1 - ($effective * $billed) / ($reference * $own)) * 100, 2));
+            }
             $max = max($max, $percent);
             if ($percent > 0) {
                 $lines[] = ['index' => $index, 'product' => $product?->name, 'reference_price' => round($reference, 2), 'unit_price' => round($effective, 2), 'qty' => $qty, 'discount_percent' => $percent];

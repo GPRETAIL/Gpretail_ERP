@@ -42,12 +42,18 @@ export const round2 = (value) => Math.round((toNum(value, 0) + Number.EPSILON) *
  * One bill line the way the server saves it: the discount comes off the price first (never more than the price), then tax is
  * worked out on what is left, each step rounded to the paisa. `tax` is the rate in percent.
  */
-export const lineAmounts = ({ qty, price, discount = 0, tax = 0 }) => {
+export const lineAmounts = ({ qty, price, discount = 0, tax = 0, taxInclusive = false }) => {
   const gross = round2(Math.max(0, toNum(qty, 0)) * Math.max(0, toNum(price, 0)));
   const off = Math.min(round2(Math.max(0, toNum(discount, 0))), gross);
-  const taxable = round2(gross - off);
-  const taxAmount = round2((taxable * Math.max(0, toNum(tax, 0))) / 100);
-  return { gross, discount: off, taxable, taxAmount, total: round2(taxable + taxAmount) };
+  const value = round2(gross - off);
+  const rate = Math.max(0, toNum(tax, 0)) / 100;
+  if (taxInclusive) {
+    // The price already has the tax in it (Master > Tax): the customer pays the price and the tax is taken out of it.
+    const included = round2(value - value / (1 + rate));
+    return { gross, discount: off, taxable: round2(value - included), taxAmount: included, total: value };
+  }
+  const taxAmount = round2(value * rate);
+  return { gross, discount: off, taxable: value, taxAmount, total: round2(value + taxAmount) };
 };
 
 export const clampReceiptCopies = (value) => {
@@ -228,7 +234,7 @@ export const getAppliedReturnItemTotal = (item) => {
   const price = Math.max(0, toNum(item?.price ?? item?.rate, 0));
   const tax = Math.max(0, toNum(item?.tax ?? item?.taxPerc, 0));
   const discount = Math.max(0, toNum(item?.discount, 0));
-  return lineAmounts({ qty, price, discount, tax }).total;
+  return lineAmounts({ qty, price, discount, tax, taxInclusive: Boolean(item?.taxInclusive) }).total;
 };
 
 export const POS_TABLE_COLS = {

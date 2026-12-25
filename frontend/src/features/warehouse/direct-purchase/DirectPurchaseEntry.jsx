@@ -7,6 +7,7 @@ import { Save, Plus, X, Search, ChevronDown, Pencil, Trash2, Eye } from "lucide-
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import api from "@/shared/api/apiClient";
+import { splitIncludedTax } from "@/shared/utils/includedTax";
 import Toast from "@/shared/components/Toast";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import SearchableSelect from "@/shared/components/SearchableSelect";
@@ -167,12 +168,19 @@ const buildTaxRow = (line, taxes) => {
   const taxPerc = parseFloat(tax?.tax_percentage) || 0;
   const taxValue = parseFloat(line.taxValue) || 0;
   const taxDiscount = parseFloat(line.taxDiscount) || 0;
-  const taxable = Math.max(0, taxValue - taxDiscount);
-  const taxAmount = taxable * (taxPerc / 100);
+  // A line keeps what its tax said when it was added, so changing the tick in Master > Tax later leaves it alone.
+  const taxInclusive = line.taxInclusive ?? Boolean(tax?.purchase_cost_includes_tax);
+  const typed = Math.max(0, taxValue - taxDiscount);
+  const included = taxInclusive ? splitIncludedTax(typed, taxPerc) : null;
+  const taxable = included ? included.net : typed;
+  const taxAmount = included ? included.tax : taxable * (taxPerc / 100);
 
   return {
     ...line,
     taxPerc,
+    taxInclusive,
+    // The value without tax: what the bill total, the books and the reports use.
+    value: included ? round2(included.net + taxDiscount) : taxValue,
     taxable,
     taxAmount,
     chargeTypeValue: line.chargeTypeValue || "",
@@ -202,6 +210,19 @@ const getOptionalFiniteNumber = (value) => {
 // eslint-disable-next-line react-refresh/only-export-components -- tested directly
 export const purchaseTaxOf = (product) =>
   Math.max(0, toFiniteNumber(product?.purchaseTax?.tax_percentage ?? product?.purchase_tax?.rate ?? product?.tax?.rate, 0));
+
+const costHasTax = (product) =>
+  Boolean((product?.purchaseTax ?? product?.purchase_tax ?? product?.tax)?.purchase_cost_includes_tax);
+
+/** True when the cost being typed has the purchase tax in it: an edited row's own way, else its tax in Master > Tax. */
+const isCostWithTax = (item, productsById) =>
+  item?.costWithTax ?? costHasTax(productsById.get(String(item?.productId || "")));
+
+/** The cost without tax of the row being typed. Stock, margin and the saved cost all use this one. */
+const costWithoutTax = (item, productsById) =>
+  isCostWithTax(item, productsById)
+    ? splitIncludedTax(item?.cost, getProductPurchaseTaxPerc(productsById, item?.productId)).net
+    : item?.cost;
 
 // Rows an edited purchase added to a list stay when the list itself arrives after them.
 const withAdded = (rows) => (prev) => {
@@ -432,6 +453,11 @@ const aggregateJumpDetails = (details = []) => {
 // eslint-disable-next-line react-refresh/only-export-components -- tested directly
 export const supplierBillValue = (item) => {
   const details = Array.isArray(item?.jumpDetails) ? item.jumpDetails : [];
+  // Typed with the tax in it: the bill is exactly that, whatever each piece's cost without tax was rounded to.
+  if (Number(item?.enteredCost) > 0) {
+    const pieces = details.length > 0 ? details.reduce((sum, detail) => sum + detail.qty, 0) : Number(item?.qty) || 0;
+    return Math.max(0, Number(item.enteredCost) * pieces - (Number(item?.discount) || 0));
+  }
   if (details.length > 0) {
     return details.reduce((sum, detail) => sum + (detail.cost * detail.qty * (1 + (detail.purchaseTaxPerc || 0) / 100)), 0);
   }
@@ -439,7 +465,8 @@ export const supplierBillValue = (item) => {
   return taxable * (1 + (Number(item?.purchaseTaxPerc) || 0) / 100);
 };
 
-const computeDirectPurchaseItem = (item, productsById) => {
+// eslint-disable-next-line react-refresh/only-export-components -- tested directly
+export const computeDirectPurchaseItem = (item, productsById) => {
   const jumpDetails = normalizeJumpDetails(item?.jumpDetails ?? item?.jumpSizes, {
     cost: item?.cost,
     marginPerc: item?.marginPerc,
@@ -483,8 +510,9 @@ const computeDirectPurchaseItem = (item, productsById) => {
   const computedPrice = round2(baseRate + (baseRate * purchaseTaxPerc) / 100);
   const explicitPrice = getOptionalFiniteNumber(item?.price);
   const explicitAmount = getOptionalFiniteNumber(item?.amount);
-  const amount = explicitAmount ?? round2(taxableAmount + (taxableAmount * purchaseTaxPerc) / 100);
   const price = explicitPrice ?? computedPrice;
+  // 4 pieces at 400 are 1,600.00: worked out from the price, not from the margin, which is rounded to two places.
+  const amount = explicitAmount ?? (discount > 0 ? round2(taxableAmount + (taxableAmount * purchaseTaxPerc) / 100) : round2(price * qty));
   const taxAmount = round2(Math.max(0, amount - taxableAmount));
   const gross = baseAmount;
 
@@ -634,7 +662,8 @@ const createEditableDraftFromItem = (item) => ({
   designNo: item?.designNo || "",
   hsnCode: item?.hsnCode || "",
   qty: toInputValue(item?.qty),
-  cost: toInputValue(item?.cost),
+  cost: toInputValue(item?.enteredCost > 0 ? item.enteredCost : item?.cost),
+  costWithTax: item?.enteredCost > 0,
   marginPerc: toInputValue(item?.marginPerc),
   price: toInputValue(item?.price),
 });
@@ -1747,7 +1776,8 @@ const DirectPurchaseEntry = () => {
           ? entry.tax_lines.map((line, index) => ({
               id: Date.now() + index,
               taxTypeId: line.taxTypeId ? String(line.taxTypeId) : line.tax_type_id ? String(line.tax_type_id) : "",
-              taxValue: String(line.taxValue ?? line.tax_value ?? ""),
+              taxValue: String(line.enteredValue ?? line.taxValue ?? line.tax_value ?? ""),
+              taxInclusive: Boolean(line.taxInclusive),
               taxDiscount: String(line.taxDiscount ?? line.tax_discount ?? ""),
               chargeTypeValue: String(line.chargeTypeValue ?? line.charge_type_value ?? line.chargeType ?? ""),
             }))
@@ -1757,6 +1787,7 @@ const DirectPurchaseEntry = () => {
                   id: Date.now(),
                   taxTypeId: entry.tax_type_id ? String(entry.tax_type_id) : "",
                   taxValue: String(entry.tax_value ?? ""),
+                  taxInclusive: false,
                   taxDiscount: String(entry.tax_discount ?? ""),
                   chargeTypeValue: String(entry.charge_type_value ?? entry.chargeType ?? ""),
                 },
@@ -1859,6 +1890,7 @@ const DirectPurchaseEntry = () => {
               hsnCode: item.hsn_code || "",
               qty: parseInt(item.qty, 10) || 0,
               cost: parseFloat(item.cost) || 0,
+              enteredCost: parseFloat(item.entered_cost) || null,
               discount: parseFloat(item.discount) || 0,
               marginPerc: parseFloat(item.margin_perc) || 0,
               ...(item.product ? { purchaseTaxPerc: purchaseTaxOf(item.product) } : {}),
@@ -1929,6 +1961,7 @@ const DirectPurchaseEntry = () => {
       hsnCode: product.hsn_code || "",
       qty: String(pending),
       cost: String(Number(line.unit_cost) || ""),
+      costWithTax: false, // The order's cost is before tax.
       price: Number(product.selling_price) > 0 ? String(Number(product.selling_price)) : "",
     }));
     showToast("info", "Check the item row, then add it.");
@@ -1949,7 +1982,7 @@ const DirectPurchaseEntry = () => {
       return;
     }
 
-    setTaxLines((prev) => [...prev, { ...taxDraft, id: Date.now() + Math.random() }]);
+    setTaxLines((prev) => [...prev, { ...taxDraft, taxInclusive: taxDraftRow.taxInclusive, id: Date.now() + Math.random() }]);
     setTaxDraft(createEmptyTaxLine());
   };
 
@@ -1981,11 +2014,12 @@ const DirectPurchaseEntry = () => {
     [products]
   );
   const currentItemFinancials = useMemo(
-    () => computeDirectPurchaseItem(currentItem, productsById),
+    () => computeDirectPurchaseItem({ ...currentItem, cost: costWithoutTax(currentItem, productsById) }, productsById),
     [currentItem, productsById]
   );
+  const currentCostWithTax = isCostWithTax(currentItem, productsById);
   const taxOptions = useMemo(() => (Array.isArray(taxes) ? taxes : []).map((tax) => formatTaxOption(tax)), [taxes]);
-  const taxDraftRow = useMemo(() => buildTaxRow(taxDraft, taxes), [taxDraft, taxes]);
+  const taxDraftRow = buildTaxRow(taxDraft, taxes);
   const taxRows = useMemo(() => (Array.isArray(taxLines) ? taxLines : []).map((line) => buildTaxRow(line, taxes)), [taxLines, taxes]);
   const calculatedItems = useMemo(
     () => (Array.isArray(items) ? items : []).map((item) => ({ ...item, ...computeDirectPurchaseItem(item, productsById) })),
@@ -2002,6 +2036,7 @@ const DirectPurchaseEntry = () => {
         updated.size = "";
       }
       if (name === "productId") {
+        updated.costWithTax = undefined; // The new product's own tax decides.
         const selectedProduct = products.find((product) => String(product.id) === String(value));
         if (selectedProduct?.hsn_code || selectedProduct?.hsn) {
           updated.hsnCode = selectedProduct.hsn_code || selectedProduct.hsn;
@@ -2022,7 +2057,7 @@ const DirectPurchaseEntry = () => {
         if (value === "") return updated;
         updated.marginPerc = toInputValue(
           computeMarginPercFromRate({
-            cost: updated.cost,
+            cost: costWithoutTax(updated, productsById),
             purchaseDiscountPerc: getProductPurchaseDiscountPerc(productsById, updated.productId),
             purchaseTaxPerc: getProductPurchaseTaxPerc(productsById, updated.productId),
             price: value,
@@ -2037,7 +2072,7 @@ const DirectPurchaseEntry = () => {
       if ((name === "cost" || name === "productId") && updated.price !== "") {
         updated.marginPerc = toInputValue(
           computeMarginPercFromRate({
-            cost: updated.cost,
+            cost: costWithoutTax(updated, productsById),
             purchaseDiscountPerc: getProductPurchaseDiscountPerc(productsById, updated.productId),
             purchaseTaxPerc: getProductPurchaseTaxPerc(productsById, updated.productId),
             price: updated.price,
@@ -2062,7 +2097,8 @@ const DirectPurchaseEntry = () => {
   };
 
   const commitItemRows = (rowsToAdd) => {
-    const normalizedRows = Array.isArray(rowsToAdd) ? rowsToAdd : [rowsToAdd];
+    const enteredCost = currentCostWithTax ? round2(currentItem.cost) : null;
+    const normalizedRows = (Array.isArray(rowsToAdd) ? rowsToAdd : [rowsToAdd]).map((row) => ({ ...row, enteredCost }));
 
     setItems((prev) => {
       const next = [...prev];
@@ -2335,7 +2371,7 @@ const DirectPurchaseEntry = () => {
   // Totals
   const taxSummary = taxRows.reduce(
     (acc, row) => ({
-      value: acc.value + (parseFloat(row.taxValue) || 0),
+      value: acc.value + row.value,
       taxable: acc.taxable + row.taxable,
       discount: acc.discount + (parseFloat(row.taxDiscount) || 0),
       tax: acc.tax + row.taxAmount,
@@ -2568,13 +2604,14 @@ const DirectPurchaseEntry = () => {
         iDiscount: form.iDiscount,
         taxTypeId: taxRows[0]?.taxTypeId || null,
         taxTypeName: taxes.find((tax) => String(tax.id) === String(taxRows[0]?.taxTypeId || ""))?.name || "",
-        taxValue: taxRows.reduce((sum, row) => sum + (parseFloat(row.taxValue) || 0), 0),
+        taxValue: taxRows.reduce((sum, row) => sum + row.value, 0),
         taxDiscount: taxRows.reduce((sum, row) => sum + (parseFloat(row.taxDiscount) || 0), 0),
         taxAmount: invoiceSummary.tax,
         taxLines: taxRows.map((row) => ({
           taxTypeId: row.taxTypeId || null,
           taxTypeName: taxes.find((tax) => String(tax.id) === String(row.taxTypeId))?.name || "",
-          taxValue: parseFloat(row.taxValue) || 0,
+          taxValue: row.value,
+          ...(row.taxInclusive ? { taxInclusive: true, enteredValue: parseFloat(row.taxValue) || 0 } : {}),
           taxDiscount: parseFloat(row.taxDiscount) || 0,
           taxAmount: row.taxAmount,
           taxPerc: row.taxPerc,
@@ -2609,6 +2646,7 @@ const DirectPurchaseEntry = () => {
           hsnCode: item.hsnCode || null,
           qty: item.qty,
           cost: item.cost,
+          enteredCost: item.enteredCost || null,
           discount: item.discount,
           purchaseTaxPerc: Number(item.purchaseTaxPerc) || 0,
           marginPerc: item.marginPerc,
@@ -2619,12 +2657,10 @@ const DirectPurchaseEntry = () => {
         })),
       };
 
-      if (editId) {
-        await api.put(`/direct-purchases/${editId}`, payload);
-      } else {
-        await api.post("/direct-purchases", payload);
-      }
-      showToast("success", "Direct purchase saved without stock update");
+      const res = editId ? await api.put(`/direct-purchases/${editId}`, payload) : await api.post("/direct-purchases", payload);
+      showToast("success", res.data?.data?.stock_applied
+        ? "Purchase saved. Its stock is updated too."
+        : "Purchase saved. Its goods go into stock once their barcodes are made and it is completed.");
       // Reset
       markUnchanged();
       setForm(createDefaultForm(authUser));
@@ -2836,7 +2872,7 @@ const DirectPurchaseEntry = () => {
               type="number"
               value={taxDraft.taxValue}
               onChange={(event) => handleTaxDraftChange("taxValue", event.target.value)}
-              placeholder="taxable"
+              placeholder={taxDraftRow.taxInclusive ? "with tax" : "taxable"}
               size="small"
               fullWidth
               sx={muiFieldSx}
@@ -3024,7 +3060,7 @@ const DirectPurchaseEntry = () => {
                   <Box sx={{ width: 80 }}>Design</Box>
                   <Box sx={{ width: 64 }}>HSN</Box>
                   <Box sx={{ width: 64, textAlign: "right" }}>Qty</Box>
-                  <Box sx={{ width: 80, textAlign: "right" }}>Cost</Box>
+                  <Box sx={{ width: 80, textAlign: "right" }}>{currentCostWithTax ? "Cost + GST" : "Cost"}</Box>
                   <Box sx={{ width: 72, textAlign: "right" }}>Margin</Box>
                   <Box sx={{ width: 88, textAlign: "right" }}>Rate</Box>
                   <Box sx={{ width: 36 }}></Box>
@@ -3071,7 +3107,7 @@ const DirectPurchaseEntry = () => {
                     />
                   </Box>
                   <Box sx={{ width: 80 }}>
-                    <TextField type="number" name="cost" value={currentItem.cost} onChange={handleItemFieldChange} placeholder="0.00" size="small" fullWidth sx={[muiFieldSx, { "& .MuiInputBase-input": { textAlign: "right" } }]} />
+                    <TextField type="number" name="cost" value={currentItem.cost} onChange={handleItemFieldChange} placeholder="0.00" title={currentCostWithTax ? `Type the cost with the tax in it. Cost without tax: ${currentItemFinancials.cost.toFixed(2)}` : undefined} size="small" fullWidth sx={[muiFieldSx, { "& .MuiInputBase-input": { textAlign: "right" } }]} />
                   </Box>
                   <Box sx={{ width: 72 }}>
                     <TextField type="number" name="marginPerc" value={currentItem.marginPerc} onChange={handleItemFieldChange} placeholder="0" size="small" fullWidth sx={[muiFieldSx, { "& .MuiInputBase-input": { textAlign: "right" } }]} />

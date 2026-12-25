@@ -27,6 +27,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 
 class BarcodeController extends Controller
 {
@@ -167,7 +168,12 @@ class BarcodeController extends Controller
                 $inventoryItemId = $item['inventoryItemId'] ?? null;
                 // Labels the receiving store prints for goods that arrived on a transfer.
                 $transferItemId = $item['stockOutwardItemId'] ?? null;
-                $transferItem = $transferItemId ? StockOutwardItem::withoutGlobalScopes()->find($transferItemId, ['id', 'stock_outward_id', 'received_product_id', 'received_variant_id', 'color_name']) : null;
+                $transferItem = $transferItemId ? StockOutwardItem::withoutGlobalScopes()
+                    ->whereHas('stockOutward', fn ($transfer) => $transfer->where('target_store_id', $request->attributes->get('store_context_id')))
+                    ->find($transferItemId, ['id', 'stock_outward_id', 'received_product_id', 'received_variant_id', 'color_name']) : null;
+                if ($transferItemId && ! $transferItem) {
+                    throw ValidationException::withMessages(['items' => 'This transfer was not sent to this store. Open it in the store that received it, then print the labels.']);
+                }
                 $transferId = $transferItem?->stock_outward_id;
                 $productId = $item['productId'] ?? null;
                 $qty = max(1, (int) ($item['qty'] ?? 1));
@@ -412,7 +418,7 @@ class BarcodeController extends Controller
         $productIds = collect($rows)->pluck('product_id')->filter()->unique()->values();
         $picker = $request->boolean('all') && $request->input('view') === 'picker';
         $products = Product::whereIn('id', $productIds)
-            ->when($picker, fn ($query) => $query->with(['salesTax:id,type,rate,extra_fields', 'tax:id,type,rate,extra_fields']))
+            ->when($picker, fn ($query) => $query->with(['salesTax:id,type,rate,extra_fields,sales_price_includes_tax', 'tax:id,type,rate,extra_fields,sales_price_includes_tax']))
             ->get(['id', 'cost_price', 'selling_mode', 'tax_id', 'sales_tax_id'])->keyBy('id');
 
         $storeId = $this->resolveStoreId($request, 1);
@@ -446,6 +452,7 @@ class BarcodeController extends Controller
                 // The GST the selling screens charge. Older products only have the single tax.
                 $price = collect([$row['final_price'], $row['selling_price'], $row['mrp']])->first(fn ($value) => (float) $value > 0, 0);
                 $row['sales_tax_rate'] = ($product?->salesTax ?? $product?->tax)?->rateForPrice((float) $price);
+                $row['tax_inclusive'] = (bool) ($product?->salesTax ?? $product?->tax)?->sales_price_includes_tax;
 
                 return $row;
             }

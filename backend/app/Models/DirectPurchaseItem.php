@@ -27,6 +27,7 @@ class DirectPurchaseItem extends Model
         'qty',
         'cost_price',
         'cost',
+        'entered_cost',
         'tax_id',
         'tax_amount',
         'discount',

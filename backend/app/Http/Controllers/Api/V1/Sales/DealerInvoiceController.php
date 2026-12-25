@@ -20,8 +20,10 @@ use App\Services\Inventory\StockRules;
 use App\Services\Inventory\StockService;
 use App\Services\Sales\DealerBalances;
 use App\Support\ConfigurationNames;
+use App\Support\CostFields;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
+use App\Support\Sales\LineTax;
 use App\Support\WholeList;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -42,10 +44,16 @@ class DealerInvoiceController extends Controller
         private readonly StockService $stockService,
     ) {}
 
+    /** Every reply of these pages: without cost and margin when the role may not see them. */
+    public function callAction(string $method, array $parameters): mixed
+    {
+        return CostFields::hide($this->{$method}(...array_values($parameters)), request()->user());
+    }
+
     private function filteredQuery(Request $request)
     {
         $storeId = $request->header('X-Company-Scope-Id');
-        $query = DealerInvoice::with(['customer', 'items.product', 'creator', 'payments'])
+        $query = DealerInvoice::with(['customer', 'items.product', 'creator:id,name', 'payments'])
             ->when($storeId && $storeId !== 'all', fn ($q) => $q->where('store_id', $storeId));
 
         if ($request->filled('search')) {
@@ -69,7 +77,7 @@ class DealerInvoiceController extends Controller
     private function filteredReturnQuery(Request $request)
     {
         $storeId = $request->header('X-Company-Scope-Id');
-        $query = DealerInvoiceReturn::with(['customer', 'items.product', 'creator', 'dealerInvoice:id,invoice_no'])
+        $query = DealerInvoiceReturn::with(['customer', 'items.product', 'creator:id,name', 'dealerInvoice:id,invoice_no'])
             ->when($storeId && $storeId !== 'all', fn ($q) => $q->where('store_id', $storeId));
 
         if ($request->filled('search')) {
@@ -188,7 +196,7 @@ class DealerInvoiceController extends Controller
 
     public function show($id)
     {
-        $invoice = DealerInvoice::with(['customer', 'items.product.salesTax', 'items.product.tax', 'creator', 'payments', 'returns:id,dealer_invoice_id,return_no,status'])->find($id);
+        $invoice = DealerInvoice::with(['customer', 'items.product.salesTax', 'items.product.tax', 'creator:id,name', 'payments', 'returns:id,dealer_invoice_id,return_no,status'])->find($id);
         if (! $invoice) {
             return response()->json(['success' => false, 'message' => 'Dealer invoice not found'], 404);
         }
@@ -205,9 +213,10 @@ class DealerInvoiceController extends Controller
             $key = $this->pieceKey($item->product_id, $item->variant_id);
             $back = min((float) $item->quantity, (float) ($returned[$key] ?? 0)); // The same item on two lines: the first line is filled first.
             $returned[$key] = ($returned[$key] ?? 0) - $back;
-            $taxable = round((float) $item->quantity * (float) $item->price - (float) $item->discount, 2);
+            $billed = round((float) $item->quantity * (float) $item->price - (float) $item->discount, 2);
+            $taxable = round((float) $item->total - (float) $item->tax_amount, 2);
             // Only the tax amount is kept on the line: the rate is the one of this store that gives it.
-            $fits = fn (float $rate) => abs(round($taxable * $rate / 100, 2) - (float) $item->tax_amount) < 0.005;
+            $fits = fn (float $rate) => abs(LineTax::split($billed, $rate, (bool) $item->tax_inclusive)['tax'] - (float) $item->tax_amount) < 0.005;
             $own = (float) ($item->product?->salesTax ?? $item->product?->tax)?->rateForPrice((float) $item->price);
             $data['items'][$i]['tax_rate'] = $taxable <= 0 || $fits($own) ? $own : ($rates->first($fits) ?? round((float) $item->tax_amount / $taxable * 100, 2));
             $data['items'][$i]['left_qty'] = round((float) $item->quantity - $back, 3);
@@ -238,7 +247,7 @@ class DealerInvoiceController extends Controller
 
     public function returnShow($id)
     {
-        $return = DealerInvoiceReturn::with(['customer', 'items.product', 'creator', 'dealerInvoice:id,invoice_no'])->find($id);
+        $return = DealerInvoiceReturn::with(['customer', 'items.product', 'creator:id,name', 'dealerInvoice:id,invoice_no'])->find($id);
         if (! $return) {
             return response()->json(['success' => false, 'message' => 'Dealer return not found'], 404);
         }
@@ -286,15 +295,19 @@ class DealerInvoiceController extends Controller
                 // count; the whole invoice goes on the dealer's account, so all of it is credit. Checked inside the
                 // transaction so each single-use token is locked and spent with this invoice.
                 $used = [];
-                if (! $isReturn) {
-                    $approvals = app(ApprovalService::class);
+                $approvals = app(ApprovalService::class);
+                if ($isReturn) {
+                    // A return takes money off what the dealer owes, so it needs what a POS refund needs: the user's own refund
+                    // limit, and leave to return goods without naming the invoice.
+                    $used[] = $approvals->authorizeRefund($request->user(), $storeId, (float) $totals['total'], ! $source, $request->input('approvalToken'));
+                } else {
                     $used[] = $approvals->authorizeDiscount($request->user(), $storeId, $this->discountBasket($lines, $totals), $request->input('approvalToken'));
                     // Only what is left on the dealer's account is credit; money paid now needs no credit approval.
                     $used[] = $approvals->authorizeCredit($request->user(), $storeId, max(0, round((float) $totals['total'] - $paidNow, 2)), $request->input('creditApprovalToken'));
                 }
                 $header = [
                     'store_id' => $storeId, 'customer_id' => $customerId, 'status' => 'COMPLETED',
-                    'subtotal' => $totals['subtotal'], 'discount_amount' => $totals['discount'], 'tax_amount' => $totals['tax'],
+                    'subtotal' => $totals['taxable'], 'discount_amount' => $totals['discount'], 'tax_amount' => $totals['tax'],
                     'other_charges' => $totals['charges'], 'grand_total' => $totals['total'],
                     'remarks' => $request->input('remarks'), 'created_by' => $request->user()?->id,
                 ];
@@ -322,7 +335,7 @@ class DealerInvoiceController extends Controller
 
                     $row = ['product_id' => $line['product_id'], 'variant_id' => $line['variant_id'], 'barcode_id' => $line['barcode_id'],
                         'quantity' => $line['qty'], 'price' => $line['price'], 'discount' => $line['discount'],
-                        'tax_amount' => $line['tax_amount'], 'total' => $line['total']];
+                        'tax_amount' => $line['tax_amount'], 'tax_inclusive' => $line['tax_inclusive'], 'total' => $line['total']];
                     $isReturn
                         ? DealerInvoiceReturnItem::create($row + ['dealer_invoice_return_id' => $document->id])
                         : DealerInvoiceItem::create($row + ['dealer_invoice_id' => $document->id, 'short_qty' => $sellWithoutStock ? StockRules::shortQty($line['qty'], (float) $stock->quantity) : 0]);
@@ -331,7 +344,7 @@ class DealerInvoiceController extends Controller
                     DealerInvoicePayment::create($payment + ['dealer_invoice_id' => $document->id]);
                 }
                 foreach ($used as $approval) {
-                    $approval?->forceFill(['status' => 'used', 'used_at' => now(), 'payload' => [...($approval->payload ?? []), 'dealer_invoice_id' => $document->id]])->save();
+                    $approval?->forceFill(['status' => 'used', 'used_at' => now(), 'payload' => [...($approval->payload ?? []), $isReturn ? 'dealer_invoice_return_id' : 'dealer_invoice_id' => $document->id]])->save();
                 }
 
                 return $document;
@@ -416,18 +429,22 @@ class DealerInvoiceController extends Controller
                 throw ValidationException::withMessages(["items.$i" => 'Product not found in this store.']);
             }
             // A line that names no tax is billed at the product's own sales tax, never silently at 0.
-            $taxRate = (float) ($sentRate ?? ($product->salesTax ?? $product->tax)?->rateForPrice($price));
+            $tax = $product->salesTax ?? $product->tax;
+            $taxRate = (float) ($sentRate ?? $tax?->rateForPrice($price));
+            $inclusive = filter_var($item['taxInclusive'] ?? ($sentRate === null && $tax?->sales_price_includes_tax), FILTER_VALIDATE_BOOLEAN);
             $variantId = $barcode->variant_id ?? $item['variantId'] ?? $item['variant_id'] ?? null;
 
             // Discount first, then tax: GST is charged on what the dealer is actually billed for (price less the discount).
             $subtotal = round($qty * $price, 2);
             $discount = min(round($discount, 2), $subtotal);
-            $taxable = round($subtotal - $discount, 2);
-            $taxAmount = round($taxable * $taxRate / 100, 2);
+            ['tax' => $taxAmount, 'net' => $taxable] = LineTax::split(round($subtotal - $discount, 2), $taxRate, $inclusive);
             $lines[] = [
                 'product_id' => $product->id, 'variant_id' => $variantId ? (int) $variantId : null, 'barcode_id' => $barcode?->id,
                 'qty' => $qty, 'price' => $price, 'discount' => $discount, 'tax_amount' => $taxAmount,
                 'total' => round($taxable + $taxAmount, 2), 'cost' => (float) ($product->cost_price ?? 0), 'subtotal' => $subtotal,
+                'tax_inclusive' => $inclusive,
+                // What the product's own tax makes of the same price: a lower total is a discount too.
+                'own_total' => array_sum(LineTax::split(round($subtotal - $discount, 2), (float) $tax?->rateForPrice($price), (bool) $tax?->sales_price_includes_tax)),
             ];
         }
 
@@ -480,6 +497,8 @@ class DealerInvoiceController extends Controller
 
         return [
             'subtotal' => round(array_sum(array_column($lines, 'subtotal')), 2),
+            // The bill's saved subtotal: without the tax that is inside a price, so subtotal - discount + tax is the total.
+            'taxable' => round(array_sum(array_map(fn ($line) => $line['subtotal'] - ($line['tax_inclusive'] ? $line['tax_amount'] : 0), $lines)), 2),
             'discount' => round(array_sum(array_column($lines, 'discount')) + $taxDiscount + $addlDiscount, 2),
             'tax' => round(array_sum(array_column($lines, 'tax_amount')) + $extraTax, 2),
             'charges' => round($charges, 2),
@@ -494,7 +513,7 @@ class DealerInvoiceController extends Controller
         $max = $percent($totals['discount'], $totals['subtotal']);
         $basketLines = [];
         foreach ($lines as $index => $line) {
-            $linePercent = $percent($line['discount'], $line['subtotal']);
+            $linePercent = max($percent($line['discount'], $line['subtotal']), $percent($line['own_total'] - $line['total'], $line['own_total']));
             $max = max($max, $linePercent);
             if ($linePercent > 0) {
                 $basketLines[] = ['index' => $index, 'product' => Product::query()->whereKey($line['product_id'])->value('name'), 'reference_price' => $line['price'],

@@ -6,8 +6,11 @@ import useSearchGrid, { createSearchGridAdapter } from "@/shared/hooks/useSearch
 import React, { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { PlusCircle, Save, Search, Trash2 } from "lucide-react";
 import { toast } from "react-toastify";
+import { lineAmounts } from "@/features/sales/pos/utils/posSalesUtils";
 import { useNavigate } from "react-router-dom";
 import api from "@/shared/api/apiClient";
+import ApprovalDialog from "@/features/sales/approvals/components/ApprovalDialog";
+import { approvalRequirementFrom, isApprovalRequired } from "@/features/sales/approvals/utils/approvals";
 import fetchAllRows from "@/shared/api/fetchAllRows";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import AsyncSearchSelect from "@/shared/components/AsyncSearchSelect";
@@ -104,6 +107,7 @@ const invoiceReturnLines = (invoice, stockRows) => (invoice?.items || []).filter
     cost: label?.cost ?? 0,
     price: toNum(item.price, 0),
     tax: toNum(item.tax_rate, 0),
+    taxInclusive: Boolean(item.tax_inclusive),
     discount: 0,
     addlDiscount: 0,
     discountPerc: 0,
@@ -130,6 +134,8 @@ const DealerInvoiceReturn = () => {
   const [customerInvoices, setCustomerInvoices] = useState([]);
   const [discountTyped, setDiscountTyped] = useState(false);
   const [taxLines, setTaxLines] = useState([]);
+  // A return above the user's refund limit, or without an invoice: a supervisor approves it, then it is saved again.
+  const [approvalRequirement, setApprovalRequirement] = useState(null);
   const [taxDraft, setTaxDraft] = useState(createEmptyTaxLine);
 
   const [stockRows, setStockRows] = useState([]);
@@ -207,6 +213,7 @@ const DealerInvoiceReturn = () => {
             mrp: firstPrice(row.mrp, row.final_price, row.selling_price),
             cost: toNum(row.cost, 0),
             price: firstPrice(row.final_price, row.selling_price, row.mrp),
+            taxInclusive: Boolean(row.tax_inclusive),
             tax: toNum(row.sales_tax_rate, 0), // The product's sales tax at this price, from the server.
           };
         })
@@ -370,8 +377,7 @@ const DealerInvoiceReturn = () => {
         const percentDiscountAmount = round2((subtotal * discountPerc) / 100);
         // Discount first, then tax, as the invoice and the server do.
         const totalLineDiscount = Math.min(round2(discount + addlDiscount + percentDiscountAmount), round2(subtotal));
-        const taxAmount = round2(((round2(subtotal) - totalLineDiscount) * tax) / 100);
-        const total = round2(round2(subtotal) - totalLineDiscount + taxAmount);
+        const { taxAmount, total } = lineAmounts({ qty, price, discount: totalLineDiscount, tax, taxInclusive: line.taxInclusive });
         return {
           ...line,
           mrp,
@@ -528,6 +534,7 @@ const DealerInvoiceReturn = () => {
             mrp: label.mrp,
             price: label.price,
             tax: label.tax,
+            taxInclusive: label.taxInclusive,
             cost: label.cost,
             discount: 0,
             addlDiscount: 0,
@@ -621,7 +628,7 @@ const DealerInvoiceReturn = () => {
     setItemFilters(createDefaultItemFilters());
   };
 
-  const handleSave = async () => {
+  const handleSave = async (approvalToken) => {
     if (!customerId) {
       toast.error("Please select customer");
       return;
@@ -640,6 +647,7 @@ const DealerInvoiceReturn = () => {
     const payload = {
       customerId,
       dealerInvoiceId: source?.id || null,
+      ...(typeof approvalToken === "string" ? { approvalToken } : {}),
       addlDiscount: summary.addlDiscountNum,
       addlCharge: summary.addlChargeNum,
       taxLines: taxRows.map((row) => ({
@@ -658,6 +666,7 @@ const DealerInvoiceReturn = () => {
         qty: line.qty,
         price: line.price,
         tax: line.tax,
+        taxInclusive: Boolean(line.taxInclusive),
         cost: line.cost,
         discount: line.totalLineDiscount,
       })),
@@ -671,6 +680,10 @@ const DealerInvoiceReturn = () => {
       handleResetEntry();
       await Promise.all([loadMasterData(), loadNextReturnNo()]);
     } catch (err) {
+      if (isApprovalRequired(err)) {
+        setApprovalRequirement(approvalRequirementFrom(err));
+        return;
+      }
       toast.error(err?.response?.data?.message || "Failed to save dealer invoice return");
     } finally {
       setSaving(false);
@@ -980,6 +993,13 @@ const DealerInvoiceReturn = () => {
                 type="text"
                 value={addBarcode}
                 onChange={(e) => setAddBarcode(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  handleAddLine();
+                  e.target.select();
+                }}
+                slotProps={{ htmlInput: { "data-enter-ignore": "true" } }}
                 placeholder="Scan / enter barcode"
                 size="small"
                 fullWidth
@@ -1375,6 +1395,16 @@ const DealerInvoiceReturn = () => {
         {showSearchPage ? renderSearchPage() : renderEntryPage()}
         {loading && <Typography sx={{ fontSize: TYPE.small, color: "text.secondary", px: 0.5 }}>Loading master data...</Typography>}
       </Box>
+      {approvalRequirement && (
+        <ApprovalDialog
+          requirement={approvalRequirement}
+          onClose={() => setApprovalRequirement(null)}
+          onApproved={(token) => {
+            setApprovalRequirement(null);
+            void handleSave(token);
+          }}
+        />
+      )}
     </Box>
   );
 };

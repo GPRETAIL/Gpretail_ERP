@@ -39,7 +39,7 @@ class WarehouseInvoiceForm
             $details['workflow'] = 'warehouse_invoice';
             $details['warehouse_items'] = array_key_exists('items', $input)
                 ? array_map(fn ($row) => array_intersect_key(MasterFormData::normalize($row), array_flip([
-                    'type', 'amount_on', 'dis_perc', 'discount', 'tax_id', 'tax_perc', 'net_amount',
+                    'type', 'amount_on', 'dis_perc', 'discount', 'tax_id', 'tax_perc', 'tax_in_price', 'net_amount',
                 ])), $input['items']) : ($existing?->master_details['warehouse_items'] ?? []);
             foreach ($details['warehouse_items'] as $row) {
                 if (! empty($row['tax_id']) && ! StoreQuery::table('taxes')->where('id', $row['tax_id'])->exists()) {

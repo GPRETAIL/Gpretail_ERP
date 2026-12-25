@@ -92,9 +92,11 @@ export async function mintOfflineNumber(scope, pack, now = Date.now()) {
 
 const lineAmounts = item => {
   const qty = Number(item.qty) || 0;
-  const base = qty * (Number(item.price) || 0) - (Number(item.discount) || 0);
-  const tax = base * (Number(item.tax) || 0) / 100;
-  return { qty, base, tax };
+  const value = qty * (Number(item.price) || 0) - (Number(item.discount) || 0);
+  const rate = (Number(item.tax) || 0) / 100;
+  // A price with the tax in it (Master > Tax): the tax comes out of the line, to the paisa like the server.
+  const tax = item.taxInclusive ? round2(value - value / (1 + rate)) : value * rate;
+  return { qty, base: item.taxInclusive ? value - tax : value, tax };
 };
 
 export const offlineBillTotal = items => round2(items.reduce((sum, item) => { const { base, tax } = lineAmounts(item); return sum + base + tax; }, 0));

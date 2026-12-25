@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Box, Typography } from "@mui/material";
 import { Plus, Trash2 } from "lucide-react";
 import api from "@/shared/api/apiClient";
-import { calculatePurchaseInvoiceTotals } from "@/features/warehouse/purchase-invoice/utils/purchaseInvoiceTotals";
+import { calculatePurchaseInvoiceTotals, withoutIncludedTax } from "@/features/warehouse/purchase-invoice/utils/purchaseInvoiceTotals";
 import { canOpenMobileScreen, useMobileAccess } from "../utils/mobileAccessContext";
 import { Field, TextInput, SelectInput, PrimaryButton, Notice } from "../components/FormBits";
 import { apiError } from "../utils/apiError";
@@ -60,7 +60,8 @@ export default function InvoiceEntryScreen({ record, onNavigate }) {
     const tax = taxes.find((t) => String(t.id) === String(line.taxId));
     const taxPerc = tax ? taxRate(tax) : 0;
     const afterDiscount = Math.max(0, amountOn - discount);
-    return { ...line, type: "Amount", amountOn, disPerc, discount, taxPerc, netAmount: round2(afterDiscount + (afterDiscount * taxPerc) / 100) };
+    const taxInPrice = Boolean(tax?.purchase_cost_includes_tax);
+    return withoutIncludedTax({ ...line, type: "Amount", amountOn, disPerc, discount, taxPerc, taxInPrice, netAmount: round2(afterDiscount + (afterDiscount * taxPerc) / 100) });
   }), [lines, taxes]);
   const totals = useMemo(() => calculatePurchaseInvoiceTotals(items, 0, 0), [items]);
 
@@ -79,7 +80,7 @@ export default function InvoiceEntryScreen({ record, onNavigate }) {
         billValue: Number(form.billValue || totals.netAmount), pieces: Number(form.pieces || 0), bundles: Number(form.bundles || 0),
         baseAmount: totals.baseAmount, discount: totals.discount, pcsDiscount: 0, taxCharges: totals.taxCharges, grossAmount: totals.grossAmount, rounding: 0, netAmount: totals.netAmount,
         items: items.filter((item) => item.amountOn > 0).map((item) => ({
-          type: item.type, amountOn: item.amountOn, disPerc: item.disPerc, discount: item.discount, taxId: item.taxId || null, taxPerc: item.taxPerc, netAmount: item.netAmount,
+          type: item.type, amountOn: item.amountOn, disPerc: item.disPerc, discount: item.discount, taxId: item.taxId || null, taxPerc: item.taxPerc, taxInPrice: item.taxInPrice, netAmount: item.netAmount,
         })),
       });
       setSaved({ invoice: res.data?.data || {}, lr });
@@ -117,7 +118,7 @@ export default function InvoiceEntryScreen({ record, onNavigate }) {
       {lines.map((line, index) => (
         <Box key={line.key} sx={{ border: "1px solid #e2e8f0", borderRadius: "14px", p: 1.25, mb: 1 }}>
           <Box sx={{ display: "grid", gridTemplateColumns: "1.3fr 0.7fr", gap: 1 }}>
-            <Field label="Amount before tax (₹)"><TextInput inputMode="decimal" value={line.amountOn} onChange={setLine(line.key, "amountOn")} aria-label={`Amount ${index + 1}`} /></Field>
+            <Field label={items[index]?.taxInPrice ? "Amount with tax (₹)" : "Amount before tax (₹)"}><TextInput inputMode="decimal" value={line.amountOn} onChange={setLine(line.key, "amountOn")} aria-label={`Amount ${index + 1}`} /></Field>
             <Field label="Discount %"><TextInput inputMode="decimal" value={line.disPerc} onChange={setLine(line.key, "disPerc")} aria-label={`Discount ${index + 1}`} /></Field>
           </Box>
           <Field label="Tax">

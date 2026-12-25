@@ -35,14 +35,15 @@ const TAX_IMPORT_CONFIG = {
     taxpercentage: "tax_percentage", percentage: "tax_percentage", rate: "tax_percentage",
     issalestax: "is_sales_tax", salestax: "is_sales_tax",
     ispurchasetax: "is_purchase_tax", purchasetax: "is_purchase_tax",
+    salespriceincludestax: "sales_price_includes_tax", purchasecostincludestax: "purchase_cost_includes_tax",
     isdisabled: "is_disabled",
   },
   required: ["name"],
-  boolFields: ["is_sales_tax", "is_purchase_tax", "is_disabled"],
+  boolFields: ["is_sales_tax", "is_purchase_tax", "sales_price_includes_tax", "purchase_cost_includes_tax", "is_disabled"],
   sampleFileName: "tax_sample.xlsx",
   sampleHeaders: [
     "tax_code", "name", "tax_type", "tax_percentage",
-    "is_sales_tax", "is_purchase_tax", "is_disabled",
+    "is_sales_tax", "is_purchase_tax", "sales_price_includes_tax", "purchase_cost_includes_tax", "is_disabled",
   ],
 };
 
@@ -61,6 +62,8 @@ const mapTaxRows = (items = []) =>
     taxType: t.tax_type ?? t.taxType ?? "",
     isPurchaseTax: t.is_purchase_tax ?? t.isPurchaseTax ?? false,
     isSalesTax: t.is_sales_tax ?? t.isSalesTax ?? false,
+    salesPriceIncludesTax: Boolean(t.sales_price_includes_tax),
+    purchaseCostIncludesTax: Boolean(t.purchase_cost_includes_tax),
     isDisabled: t.is_disabled ?? t.isDisabled ?? false,
     created_by: t.created_by ?? t.createdBy ?? "",
     company_id: t.company_id ?? t.companyId ?? null,
@@ -107,6 +110,18 @@ const Tax = () => {
       label: "Is Sales Tax",
       render: (value) => (value ? "Yes" : "No"),
       searchValue: (row) => (row.isSalesTax ? "yes" : "no"),
+    },
+    {
+      key: "salesPriceIncludesTax",
+      label: "Sales Price Has Tax",
+      render: (value) => (value ? "Yes" : "No"),
+      searchValue: (row) => (row.salesPriceIncludesTax ? "yes" : "no"),
+    },
+    {
+      key: "purchaseCostIncludesTax",
+      label: "Purchase Cost Has Tax",
+      render: (value) => (value ? "Yes" : "No"),
+      searchValue: (row) => (row.purchaseCostIncludesTax ? "yes" : "no"),
     },
     {
       key: "isDisabled",

@@ -1,11 +1,12 @@
 import { TYPE } from "@/shared/theme/typeScale";
 import PageHeader from "@/shared/components/PageHeader";
 import OpenFromDashboard from "@/features/warehouse/OpenFromDashboard";
-import { calculatePurchaseInvoiceTotals } from "./utils/purchaseInvoiceTotals";
+import { calculatePurchaseInvoiceTotals, withoutIncludedTax } from "./utils/purchaseInvoiceTotals";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Search, Save, Plus, Printer, X, Pencil, Check } from "lucide-react";
 import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import api from "@/shared/api/apiClient";
+import { splitIncludedTax } from "@/shared/utils/includedTax";
 import Toast from "@/shared/components/Toast";
 import SearchableSelect from "@/shared/components/SearchableSelect";
 import AsyncSearchSelect from "@/shared/components/AsyncSearchSelect";
@@ -183,6 +184,7 @@ const PurchaseInvoiceEntry = () => {
         discount: Number(item.discount) || 0,
         taxId: item.tax_id ? String(item.tax_id) : "",
         taxPerc: Number(item.tax_perc ?? item.tax?.tax_percentage) || 0,
+        taxInPrice: Boolean(item.tax_in_price),
         taxLabel: item.tax?.name || "",
         // Not kept with the line: getTaxValue works it out, as it did when the line was added.
         taxValue: item.tax_value == null ? undefined : Number(item.tax_value),
@@ -492,14 +494,14 @@ const PurchaseInvoiceEntry = () => {
     disPerc = round2(disPerc);
 
     const afterDiscount = Math.max(0, amountOn - discount);
-    const taxAmt = afterDiscount * (taxPerc / 100);
+    const taxAmt = item.taxInPrice ? splitIncludedTax(afterDiscount, taxPerc).tax : afterDiscount * (taxPerc / 100);
 
     return {
       ...item,
       disPerc,
       discount,
       taxValue: round2(taxAmt),
-      netAmount: round2(afterDiscount + taxAmt),
+      netAmount: item.taxInPrice ? round2(afterDiscount) : round2(afterDiscount + taxAmt),
     };
   };
 
@@ -511,6 +513,7 @@ const PurchaseInvoiceEntry = () => {
 
       if (name === "taxId") {
         const tax = taxes.find((t) => t.id === parseInt(value));
+        updated.taxInPrice = Boolean(tax?.purchase_cost_includes_tax);
         if (tax) {
           updated.taxPerc = parseFloat(tax.tax_percentage) || 0;
           updated.taxLabel = `${tax.name} ${tax.tax_percentage}%`;
@@ -530,7 +533,7 @@ const PurchaseInvoiceEntry = () => {
       showToast("warning", "Amount must be greater than 0");
       return;
     }
-    setItems((prev) => [...prev, { ...currentItem, id: Date.now() }]);
+    setItems((prev) => [...prev, { ...withoutIncludedTax(currentItem), id: Date.now() }]);
     setCurrentItem({
       type: "Amount", amountOn: "", disPerc: "", discount: 0,
       taxId: "", taxPerc: 0, taxLabel: "", taxValue: 0, netAmount: 0,
@@ -788,6 +791,7 @@ const PurchaseInvoiceEntry = () => {
             discount: item.discount,
             taxId: item.taxId || null,
             taxPerc: item.taxPerc,
+            taxInPrice: Boolean(item.taxInPrice),
             netAmount: item.netAmount,
           })),
         };
@@ -1312,7 +1316,7 @@ const PurchaseInvoiceEntry = () => {
                   </Box>
                 </Box>
                 <Box sx={{ width: 112, flexShrink: 0 }}>
-                  <Typography sx={{ display: "block", fontSize: TYPE.small, fontWeight: 500, color: "text.secondary", mb: 0.25 }}>Amount On</Typography>
+                  <Typography sx={{ display: "block", fontSize: TYPE.small, fontWeight: 500, color: "text.secondary", mb: 0.25 }}>{currentItem.taxInPrice ? "Amount with tax" : "Amount On"}</Typography>
                   <TextField
                     slotProps={{ htmlInput: { inputMode: "decimal" } }}
                     name="amountOn"
@@ -1502,7 +1506,6 @@ const PurchaseInvoiceEntry = () => {
 
                   <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", columnGap: 1.5, rowGap: 0.25, fontSize: TYPE.small, flexShrink: 0 }}>
                     {[
-                      { name: "taxIncluded", label: "Tax Included On Price" },
                       { name: "discountOnTotal", label: "Discount on Total Value" },
                       { name: "tds", label: "TDS" },
                       { name: "internalVendor", label: "Internal Vendor" },

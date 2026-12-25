@@ -84,7 +84,7 @@ const getAppliedReturnItemTotal = (item) => {
   const price = Math.max(0, toNum(item?.price ?? item?.rate, 0));
   const tax = Math.max(0, toNum(item?.tax ?? item?.taxPerc, 0));
   const discount = Math.max(0, toNum(item?.discount, 0));
-  return lineAmounts({ qty, price, discount, tax }).total;
+  return lineAmounts({ qty, price, discount, tax, taxInclusive: Boolean(item?.taxInclusive) }).total;
 };
 
 const TouchSales = () => {
@@ -162,6 +162,7 @@ const TouchSales = () => {
             // Prices are decimal strings: "0.00" is truthy, so take the first one above zero.
             price: [row.final_price, row.selling_price, row.mrp].map((v) => toNum(v, 0)).find((v) => v > 0) ?? 0,
             tax: toNum(row.sales_tax_rate, 0),
+            taxInclusive: Boolean(row.tax_inclusive),
           };
         })
         .filter((row) => row.qty > 0 && row.barcode);
@@ -271,7 +272,7 @@ const TouchSales = () => {
       const linePrice = Math.max(0, toNum(line.price, 0));
       const lineTaxPerc = Math.max(0, toNum(line.tax, 0));
       // Each line is rounded to the paisa, like the server, so the bill is the sum of its lines.
-      const { gross: lineSubtotal, taxAmount: lineTax, total: lineFinal } = lineAmounts({ qty: lineQty, price: linePrice, tax: lineTaxPerc });
+      const { gross: lineSubtotal, taxAmount: lineTax, total: lineFinal } = lineAmounts({ qty: lineQty, price: linePrice, tax: lineTaxPerc, taxInclusive: line.taxInclusive });
       subtotal += lineSubtotal;
       taxAmount += lineTax;
       finalAmount += lineFinal;
@@ -420,6 +421,7 @@ const TouchSales = () => {
             catalogPrice: row.price,
             specialPrice: special !== null,
             tax: row.tax,
+            taxInclusive: Boolean(row.taxInclusive),
             cost: row.cost,
           },
         ];
@@ -599,6 +601,7 @@ const TouchSales = () => {
         qty: line.qty,
         price: line.price,
         tax: line.tax,
+        taxInclusive: Boolean(line.taxInclusive),
         cost: line.cost,
         discount: 0,
       })),
@@ -869,7 +872,7 @@ const TouchSales = () => {
                         );
                       }
 
-                      const { total: lineFinal } = lineAmounts({ qty: line.qty, price: line.price, tax: line.tax });
+                      const { total: lineFinal } = lineAmounts({ qty: line.qty, price: line.price, tax: line.tax, taxInclusive: line.taxInclusive });
                       return (
                         <TableRow key={line.lineId} sx={{ borderTop: 1, borderColor: "divider" }}>
                           <TableCell sx={{ px: 1, py: 1 }}>

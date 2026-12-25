@@ -1353,6 +1353,7 @@ const LegacyPos = () => {
         returnedQty: isStandalone ? 0 : Math.max(0, toInt(item.returnedQty, 0)),
         price: Math.max(0, toNum(item.price, 0)),
         tax: Math.max(0, toNum(item.tax, 0)),
+        taxInclusive: Boolean(item.taxInclusive),
         cost: Math.max(0, toNum(item.cost, 0)),
         ...(isStandalone ? {} : billLineMoney(item)),
       };
@@ -1564,6 +1565,7 @@ const LegacyPos = () => {
           maxQty: line.maxQty,
           price: line.price,
           tax: line.tax,
+          taxInclusive: Boolean(line.taxInclusive),
         })),
       };
 
@@ -2719,6 +2721,7 @@ const LegacyPos = () => {
                   value={barcodeInput}
                   onChange={(e) => setBarcodeInput(e.target.value)}
                   onKeyDown={handleBarcodeSubmit}
+                  slotProps={{ htmlInput: { "data-enter-ignore": "true" } }}
                   placeholder="Enter barcode manually"
                   size="small"
                   fullWidth
@@ -2810,6 +2813,7 @@ const LegacyPos = () => {
                       }
                     }
                   }}
+                  slotProps={{ htmlInput: { "data-enter-ignore": "true" } }}
                   placeholder="Number on the bill (261225-0001, SB/12) or product barcode"
                   disabled={loadingReturnBill}
                   size="small"

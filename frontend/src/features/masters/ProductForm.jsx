@@ -24,9 +24,16 @@ const mapTaxOption = (t) => ({
   value: t.id,
   name: `${t.name} (${t.tax_percentage}%)`,
   label: `${t.name} (${t.tax_percentage}%)`,
+  inPrice: Boolean(t.sales_price_includes_tax),
+  inCost: Boolean(t.purchase_cost_includes_tax),
 });
 import { handleEnterKeyNavigation } from "@/shared/utils/enterToNextField";
 import SearchableSelect from "@/shared/components/SearchableSelect";
+
+/** How the picked tax is charged. It is set on the tax itself, in Master > Tax. */
+const TaxNote = ({ tax, included, yes }) => tax ? (
+  <Typography sx={{ fontSize: 11.5, color: "text.secondary", ml: "33%", mt: -0.5 }}>{included(tax) ? yes : "Tax added on top"}</Typography>
+) : null;
 
 const buildProductPayload = (formData, attributes) => ({
   name: formData.name,
@@ -254,6 +261,8 @@ const ProductForm = () => {
   // ─── Dynamic dropdown state ────────────────────────────────────────────────
   const [taxOptions, setTaxOptions] = useState([]);
 
+  const pickedTax = (id) => taxOptions.find((tax) => id && String(tax.value) === String(id));
+
   const handleAsyncTaxSearch = async (query) => {
     const trimmed = String(query || "").trim();
     if (!trimmed) return [];
@@ -410,11 +419,11 @@ const ProductForm = () => {
           editCompanyId ? { ...payload, company_id: editCompanyId } : payload,
           { params: editCompanyId ? { company_id: editCompanyId } : undefined }
         );
-        toast.success("Product updated successfully!");
+        toast.success("Product updated");
         setInitialPayloadSignature(nextSignature);
       } else {
         await api.post("/products", payload);
-        toast.success("Product saved successfully!");
+        toast.success("Product saved");
         handleNew();
       }
     } catch (err) {
@@ -513,6 +522,7 @@ const ProductForm = () => {
                 options={taxOptions}
                 onAsyncSearch={handleAsyncTaxSearch}
               />
+              <TaxNote tax={pickedTax(formData.salesTax)} included={(tax) => tax.inPrice} yes="Price includes tax" />
               <SelectInput
                 label="Barcode Mode"
                 name="barcodeMode"
@@ -607,6 +617,7 @@ const ProductForm = () => {
                 options={taxOptions}
                 onAsyncSearch={handleAsyncTaxSearch}
               />
+              <TaxNote tax={pickedTax(formData.purchaseTax)} included={(tax) => tax.inCost} yes="Cost includes tax" />
               <SelectInput
                 label="Selling Mode"
                 name="sellingMode"

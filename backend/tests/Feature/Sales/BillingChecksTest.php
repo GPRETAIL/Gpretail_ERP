@@ -3,6 +3,7 @@
 namespace Tests\Feature\Sales;
 
 use App\Models\CashRegisterSession;
+use App\Models\StoreLocalNode;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -96,5 +97,16 @@ class BillingChecksTest extends TestCase
         Sanctum::actingAs(User::create(['name' => 'TEMP No Counter', 'username' => 'temp-no-counter', 'email' => 'no-counter@example.test',
             'password' => 'temporary-test-only', 'role' => 'cashier', 'store_id' => $this->fixture['store']->id, 'is_active' => true]));
         $this->postJson('/api/pos-sales', $this->sale())->assertUnprocessable()->assertJsonPath('code', 'COUNTER_REQUIRED');
+    }
+
+    public function test_only_a_proved_replay_passes_the_cash_check(): void
+    {
+        $this->mode('block');
+        $this->withHeader('X-Sync-Replay', '1')->postJson('/api/pos-sales', $this->sale())->assertUnprocessable()->assertJsonPath('code', 'CASH_NOT_OPENED');
+
+        $store = $this->fixture['store']->id;
+        StoreLocalNode::create(['store_id' => $store, 'tenant_key' => 'tenant-1', 'sync_token' => 'token-1', 'enabled' => true]);
+        $this->withHeaders(['X-Sync-Replay' => '1', 'X-Tenant-Key' => 'tenant-1', 'X-Sync-Token' => 'token-1', 'X-Company-Scope-Id' => (string) $store])
+            ->postJson('/api/pos-sales', [...$this->sale(), '_syncDocumentNumbers' => ['INV' => 'INV-OTHER-1']])->assertCreated()->assertJsonPath('data.invoice_no', 'INV-OTHER-1');
     }
 }

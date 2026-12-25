@@ -3,6 +3,7 @@
 namespace Tests\Feature\Sales;
 
 use App\Models\Customer;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
@@ -101,5 +102,27 @@ class DealerInvoiceStockTest extends TestCase
         $this->postJson('/api/dealer-invoices', ['customerId' => 999999, 'items' => [['barcodeId' => $this->item['barcodeId'], 'qty' => 1, 'price' => 100]]])->assertUnprocessable();
         $this->postJson('/api/dealer-invoices', ['customerId' => $this->customerId, 'items' => [['productId' => 999999, 'qty' => 1, 'price' => 100]]])->assertUnprocessable();
         $this->assertSame(1000.0, $this->stock());
+    }
+
+    /** Cost is for roles that may see it, and the person who made the bill is a name, not their contact details. */
+    public function test_no_dealer_page_shows_cost_to_a_cashier_or_more_than_the_makers_name(): void
+    {
+        DB::table('products')->where('id', $this->item['productId'])->update(['cost_price' => 41]);
+        $invoice = $this->postJson('/api/dealer-invoices', $this->payload(2))->assertCreated()->json('data.id');
+        $return = $this->postJson('/api/dealer-invoice-returns', $this->payload(1, ['dealerInvoiceId' => $invoice]))->assertCreated()->json('data.id');
+        $pages = ['/api/dealer-invoices', "/api/dealer-invoices/$invoice", '/api/dealer-invoice-returns', "/api/dealer-invoice-returns/$return"];
+        $owner = $this->fixture['user'];
+        foreach ($pages as $page) {
+            $reply = $this->getJson($page)->assertOk();
+            $this->assertStringContainsString('"cost_price"', $reply->getContent(), $page);
+            $this->assertSame(['id' => $owner->id, 'name' => $owner->name], $reply->json('data.creator') ?? $reply->json('data.0.creator'), $page);
+        }
+
+        Sanctum::actingAs(User::create(['name' => 'Till', 'username' => 'dealer-till', 'email' => 'dealer-till@example.test', 'password' => 'temporary-test-only', 'role' => 'cashier',
+            'store_id' => $this->fixture['store']->id, 'counter_id' => $owner->counter_id, 'is_active' => true]));
+        foreach ($pages as $page) {
+            $this->assertStringNotContainsString('cost_price', $this->getJson($page)->assertOk()->getContent(), $page);
+        }
+        $this->assertStringNotContainsString('cost_price', $this->postJson('/api/dealer-invoices', $this->payload(1, ['items' => [['barcodeId' => $this->item['barcodeId'], 'qty' => 1, 'price' => 100, 'tax' => 0]]]))->assertCreated()->getContent());
     }
 }

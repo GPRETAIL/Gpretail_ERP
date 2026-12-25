@@ -121,4 +121,13 @@ class PosOfflineBillingTest extends TestCase
             ->assertCreated()->assertHeader('X-Pos-Checkout-Replayed', '1')->assertJsonPath('data.id', $first->json('data.id'));
         $this->assertSame(1, PosSale::count());
     }
+
+    /** The replay header without the node keys does not skip the checks of an offline bill. */
+    public function test_the_replay_header_alone_does_not_skip_the_checks(): void
+    {
+        $bill = $this->offlineBill(1, ['_syncDocumentNumbers' => ['INV' => 'INV-FAKE-1']], now()->subDays(90)->toIso8601String());
+
+        $this->withHeader('X-Sync-Replay', '1')->postJson('/api/pos-sales', $bill)->assertUnprocessable()->assertJsonValidationErrors('offline.billedAt');
+        $this->assertSame(0, PosSale::count());
+    }
 }

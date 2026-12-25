@@ -11,6 +11,7 @@ import useSearchGrid, { createSearchGridAdapter } from "@/shared/hooks/useSearch
 import React, { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { Pencil, PlusCircle, Save, Search, Trash2 } from "lucide-react";
 import { toast } from "react-toastify";
+import { lineAmounts } from "@/features/sales/pos/utils/posSalesUtils";
 import { useNavigate } from "react-router-dom";
 import api from "@/shared/api/apiClient";
 import fetchAllRows from "@/shared/api/fetchAllRows";
@@ -303,6 +304,7 @@ const DealerInvoice = () => {
             mrp: firstPrice(row.mrp, row.final_price, row.selling_price),
             cost: toNum(row.cost, 0),
             price: firstPrice(row.final_price, row.selling_price, row.mrp),
+            taxInclusive: Boolean(row.tax_inclusive),
             tax: toNum(row.sales_tax_rate, 0), // The product's sales tax at this price, from the server.
           };
         });
@@ -426,8 +428,7 @@ const DealerInvoice = () => {
         const percentDiscountAmount = round2((subtotal * discountPerc) / 100);
         // Discount first, then tax: GST is charged on the price less the discount, to the paisa as the server does.
         const totalLineDiscount = Math.min(round2(discount + addlDiscount + percentDiscountAmount), round2(subtotal));
-        const taxAmount = round2(((round2(subtotal) - totalLineDiscount) * tax) / 100);
-        const total = round2(round2(subtotal) - totalLineDiscount + taxAmount);
+        const { taxAmount, total } = lineAmounts({ qty, price, discount: totalLineDiscount, tax, taxInclusive: line.taxInclusive });
         const gross = Math.max(0, toNum(line.cost, 0)) * qty;
         return {
           ...line,
@@ -586,6 +587,7 @@ const DealerInvoice = () => {
             catalogPrice: source.price,
             specialPrice: special !== null,
             tax: source.tax,
+            taxInclusive: source.taxInclusive,
             cost: source.cost,
             discount: 0,
             addlDiscount: 0,
@@ -725,6 +727,7 @@ const DealerInvoice = () => {
         qty: line.qty,
         price: line.price,
         tax: line.tax,
+        taxInclusive: Boolean(line.taxInclusive),
         cost: line.cost,
         discount: line.totalLineDiscount,
       })),
@@ -1114,6 +1117,13 @@ const DealerInvoice = () => {
                 type="text"
                 value={addBarcode}
                 onChange={(e) => setAddBarcode(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  handleAddLine();
+                  e.target.select();
+                }}
+                slotProps={{ htmlInput: { "data-enter-ignore": "true" } }}
                 placeholder="Scan / enter barcode"
                 size="small"
                 fullWidth

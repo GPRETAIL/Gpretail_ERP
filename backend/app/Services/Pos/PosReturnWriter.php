@@ -19,6 +19,7 @@ use App\Services\Documents\DocumentNumberService;
 use App\Services\Inventory\StockService;
 use App\Services\Sales\BusinessDate;
 use App\Services\Sales\GiftCreditService;
+use App\Support\Sales\LineTax;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -96,7 +97,7 @@ class PosReturnWriter
             foreach ($refundLines as ['item' => $item, 'line' => $line, 'qty' => $qty, 'price' => $price, 'tax_rate' => $taxRate, 'discount' => $discount, 'tax_amount' => $taxAmount, 'paid' => $paid]) {
                 $product = $products->get((int) $item['productId']);
                 $variantId = $line->variant_id ?? $item['variantId'] ?? null;
-                $barcodeId = $item['barcodeId'] ?? $line->barcode_id ?? null;
+                $barcodeId = $line ? $this->labelOf($line, $variantId, $item['barcodeId'] ?? null) : ($item['barcodeId'] ?? null);
                 // Goods come back at what they cost when they were sold, never at the price they were sold for.
                 $cost = (float) ($line->cost_price ?? 0) ?: (float) ($variantCosts[$variantId] ?? 0) ?: (float) ($product->cost_price ?? 0);
 
@@ -157,6 +158,19 @@ class PosReturnWriter
 
             return $posReturn;
         });
+    }
+
+    /**
+     * The label that comes back with a bill line: the one it was sold with, whatever the screen sent. An older bill does
+     * not name it; the label sent then counts only when it is of the same product and size.
+     */
+    private function labelOf(PosSaleItem $line, mixed $variantId, mixed $sent): ?int
+    {
+        if ($line->barcode_id || ! $sent) {
+            return $line->barcode_id ? (int) $line->barcode_id : null;
+        }
+
+        return Barcode::whereKey($sent)->where('product_id', $line->product_id)->where('variant_id', $variantId ?: null)->value('id');
     }
 
     /** The refund that comes off the bill: the bill, the customer's balance and their credit ledger all go down by it. */
@@ -247,8 +261,7 @@ class PosReturnWriter
                 $price = (float) ($item['price'] ?? 0);
                 $taxRate = (float) ($item['tax'] ?? 0);
                 $discount = round(max(0, (float) ($item['discount'] ?? 0)), 2);
-                $base = max(0, $qty * $price - $discount);
-                $taxAmount = round($base * $taxRate / 100, 2);
+                ['tax' => $taxAmount, 'net' => $base] = LineTax::split(max(0, round($qty * $price - $discount, 2)), $taxRate, filter_var($item['taxInclusive'] ?? false, FILTER_VALIDATE_BOOLEAN));
                 $refundLines[] = ['item' => $item, 'line' => null, 'qty' => $qty, 'price' => $price, 'tax_rate' => $taxRate,
                     'discount' => $discount, 'tax_amount' => $taxAmount, 'paid' => round($base + $taxAmount, 2)];
             }

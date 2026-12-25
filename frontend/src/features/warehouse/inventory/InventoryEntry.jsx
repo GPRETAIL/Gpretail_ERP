@@ -7,6 +7,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Save, Search, Plus, X, ArrowLeft, ChevronDown, Pencil, Trash2 } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api from "@/shared/api/apiClient";
+import { splitIncludedTax } from "@/shared/utils/includedTax";
 import Toast from "@/shared/components/Toast";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import PageSkeleton from "@/shared/components/PageSkeleton";
@@ -1248,6 +1249,15 @@ const InventoryEntry = () => {
     return 0;
   }, [attrs.taxId, taxes]);
 
+  // The tax's tick in Master > Tax: the cost being typed has the tax in it. A row opened to edit keeps its own way.
+  const isCostWithTax = (item) => item.costWithTax
+    ?? Boolean(taxes.find((tx) => String(tx.id) === String(attrs.taxId))?.purchase_cost_includes_tax);
+  const costWithoutTax = (item) => isCostWithTax(item) ? splitIncludedTax(item.cost, getTaxPerc()).net : parseFloat(item.cost) || 0;
+  // What the pieces come to without tax, worked out from the typed total so it adds up to the supplier's bill.
+  const amountWithoutTax = (item, qty) => isCostWithTax(item)
+    ? splitIncludedTax((parseFloat(item.cost) || 0) * qty, getTaxPerc()).net
+    : Math.round((parseFloat(item.cost) || 0) * qty * 100) / 100;
+
   // Auto-calculate Sale and MRP from cost + tax + margin
   const calcSaleAndMrp = (cost, marginPerc) => {
     const c = parseFloat(cost) || 0;
@@ -1275,7 +1285,7 @@ const InventoryEntry = () => {
         updated.size = "";
       }
 
-      const cost = parseFloat(updated.cost) || 0;
+      const cost = costWithoutTax(updated);
       const marginPerc = parseFloat(updated.marginPerc) || 0;
       const { sale, mrp } = calcSaleAndMrp(cost, marginPerc);
       const discPerc = parseFloat(updated.discountPerc) || 0;
@@ -1370,7 +1380,8 @@ const InventoryEntry = () => {
     const marginPerc = parseFloat(currentItem.marginPerc) || 0;
     if (marginPerc > 0 && !validateMargin(marginPerc)) return;
 
-    const cost = parseFloat(currentItem.cost) || 0;
+    const cost = costWithoutTax(currentItem);
+    const enteredCost = isCostWithTax(currentItem) ? parseFloat(currentItem.cost) || 0 : null;
     const { sale, mrp } = calcSaleAndMrp(cost, marginPerc);
     const margin = cost * (marginPerc / 100);
     const discPerc = parseFloat(currentItem.discountPerc) || 0;
@@ -1400,7 +1411,8 @@ const InventoryEntry = () => {
         margin: Math.round((cost * (marginPerc / 100)) * 100) / 100,
         mrp: Math.round(mrp * 100) / 100,
         price: Math.round(sale * 100) / 100,
-        amount: Math.round(cost * row.qty * 100) / 100,
+        amount: amountWithoutTax(currentItem, row.qty),
+        enteredCost,
         sellingPrice: Math.round(sale * 100) / 100,
         discountPerc: discPerc,
         finalPrice: Math.round(finalP * 100) / 100,
@@ -1416,7 +1428,7 @@ const InventoryEntry = () => {
       showToast("warning", "Qty must be greater than 0");
       return;
     }
-    const amount = cost * qty;
+    const amount = amountWithoutTax(currentItem, qty);
 
     const newItem = {
       id: Date.now(),
@@ -1432,6 +1444,7 @@ const InventoryEntry = () => {
       mrp: Math.round(mrp * 100) / 100,
       price: Math.round(sale * 100) / 100,
       amount: Math.round(amount * 100) / 100,
+      enteredCost,
       sellingPrice: Math.round(sale * 100) / 100,
       discountPerc: discPerc,
       finalPrice: Math.round(finalP * 100) / 100,
@@ -1473,7 +1486,8 @@ const InventoryEntry = () => {
       jumpSizes: [],
       designNo: item.designNo || "",
       qty: String(item.qty),
-      cost: String(item.cost),
+      cost: String(item.enteredCost ?? item.cost),
+      costWithTax: item.enteredCost != null,
       marginPerc: String(item.marginPerc),
       sellingPrice: String(item.sellingPrice),
       mrp: String(item.mrp),
@@ -2056,6 +2070,7 @@ const InventoryEntry = () => {
                     <TextField
                       type="number"
                       name="cost"
+                      title={isCostWithTax(currentItem) ? `Type the cost with the tax in it. Cost without tax: ${formatMoney(costWithoutTax(currentItem))}` : undefined}
                       value={currentItem.cost}
                       onChange={handleItemChange}
                       placeholder="0.00"

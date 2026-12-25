@@ -1,3 +1,5 @@
+import { lineAmounts } from "./posSalesUtils";
+
 const toNum = (value) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
@@ -16,7 +18,7 @@ export const billLineMoney = (item) => ({
 
 /**
  * What the customer gets back for a line, by the server's rule (PosReturnWriter): the same share of what the line was
- * paid, and all that is left for its last pieces. Without a bill: price and tax, less no discount.
+ * paid, and all that is left for its last pieces. Without a bill: the price, and the tax unless the price has it in it.
  */
 export const returnLineMoney = (line, qty) => {
   const pieces = Math.max(0, toNum(qty));
@@ -27,9 +29,8 @@ export const returnLineMoney = (line, qty) => {
     return { discount: round2((toNum(line.lineDiscount) * pieces) / line.soldQty), refund, taxAmount: round2(refund - refund / (1 + rate / 100)) };
   }
   const discount = toNum(line.soldQty) > 0 ? round2((toNum(line.lineDiscount) * pieces) / line.soldQty) : 0;
-  const taxable = Math.max(pieces * price - discount, 0);
-  const taxAmount = round2((taxable * rate) / 100);
-  return { discount, refund: round2(taxable + taxAmount), taxAmount };
+  const { taxAmount, total } = lineAmounts({ qty: pieces, price, discount, tax: rate, taxInclusive: line.taxInclusive });
+  return { discount, refund: total, taxAmount };
 };
 
 /** A return of a bill that is not fully paid comes off what is still owed first; only the rest is paid back. */

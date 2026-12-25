@@ -154,6 +154,7 @@ class PosSaleController extends Controller
                     'discount_perc' => (float) $barcodeRow->discount_perc,
                     'final_price' => (float) $barcodeRow->final_price,
                     'tax_rate' => $product->tax ? $product->tax->rateForPrice((float) ($barcodeRow->final_price ?: $barcodeRow->selling_price)) : 0.00,
+                    'tax_inclusive' => (bool) $product->tax?->sales_price_includes_tax,
                     'stock_qty' => $stockQty,
                     'product' => $product,
                 ],
@@ -187,6 +188,7 @@ class PosSaleController extends Controller
                 'selling_price' => (float) $product->selling_price,
                 'mrp' => (float) $product->mrp,
                 'tax_rate' => $product->tax ? $product->tax->rateForPrice((float) $product->selling_price) : 0.00,
+                'tax_inclusive' => (bool) $product->tax?->sales_price_includes_tax,
                 'stock_qty' => $product->is_service ? Product::SERVICE_STOCK : (float) ($variant
                     ? Stock::where('store_id', $storeId)->where('variant_id', $variant->id)->value('quantity')
                     : $product->stocks->sum('quantity')),
@@ -276,6 +278,7 @@ class PosSaleController extends Controller
                 'price' => (float) ($s->product->selling_price ?? 0),
                 'cost' => (float) ($s->product->cost_price ?? 0),
                 'tax' => (float) ($s->product?->tax?->rateForPrice((float) ($s->product->selling_price ?? 0)) ?? 0),
+                'taxInclusive' => (bool) $s->product?->tax?->sales_price_includes_tax,
                 'taxName' => $s->product?->tax?->name,
                 'taxType' => $s->product?->tax?->type,
                 'brandId' => $s->product?->brand_id,
@@ -464,10 +467,12 @@ class PosSaleController extends Controller
             'tax' => $item['tax'] ?? null, // Missing: store() uses the product's own rate.
             'taxName' => $item['taxName'] ?? null,
             'taxType' => $item['taxType'] ?? null,
+            'taxInclusive' => $item['taxInclusive'] ?? null,
         ])->all();
 
+        // Set here on the server: what a page sends cannot say it.
+        $request->attributes->set('prices_include_tax', true);
         $request->merge([
-            'taxInclusive' => true,
             'items' => $items,
             'customerId' => $request->input('customerId'),
             'customer' => $request->input('customer'),
@@ -576,7 +581,7 @@ class PosSaleController extends Controller
                 $offline = PosOfflineBilling::prepare($request, (int) $storeId, $counter);
                 // A bill needs the cashier's counter, and (Sales Customisation) that counter's cash opened first.
                 // Offline bills and sync replays were billed already; they are not refused now.
-                if (! $offline && $request->header('X-Sync-Replay') !== '1' && ! $request->attributes->get('authenticated_sync_replay')) {
+                if (! $offline && ! $request->attributes->get('authenticated_sync_replay')) {
                     $block = app(CashRegisterService::class)->billingBlock((int) $storeId, $counter?->id, $counter?->value ?? $counter?->config_value);
                     if ($block) {
                         throw new HttpResponseException(response()->json(['success' => false, ...$block], 422));
@@ -655,6 +660,7 @@ class PosSaleController extends Controller
                         $tax = $products->get($item['productId'])->salesTax ?? $products->get($item['productId'])->tax;
 
                         return isset($item['tax']) || ! $tax ? $item : [...$item, 'tax' => $tax->rateForPrice((float) $item['price']),
+                            'taxInclusive' => $item['taxInclusive'] ?? (bool) $tax->sales_price_includes_tax,
                             'taxName' => $item['taxName'] ?? $tax->name, 'taxType' => $item['taxType'] ?? $tax->type];
                     }, $itemsData);
                 }
@@ -668,9 +674,13 @@ class PosSaleController extends Controller
                     }
                 }
 
+                $taxInclusive = $request->attributes->get('prices_include_tax') === true;
                 // Discounts or lowered prices beyond the cashier's limit need an approval token.
                 $approvals = app(ApprovalService::class);
-                $basket = $approvals->basketDiscount($itemsData, $products, $barcodes, CustomerPrice::priceMap($customerId ? (int) $customerId : null));
+                if ($approvals->enabled((int) $storeId)) {
+                    $products->loadMissing(['salesTax', 'tax']);
+                }
+                $basket = $approvals->basketDiscount($itemsData, $products, $barcodes, CustomerPrice::priceMap($customerId ? (int) $customerId : null), $taxInclusive);
                 $approval = null;
                 if (! $offline) {
                     $approval = $approvals->authorizeDiscount($user, (int) $storeId, $basket, $request->input('approvalToken'));
@@ -680,9 +690,9 @@ class PosSaleController extends Controller
                         'message' => "Discount of {$basket['max_percent']}% is above this cashier's {$limit}% limit and had no approval."];
                 }
 
-                // POS Old prices include the tax; every other screen adds it on top (see LineTax).
-                $taxInclusive = $request->boolean('taxInclusive');
-                $itemsData = array_map(fn ($item) => [...$item, 'taxInclusive' => $taxInclusive], $itemsData);
+                // POS Old prices always include the tax. On the other screens each line says whether its price does, as its tax
+                // in Master > Tax was set when the line was added; a line that says nothing has the tax added on top (see LineTax).
+                $itemsData = array_map(fn ($item) => [...$item, 'taxInclusive' => $taxInclusive || filter_var($item['taxInclusive'] ?? false, FILTER_VALIDATE_BOOLEAN)], $itemsData);
                 $subtotal = 0;
                 $taxTotal = 0;
                 $discountTotal = 0;
@@ -696,7 +706,7 @@ class PosSaleController extends Controller
                     // Discount first, then tax: tax is on the price after the discount, and every line is rounded to the
                     // paisa, so the bill is the sum of its lines as the POS screen shows it.
                     $lineSub = max(0, round(($qty * $price) - $disc, 2));
-                    ['tax' => $lineTax, 'net' => $lineNet] = LineTax::split($lineSub, $taxRate, $taxInclusive);
+                    ['tax' => $lineTax, 'net' => $lineNet] = LineTax::split($lineSub, $taxRate, $item['taxInclusive']);
 
                     $subtotal += $lineNet;
                     $taxTotal += $lineTax;

@@ -10,6 +10,7 @@ export function mapPosStockRow(row) {
     qty: sellingMode === "PIECE" && barcodeId ? Math.min(1, Number(row.qty ?? row.stock_qty ?? 0)) : Number(row.qty ?? row.stock_qty ?? 0),
     cost: Number(row.cost || 0), price: Number(row.price ?? row.selling_price ?? row.mrp ?? 0),
     tax: Number(row.tax ?? row.tax_rate ?? 0), taxName: row.taxName || "", taxType: row.taxType || "",
+    taxInclusive: Boolean(row.taxInclusive ?? row.tax_inclusive),
     requiresQuantityPrompt: Boolean(row.requiresQuantityPrompt),
     hsnCode: row.hsnCode || row.product?.hsn_code || "",
     // A service (stitching, alteration) has no stock; the server lists it as always available.

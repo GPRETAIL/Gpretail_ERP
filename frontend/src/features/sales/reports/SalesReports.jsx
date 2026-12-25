@@ -151,7 +151,8 @@ const buildPosSaleItemRows = async () => {
       // recomputed, since it's the authoritative value from when the sale
       // was actually recorded. `subtotal` here is our own pre-tax,
       // net-of-discount figure for the report column of that name.
-      const subtotal = round2(Math.max(qty * price - discount, 0));
+      // Taken from the saved total, so it is right for a price with the tax in it too.
+      const subtotal = item?.subtotal != null ? round2(toNumber(item.subtotal) - taxAmount) : round2(Math.max(qty * price - discount, 0));
       const total = round2(item?.subtotal ?? subtotal + taxAmount);
       const cost = Math.max(0, toNumber(item?.cost_price));
       const gross = round2(price * qty);
@@ -689,10 +690,10 @@ const buildB2bItemRows = async () => (await getB2bInvoices()).flatMap((invoice, 
   (Array.isArray(invoice?.items) ? invoice.items : []).map((item, itemIndex) => {
     const qty = Math.max(0, toNumber(item?.quantity));
     const gross = round2(qty * toNumber(item?.price));
-    const net = Math.max(0, round2(gross - toNumber(item?.discount)));
     const taxAmount = round2(item?.tax_amount);
+    const net = Math.max(0, round2(gross - toNumber(item?.discount) - (item?.tax_inclusive ? taxAmount : 0)));
     const rateOn = (base) => (base > 0 ? (taxAmount / base) * 100 : 0);
-    const taxable = !isSlab(rateOn(net)) && isSlab(rateOn(gross)) ? gross : net;
+    const taxable = !item?.tax_inclusive && !isSlab(rateOn(net)) && isSlab(rateOn(gross)) ? gross : net;
     return {
       id: `${invoice.id ?? invoiceIndex}-${itemIndex}`,
       bill_no: invoice?.bill_no || invoice?.invoice_no || "-",

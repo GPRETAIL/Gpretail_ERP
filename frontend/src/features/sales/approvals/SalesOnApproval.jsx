@@ -313,6 +313,7 @@ const SalesOnApproval = () => {
             price: firstPrice(row.final_price, row.selling_price, row.mrp),
             // The product's own sales tax at this label's price; empty when it has none.
             tax: toNum(row.sales_tax_rate, 0),
+            taxInclusive: Boolean(row.tax_inclusive),
           };
         })
         .filter((row) => row.qty > 0);
@@ -516,7 +517,7 @@ const SalesOnApproval = () => {
         const price = Math.max(0, toNum(line.price, 0));
         const tax = Math.max(0, toNum(line.tax, 0));
         // Discount first, then tax on what is left, each rounded to the paisa: the same sum the server saves.
-        const { gross: subtotal, discount, taxAmount, total } = lineAmounts({ qty, price, discount: line.discount, tax });
+        const { gross: subtotal, discount, taxAmount, total } = lineAmounts({ qty, price, discount: line.discount, tax, taxInclusive: line.taxInclusive });
         const gross = Math.max(0, toNum(line.cost, 0)) * qty;
         return { ...line, subtotal, taxAmount, total, gross, discount };
       }),
@@ -629,6 +630,7 @@ const SalesOnApproval = () => {
             qty: quantity,
             price: source.price,
             tax: source.tax,
+            taxInclusive: source.taxInclusive,
             cost: source.cost,
             discount: 0,
             salesManId: "",
@@ -945,7 +947,7 @@ const SalesOnApproval = () => {
     setCart((prev) =>
       prev.map((line) => {
         if (!discountDialogSelectedSet.has(line.lineId)) return line;
-        const lineAmount = Math.max(0, toNum(line.price, 0) * toNum(line.qty, 0)); // The price before tax: the discount comes off it first.
+        const lineAmount = Math.max(0, toNum(line.price, 0) * toNum(line.qty, 0)); // The price before the discount.
         return {
           ...line,
           discount: (lineAmount * discountPercentValue) / 100,
@@ -1021,6 +1023,7 @@ const SalesOnApproval = () => {
         qty: line.qty,
         price: line.price,
         tax: line.tax,
+        taxInclusive: Boolean(line.taxInclusive),
         cost: line.cost,
         discount: line.discount,
         salesManId: line.salesManId || null,
@@ -1032,7 +1035,7 @@ const SalesOnApproval = () => {
     try {
       const res = await api.post("/sales-on-approval", payload);
       const savedApprovalNo = res.data?.data?.approval_no;
-      toast.success(`Sales on approval saved successfully (Approval #${savedApprovalNo})`);
+      toast.success(`Sales on approval saved (Approval #${savedApprovalNo})`);
       window.dispatchEvent(new Event("sales-on-approval-updated"));
       handleResetEntry();
       await Promise.all([loadMasterData(), loadNextApprovalNo(), refreshLatestApprovalDoc()]);
@@ -1286,6 +1289,7 @@ const SalesOnApproval = () => {
                   value={addBarcode}
                   onChange={(e) => setAddBarcode(e.target.value)}
                   onKeyDown={handleBarcodeKeyDown}
+                  slotProps={{ htmlInput: { "data-enter-ignore": "true" } }}
                   placeholder="Scan / enter barcode"
                   size="small"
                   fullWidth
@@ -1799,6 +1803,7 @@ const SalesOnApproval = () => {
                     saveSalesManDialog();
                   }
                 }}
+                slotProps={{ htmlInput: { "data-enter-ignore": "true" } }}
                 placeholder="Write or scan Sales Man ID"
                 size="small"
                 fullWidth

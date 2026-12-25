@@ -18,6 +18,7 @@ use App\Services\Sales\BusinessDate;
 use App\Support\CostFields;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
+use App\Support\Sales\LineTax;
 use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -123,7 +124,9 @@ class SalesApprovalController extends Controller
     /** Same as the POS bill that bill() will make: GST on the value after the discount. */
     private function lineTotal(array $line): float
     {
-        return max(0, (float) $line['quantity'] * (float) $line['price'] - (float) $line['discount']) * (1 + (float) $line['tax_rate'] / 100);
+        ['tax' => $tax, 'net' => $net] = LineTax::split(max(0, round((float) $line['quantity'] * (float) $line['price'] - (float) $line['discount'], 2)), (float) $line['tax_rate'], (bool) $line['tax_inclusive']);
+
+        return $net + $tax;
     }
 
     /**
@@ -143,10 +146,12 @@ class SalesApprovalController extends Controller
             $qty = (float) ($item['qty'] ?? $item['quantity']);
             $price = (float) ($item['price'] ?? 0);
             $discount = (float) ($item['discount'] ?? 0);
+            $tax = $product->salesTax ?? $product->tax;
             $lines[] = ['product_id' => $product->id, 'variant_id' => $barcode->variant_id ?? $item['variantId'] ?? null, 'barcode_id' => $barcode?->id,
                 'quantity' => $qty, 'price' => $price, 'discount' => $discount,
                 // A line that names no tax is billed at the product's own sales tax, never silently at 0.
-                'tax_rate' => (float) ($item['tax'] ?? ($product->salesTax ?? $product->tax)?->rateForPrice($price)),
+                'tax_rate' => (float) ($item['tax'] ?? $tax?->rateForPrice($price)),
+                'tax_inclusive' => filter_var($item['taxInclusive'] ?? (! isset($item['tax']) && $tax?->sales_price_includes_tax), FILTER_VALIDATE_BOOLEAN),
                 'sales_man_id' => $item['salesManId'] ?? null, 'sales_man_name' => $item['salesManName'] ?? null];
         }
         $customerId = $request->input('customerId') ?? $request->input('customer_id');
@@ -229,7 +234,7 @@ class SalesApprovalController extends Controller
         if ($limit !== null) {
             $items = $this->checkoutItems($approval);
             $discount = $approvals->basketDiscount($items,
-                Product::whereKey(array_column($items, 'productId'))->get()->keyBy('id'),
+                Product::with(['salesTax', 'tax'])->whereKey(array_column($items, 'productId'))->get()->keyBy('id'),
                 Barcode::whereKey(array_filter(array_column($items, 'barcodeId')))->get()->keyBy('id'),
                 CustomerPrice::priceMap($approval->customer_id ? (int) $approval->customer_id : null))['max_percent'];
             if ($discount > $limit + 0.001) {
@@ -361,7 +366,7 @@ class SalesApprovalController extends Controller
         return $approval->items->map(fn ($item) => array_filter([
             'productId' => (int) $item->product_id, 'variantId' => $item->variant_id ? (int) $item->variant_id : null,
             'barcodeId' => $item->barcode_id ? (int) $item->barcode_id : null, 'qty' => (float) $item->quantity,
-            'price' => (float) $item->price, 'discount' => (float) $item->discount, 'tax' => (float) $item->tax_rate,
+            'price' => (float) $item->price, 'discount' => (float) $item->discount, 'tax' => (float) $item->tax_rate, 'taxInclusive' => (bool) $item->tax_inclusive,
             'salesManId' => $item->sales_man_id ? (int) $item->sales_man_id : null, 'salesManName' => $item->sales_man_name,
         ], fn ($value) => $value !== null))->values()->all();
     }

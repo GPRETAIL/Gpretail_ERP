@@ -27,7 +27,7 @@ class Tax extends Model
     }
 
     protected $fillable = ['store_id',
-        'is_sales_tax', 'is_purchase_tax', 'extra_fields',
+        'is_sales_tax', 'is_purchase_tax', 'sales_price_includes_tax', 'purchase_cost_includes_tax', 'extra_fields',
         'name',
         'code',
         'rate',
@@ -42,6 +42,7 @@ class Tax extends Model
     {
         return [
             'is_sales_tax' => 'boolean', 'is_purchase_tax' => 'boolean', 'extra_fields' => 'array',
+            'sales_price_includes_tax' => 'boolean', 'purchase_cost_includes_tax' => 'boolean',
             'rate' => 'decimal:2',
             'cgst_rate' => 'decimal:2',
             'sgst_rate' => 'decimal:2',

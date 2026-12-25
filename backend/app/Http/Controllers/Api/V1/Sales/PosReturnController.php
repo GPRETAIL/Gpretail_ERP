@@ -217,6 +217,8 @@ class PosReturnController extends Controller
                 'returnedQty' => round($returned['quantity'], 3),
                 'price' => (float) $item->selling_price,
                 'tax' => (float) $item->tax_rate,
+                // The line's own total says whether its price had the tax in it.
+                'taxInclusive' => (float) $item->tax_amount > 0 && abs((float) $item->subtotal - round((float) $item->quantity * (float) $item->selling_price - (float) $item->discount, 2)) < 0.005,
                 'cost' => (float) ($item->cost_price ?? 0),
                 'discount' => (float) $item->discount,
                 // What the customer paid for the whole line, and what of it is not refunded yet.
@@ -284,6 +286,7 @@ class PosReturnController extends Controller
                     'maxQty' => null,
                     'price' => $price,
                     'tax' => $product->tax ? $product->tax->rateForPrice($price) : 0,
+                    'taxInclusive' => (bool) $product->tax?->sales_price_includes_tax,
                     'cost' => (float) $product->cost_price,
                     'discount' => 0,
                 ]],

@@ -21,6 +21,7 @@ use App\Support\ImportDate;
 use App\Support\ImportNumber;
 use App\Support\ListSearch;
 use App\Support\PaginationService;
+use App\Support\Sales\LineTax;
 use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -151,8 +152,8 @@ class DirectPurchaseController extends Controller
             'supplier',
             'transport',
             // The form works out each line's tax again on an edit, so it needs the product's purchase tax.
-            'items.product.purchaseTax:id,name,rate',
-            'items.product.tax:id,name,rate',
+            'items.product.purchaseTax:id,name,rate,purchase_cost_includes_tax',
+            'items.product.tax:id,name,rate,purchase_cost_includes_tax',
             'items.brand',
             'items.color',
         ])->withCount('barcodes')->find($id);
@@ -294,6 +295,7 @@ class DirectPurchaseController extends Controller
                     'qty' => $itemData['qty'],
                     'cost_price' => $itemData['cost'],
                     'cost' => $itemData['cost'],
+                    'entered_cost' => $itemData['entered_cost'] ?? null,
                     'tax_id' => $itemData['tax_id'] ?? null,
                     'tax_amount' => $itemData['tax_amount'] ?? 0,
                     'discount' => $itemData['discount'] ?? 0,
@@ -474,6 +476,7 @@ class DirectPurchaseController extends Controller
                             'qty' => $itemData['qty'],
                             'cost_price' => $itemData['cost'],
                             'cost' => $itemData['cost'],
+                            'entered_cost' => $itemData['entered_cost'] ?? null,
                             'tax_id' => $itemData['tax_id'] ?? null,
                             'tax_amount' => $itemData['tax_amount'] ?? 0,
                             'discount' => $itemData['discount'] ?? 0,
@@ -787,7 +790,12 @@ class DirectPurchaseController extends Controller
             $product = $productTax->get($productId);
             $taxPerc = (float) ($item['purchaseTaxPerc'] ?? $item['purchase_tax_perc'] ?? $product?->rate ?? 0);
             $lineTax = $item['taxAmount'] ?? $item['tax_amount'] ?? null;
-            if ($lineTax === null || (float) $lineTax == 0.0) {
+            // The cost typed with the tax in it: the line's tax is taken out of what was typed, and `cost` is without it.
+            $enteredCost = (float) ($item['enteredCost'] ?? $item['entered_cost'] ?? 0);
+            if ($enteredCost > 0) {
+                $cost = LineTax::split(round($enteredCost, 2), $taxPerc, true)['net'];
+                $lineTax = LineTax::split(max(0, round($qty * $enteredCost - (float) ($item['discount'] ?? 0), 2)), $taxPerc, true)['tax'];
+            } elseif ($lineTax === null || (float) $lineTax == 0.0) {
                 // The supplier charges tax on the cost: each size row at its own rate, else cost x qty less discount.
                 $details = is_array($item['jumpDetails'] ?? null) ? $item['jumpDetails'] : [];
                 $lineTax = $details
@@ -811,6 +819,7 @@ class DirectPurchaseController extends Controller
                 'tax_id' => $item['taxId'] ?? $item['tax_id'] ?? $product?->tax_id,
                 'qty' => $qty,
                 'cost' => $cost,
+                'entered_cost' => $enteredCost > 0 ? $enteredCost : null,
                 'discount' => (float) ($item['discount'] ?? 0),
                 'margin_perc' => $marginPerc,
                 'price' => $price,

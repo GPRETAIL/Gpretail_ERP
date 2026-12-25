@@ -617,7 +617,7 @@ const PosSales = () => {
         const price = Math.max(0, toNum(line.price, 0));
         const tax = Math.max(0, toNum(line.tax, 0));
         // Discount first, then tax on what is left, each rounded to the paisa: the same sum the server saves.
-        const { gross: subtotal, discount, taxAmount, total } = lineAmounts({ qty, price, discount: line.discount, tax });
+        const { gross: subtotal, discount, taxAmount, total } = lineAmounts({ qty, price, discount: line.discount, tax, taxInclusive: line.taxInclusive });
         const lineAmount = subtotal; // The price before discount and tax: what the discount pop-up works on.
         const gross = Math.max(0, toNum(line.cost, 0)) * qty;
         return { ...line, subtotal, taxAmount, lineAmount, total, gross, discount };
@@ -654,7 +654,7 @@ const PosSales = () => {
         salesManName: returnLabel,
         sellingMode: "Piece",
         subtotal: round2(-(qty * price)),
-        taxAmount: round2(-((qty * price * tax) / 100)),
+        taxAmount: round2(-toNum(item?.tax_amount ?? item?.taxAmount, (qty * price * tax) / 100)),
         lineAmount: round2(-(qty * price)),
         total: -total,
         gross: -total,
@@ -1531,6 +1531,7 @@ const PosSales = () => {
               tax: source.tax,
               taxName: source.taxName || "",
               taxType: source.taxType || "",
+              taxInclusive: Boolean(source.taxInclusive),
               cost: source.cost,
               discount: 0,
               discountSource: null,
@@ -2126,6 +2127,7 @@ const PosSales = () => {
         tax: line.tax,
         taxName: line.taxName || null,
         taxType: line.taxType || null,
+        taxInclusive: Boolean(line.taxInclusive),
         cost: line.cost,
         discount: line.isGift ? 0 : line.discount,
         salesManId: line.salesManId || null,
@@ -2405,7 +2407,7 @@ const PosSales = () => {
       const saved = res.data?.data;
       const savedBillNo = saved?.bill_no;
       setLatestPosDocument(saved ? { type: "sale", ...saved } : null);
-      finishSavedSale(saved, shouldPrint, `POS saved successfully (Bill #${formatSaleBillNo(savedBillNo)})`);
+      finishSavedSale(saved, shouldPrint, `Bill saved (Bill #${formatSaleBillNo(savedBillNo)})`);
       void loadNextBillNo();
     } catch (err) {
       // Keep an uncertain write on the same node. Retrying it on another DB

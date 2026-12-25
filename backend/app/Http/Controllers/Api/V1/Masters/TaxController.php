@@ -70,6 +70,8 @@ class TaxController extends Controller
                 'igst_rate' => (float) ($t->igst_rate ?? $t->rate),
                 'is_sales_tax' => (bool) $t->is_sales_tax,
                 'is_purchase_tax' => (bool) $t->is_purchase_tax,
+                'sales_price_includes_tax' => (bool) $t->sales_price_includes_tax,
+                'purchase_cost_includes_tax' => (bool) $t->purchase_cost_includes_tax,
                 'is_disabled' => ! $t->is_active,
                 'is_active' => (bool) $t->is_active,
                 'extra_fields' => array_replace($t->extra_fields ?? [], [
@@ -124,6 +126,8 @@ class TaxController extends Controller
             'igst_rate' => (float) ($tax->igst_rate ?? $rate),
             'is_sales_tax' => (bool) $tax->is_sales_tax,
             'is_purchase_tax' => (bool) $tax->is_purchase_tax,
+            'sales_price_includes_tax' => (bool) $tax->sales_price_includes_tax,
+            'purchase_cost_includes_tax' => (bool) $tax->purchase_cost_includes_tax,
             'is_disabled' => ! $tax->is_active,
             'is_active' => (bool) $tax->is_active,
             'extra_fields' => array_replace($tax->extra_fields ?? [], [
@@ -165,13 +169,15 @@ class TaxController extends Controller
             'igst_rate' => $igst,
             'is_sales_tax' => $request->boolean('is_sales_tax', true),
             'is_purchase_tax' => $request->boolean('is_purchase_tax', true),
+            'sales_price_includes_tax' => $request->boolean('sales_price_includes_tax'),
+            'purchase_cost_includes_tax' => $request->boolean('purchase_cost_includes_tax'),
             'extra_fields' => $request->input('extra_fields', []),
             'is_active' => $isActive,
         ]);
 
         return response()->json([
             'success' => true,
-            'message' => 'Tax created successfully',
+            'message' => 'Tax saved',
             'data' => $tax,
         ], 201);
     }
@@ -209,7 +215,7 @@ class TaxController extends Controller
             $data['is_active'] = $request->boolean('is_active');
         }
 
-        foreach (['is_sales_tax', 'is_purchase_tax', 'extra_fields'] as $field) {
+        foreach (['is_sales_tax', 'is_purchase_tax', 'sales_price_includes_tax', 'purchase_cost_includes_tax', 'extra_fields'] as $field) {
             if ($request->has($field)) {
                 $data[$field] = $field === 'extra_fields' ? $request->input($field) : $request->boolean($field);
             }
@@ -218,7 +224,7 @@ class TaxController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Tax updated successfully',
+            'message' => 'Tax saved',
             'data' => $tax,
         ]);
     }

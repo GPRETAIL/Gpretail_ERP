@@ -214,4 +214,35 @@ class PosReturnMoneyTest extends TestCase
         $this->postJson('/api/pos-sales', ['checkoutKey' => (string) Str::uuid(), 'cashAmount' => 500, 'items' => [[...$this->medium, 'qty' => 2]]])->assertUnprocessable()
             ->assertJsonPath('errors', fn ($errors) => $errors['items.0.barcodeId'][0] === 'One label is one piece. Set the quantity to 1.');
     }
+
+    /** The label that goes back on the shelf is the one the bill sold, whatever the screen sends. */
+    public function test_a_return_never_puts_another_label_back_on_sale(): void
+    {
+        $sale = $this->sell([$this->medium])['id'];
+        $line = DB::table('pos_sale_items')->where('pos_sale_id', $sale)->value('id');
+        $active = fn (array $item) => (bool) DB::table('barcodes')->where('id', $item['barcodeId'])->value('is_active');
+        Barcode::whereKey([$this->medium['barcodeId'], $this->large['barcodeId']])->update(['is_active' => false]);
+
+        $this->giveBack($sale, [...$this->medium, 'saleItemId' => $line, 'barcodeId' => $this->large['barcodeId']])->assertCreated();
+
+        $this->assertSame([true, false], [$active($this->medium), $active($this->large)]);
+        $this->assertSame($this->medium['barcodeId'], (int) DB::table('pos_return_items')->value('barcode_id'));
+    }
+
+    public function test_an_older_bill_without_a_label_takes_back_only_a_label_of_the_same_size(): void
+    {
+        $active = fn (array $item) => (bool) DB::table('barcodes')->where('id', $item['barcodeId'])->value('is_active');
+        foreach ([[$this->large, false], [$this->medium, true]] as [$sent, $back]) {
+            $sale = $this->sell([$this->medium])['id'];
+            DB::table('pos_sale_items')->where('pos_sale_id', $sale)->update(['barcode_id' => null]);
+            $line = DB::table('pos_sale_items')->where('pos_sale_id', $sale)->value('id');
+            Barcode::whereKey([$this->medium['barcodeId'], $this->large['barcodeId']])->update(['is_active' => false]);
+
+            $this->giveBack($sale, [...$this->medium, 'saleItemId' => $line, 'barcodeId' => $sent['barcodeId']])->assertCreated();
+
+            $this->assertSame($back, $active($sent));
+            $this->assertSame($back ? $sent['barcodeId'] : null, DB::table('pos_return_items')->latest('id')->value('barcode_id'));
+            Barcode::whereKey($this->medium['barcodeId'])->update(['is_active' => true]);
+        }
+    }
 }

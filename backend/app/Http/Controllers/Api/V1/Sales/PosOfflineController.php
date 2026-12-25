@@ -58,7 +58,7 @@ class PosOfflineController extends Controller
 
         if ($kind === 'barcodes') {
             $page = Barcode::where('is_active', true)->where('id', '>', $after)->orderBy('id')->limit(self::PAGE)
-                ->with(['product:id,name,code,barcode,hsn_code,selling_mode,selling_price,mrp,cost_price,tax_id', 'product.tax:id,name,rate,type'])->get();
+                ->with(['product:id,name,code,barcode,hsn_code,selling_mode,selling_price,mrp,cost_price,tax_id', 'product.tax:id,name,rate,type,sales_price_includes_tax'])->get();
             $stock = Stock::where('store_id', $storeId)->whereIn('variant_id', $page->pluck('variant_id')->filter()->unique())
                 ->pluck('quantity', 'variant_id');
             $rows = $page->filter(fn ($barcode) => $barcode->product && $barcode->variant_id && (float) ($stock[$barcode->variant_id] ?? 0) > 0)
@@ -68,7 +68,7 @@ class PosOfflineController extends Controller
                 ]));
         } else {
             $page = Stock::where('store_id', $storeId)->whereNull('variant_id')->where('quantity', '>', 0)->where('id', '>', $after)->orderBy('id')->limit(self::PAGE)
-                ->with(['product:id,name,code,barcode,hsn_code,selling_mode,selling_price,mrp,cost_price,tax_id', 'product.tax:id,name,rate,type'])->get();
+                ->with(['product:id,name,code,barcode,hsn_code,selling_mode,selling_price,mrp,cost_price,tax_id', 'product.tax:id,name,rate,type,sales_price_includes_tax'])->get();
             $rows = $page->filter(fn ($stock) => $stock->product)->map(fn ($stock) => $this->row($stock->product, (float) $stock->quantity, [
                 'barcode' => $stock->product->barcode ?: $stock->product->code, 'barcodeId' => null, 'variantId' => null,
                 'price' => (float) $stock->product->selling_price, 'mrp' => (float) $stock->product->mrp,
@@ -114,6 +114,7 @@ class PosOfflineController extends Controller
             'productId' => $product->id, 'sellingMode' => $sellingMode, 'requiresQuantityPrompt' => in_array($sellingMode, ['PACK', 'CUT'], true),
             'code' => $product->code, 'productName' => $product->name, 'hsnCode' => $product->hsn_code, 'qty' => $qty,
             'cost' => (float) $product->cost_price, 'tax' => (float) ($product->tax->rate ?? 0), 'taxName' => $product->tax?->name, 'taxType' => $product->tax?->type,
+            'taxInclusive' => (bool) $product->tax?->sales_price_includes_tax,
             ...$fields,
         ];
     }

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Box, Typography } from "@mui/material";
 import { Trash2 } from "lucide-react";
 import api from "@/shared/api/apiClient";
+import { splitIncludedTax } from "@/shared/utils/includedTax";
 import { canOpenMobileScreen, useMobileAccess } from "../utils/mobileAccessContext";
 import { Field, TextInput, PrimaryButton, Notice } from "../components/FormBits";
 import { apiError } from "../utils/apiError";
@@ -12,10 +13,26 @@ const today = () => new Date().toISOString().slice(0, 10);
 const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
 const money = (n) => "₹ " + Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const lineFrom = (product) => ({
+/** The product's saved cost is without tax; it is shown with the tax when that is how this cost is typed. */
+const costFor = (product, tax) => {
+  const cost = Number(product.cost_price || 0);
+  return cost ? String(tax?.purchase_cost_includes_tax ? round2(cost * (1 + Number(tax.rate || 0) / 100)) : product.cost_price) : "";
+};
+
+const lineFrom = (product) => {
+  const tax = product.purchaseTax ?? product.purchase_tax ?? product.tax;
+  return {
   key: `${product.id}-${Date.now()}`, productId: product.id, productName: product.name, hsnCode: product.hsn_code || "",
-  taxRate: Number(product.taxRate || 0), size: "", qty: "1", cost: String(product.cost_price || ""), price: String(product.selling_price || ""),
-});
+  taxRate: Number(tax?.rate || 0), costWithTax: Boolean(tax?.purchase_cost_includes_tax), size: "", qty: "1", cost: costFor(product, tax), price: String(product.selling_price || ""),
+  };
+};
+
+/** What a line comes to without tax, and its tax: taken out of the typed cost when that has the tax in it. */
+const lineMoney = (line) => {
+  const typed = round2(Number(line.qty || 0) * Number(line.cost || 0));
+  if (line.costWithTax) return splitIncludedTax(typed, line.taxRate);
+  return { net: typed, tax: round2((typed * line.taxRate) / 100) };
+};
 
 /**
  * A direct purchase from the phone: supplier, bill number and date, and the items bought. It is saved like one
@@ -35,8 +52,8 @@ export default function NewPurchaseScreen({ onDone, onNavigate }) {
   const setLine = (key, field) => (value) => setLines((rows) => rows.map((row) => (row.key === key ? { ...row, [field]: value } : row)));
 
   const totals = useMemo(() => lines.reduce((sum, line) => {
-    const value = Number(line.qty || 0) * Number(line.cost || 0);
-    return { qty: sum.qty + Number(line.qty || 0), value: sum.value + value, tax: sum.tax + (value * line.taxRate) / 100 };
+    const { net, tax } = lineMoney(line);
+    return { qty: sum.qty + Number(line.qty || 0), value: sum.value + net, tax: sum.tax + tax };
   }, { qty: 0, value: 0, tax: 0 }), [lines]);
 
   const save = async () => {
@@ -50,10 +67,11 @@ export default function NewPurchaseScreen({ onDone, onNavigate }) {
     setSaving(true);
     try {
       const items = lines.map((line, index) => {
-        const amount = round2(Number(line.qty) * Number(line.cost));
+        const { net: amount, tax } = lineMoney(line);
+        const cost = line.costWithTax ? splitIncludedTax(line.cost, line.taxRate).net : Number(line.cost);
         return {
           sNo: index + 1, productId: line.productId, productName: line.productName, hsnCode: line.hsnCode, size: line.size.trim() || null,
-          qty: Number(line.qty), cost: Number(line.cost), price: Number(line.price) || 0, amount, taxAmount: round2((amount * line.taxRate) / 100),
+          qty: Number(line.qty), cost, ...(line.costWithTax ? { enteredCost: Number(line.cost) } : {}), price: Number(line.price) || 0, amount, taxAmount: tax,
         };
       });
       const res = await api.post("/direct-purchases", {
@@ -98,7 +116,7 @@ export default function NewPurchaseScreen({ onDone, onNavigate }) {
             </Box>
             <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1 }}>
               <Field label="Quantity" required><TextInput value={line.qty} onChange={setLine(line.key, "qty")} inputMode="decimal" /></Field>
-              <Field label="Cost price" required><TextInput value={line.cost} onChange={setLine(line.key, "cost")} inputMode="decimal" /></Field>
+              <Field label={line.costWithTax ? "Cost price with GST" : "Cost price"} required><TextInput value={line.cost} onChange={setLine(line.key, "cost")} inputMode="decimal" /></Field>
               <Field label="Selling price"><TextInput value={line.price} onChange={setLine(line.key, "price")} inputMode="decimal" /></Field>
               <Field label="Size" hint="Only for products kept by size."><TextInput value={line.size} onChange={setLine(line.key, "size")} /></Field>
             </Box>

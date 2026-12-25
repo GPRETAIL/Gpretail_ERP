@@ -19,6 +19,7 @@ class SalesApprovalItem extends Model
         'price',
         'discount',
         'tax_rate',
+        'tax_inclusive',
         'status',
         'sales_man_id',
         'sales_man_name',
@@ -31,6 +32,7 @@ class SalesApprovalItem extends Model
             'price' => 'decimal:2',
             'discount' => 'decimal:2',
             'tax_rate' => 'decimal:2',
+            'tax_inclusive' => 'boolean',
         ];
     }
 

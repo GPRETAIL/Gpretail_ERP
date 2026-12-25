@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Box } from "@mui/material";
 import AsyncSearchSelect from "./AsyncSearchSelect";
 import { FIELD_FONT_SIZE, fieldBaseSx, focusRingSx } from "@/shared/theme/formControlSizes";
@@ -75,13 +76,16 @@ const CheckboxInput = ({
   checked,
   onChange,
   disabled = false,
-}) => (
+}) => {
+  const id = useId(); // Clicking the words ticks the box too.
+  return (
   <Box sx={{ display: "flex", alignItems: "center" }}>
-    <Box component="label" sx={{ width: "40%", fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5 }}>
+    <Box component="label" htmlFor={id} sx={{ width: "40%", fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5 }}>
       {label}
     </Box>
     <Box
       component="input"
+      id={id}
       type="checkbox"
       name={name}
       checked={checked}
@@ -93,7 +97,8 @@ const CheckboxInput = ({
       }}
     />
   </Box>
-);
+  );
+};
 
 const TextareaInput = ({
   label,

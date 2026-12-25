@@ -31,7 +31,8 @@ import useHaptics from "../hooks/useHaptics";
 import useNativeShare from "../hooks/useNativeShare";
 import { setHasUnsavedWork } from "../utils/unsavedWork";
 import { specialPrice, useCustomerPrices } from "@/features/sales/pos/utils/customerPrices";
-import productTaxRate from "@/features/sales/pos/utils/productTaxRate";
+import productTaxRate, { priceIncludesTax } from "@/features/sales/pos/utils/productTaxRate";
+import { lineAmounts } from "@/features/sales/pos/utils/posSalesUtils";
 import useUpiQrImage from "../hooks/useUpiQrImage";
 import { getPhonePrintPrefs } from "../utils/phonePrintPrefs";
 
@@ -112,7 +113,7 @@ export default function CreateInvoiceScreen({ onBack }) {
 
         const services = (serviceRes.data?.data || []).map((service) => ({
           id: service.id, name: service.name, productCode: service.code, selling_price: service.selling_price,
-          tax: { rate: service.tax_rate }, hsn_code: service.hsn_code, is_service: true,
+          tax: { rate: service.tax_rate, sales_price_includes_tax: service.tax_inclusive }, hsn_code: service.hsn_code, is_service: true,
         }));
         const prodList = [...(prodRes.data?.data || prodRes.data?.items || []), ...services];
         setCatalog(prodList);
@@ -384,15 +385,12 @@ export default function CreateInvoiceScreen({ onBack }) {
   };
 
   // Calculations
-  const subtotal = cartItems.reduce(
-    (sum, item) => sum + item.quantity * rateOf(item.product),
-    0
-  );
-  // Each product's own GST rate, added on top of the price like the web POS (it used to be a flat 18% for all).
-  const taxTotal = cartItems.reduce(
-    (sum, item) => sum + Math.round(item.quantity * rateOf(item.product) * productTaxRate(item.product)) / 100,
-    0
-  );
+  // Each product's own GST, on top of the price or inside it as its tax says, the same sum as the web POS.
+  const amounts = cartItems.map((item) => lineAmounts({
+    qty: item.quantity, price: rateOf(item.product), tax: productTaxRate(item.product), taxInclusive: priceIncludesTax(item.product),
+  }));
+  const subtotal = amounts.reduce((sum, line) => sum + line.taxable, 0);
+  const taxTotal = amounts.reduce((sum, line) => sum + line.taxAmount, 0);
   const cgst = taxTotal / 2;
   const sgst = taxTotal / 2;
   const total = subtotal + taxTotal;
@@ -409,6 +407,7 @@ export default function CreateInvoiceScreen({ onBack }) {
       qty: item.quantity,
       price: rateOf(item.product),
       tax: productTaxRate(item.product),
+      taxInclusive: priceIncludesTax(item.product),
     })),
   });
 
@@ -418,7 +417,7 @@ export default function CreateInvoiceScreen({ onBack }) {
     try {
       const saved = await ensureInvoiceSaved();
       if (!saved) return;
-      setSuccessMsg("Invoice created successfully!");
+      setSuccessMsg("Invoice created");
       setTimeout(() => {
         onBack();
       }, 700);

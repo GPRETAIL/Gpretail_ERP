@@ -139,6 +139,8 @@ class ProductController extends Controller
                     'categories.name as category_name',
                     'taxes.name as tax_name',
                     'taxes.rate as tax_rate',
+                    'taxes.sales_price_includes_tax as tax_in_sale',
+                    'taxes.purchase_cost_includes_tax as tax_in_cost',
                     'products.purchase_tax_id',
                     'products.sales_tax_id',
                     // The purchase forms: cut sizes, the sale discount, and the limits and fields asked for on entry.
@@ -149,8 +151,10 @@ class ProductController extends Controller
                     'products.purchase_entry_attributes',
                     'purchase_taxes.name as purchase_tax_name',
                     'purchase_taxes.rate as purchase_tax_rate',
+                    'purchase_taxes.purchase_cost_includes_tax as purchase_tax_in_cost',
                     'sales_taxes.name as sales_tax_name',
                     'sales_taxes.rate as sales_tax_rate',
+                    'sales_taxes.sales_price_includes_tax as sales_tax_in_price',
                 ])
                 ->when($request->filled('search'), function ($q) use ($request) {
                     $s = trim($request->input('search'));
@@ -173,12 +177,13 @@ class ProductController extends Controller
                     $p->purchase_entry_attributes = json_decode((string) $p->purchase_entry_attributes, true);
                     $p->brand = ['id' => $p->brand_id, 'name' => $p->brand_name];
                     $p->category = ['id' => $p->category_id, 'name' => $p->category_name];
-                    $p->tax = ['id' => $p->tax_id, 'name' => $p->tax_name, 'rate' => $taxRate, 'tax_percentage' => $taxRate];
-                    $taxOf = fn ($id, $name, $rate) => $id
-                        ? ['id' => $id, 'name' => $name, 'rate' => (float) $rate, 'tax_percentage' => (float) $rate]
+                    $p->tax = ['id' => $p->tax_id, 'name' => $p->tax_name, 'rate' => $taxRate, 'tax_percentage' => $taxRate,
+                        'sales_price_includes_tax' => (bool) $p->tax_in_sale, 'purchase_cost_includes_tax' => (bool) $p->tax_in_cost];
+                    $taxOf = fn ($id, $name, $rate, $field, $included) => $id
+                        ? ['id' => $id, 'name' => $name, 'rate' => (float) $rate, 'tax_percentage' => (float) $rate, $field => (bool) $included]
                         : $p->tax; // older products only have the single tax
-                    $p->purchaseTax = $taxOf($p->purchase_tax_id, $p->purchase_tax_name, $p->purchase_tax_rate);
-                    $p->salesTax = $taxOf($p->sales_tax_id, $p->sales_tax_name, $p->sales_tax_rate);
+                    $p->purchaseTax = $taxOf($p->purchase_tax_id, $p->purchase_tax_name, $p->purchase_tax_rate, 'purchase_cost_includes_tax', $p->purchase_tax_in_cost);
+                    $p->salesTax = $taxOf($p->sales_tax_id, $p->sales_tax_name, $p->sales_tax_rate, 'sales_price_includes_tax', $p->sales_tax_in_price);
 
                     return $p;
                 });
@@ -190,9 +195,9 @@ class ProductController extends Controller
         $query->with([
             'category:id,name',
             'brand:id,name',
-            'tax:id,name,rate',
-            'purchaseTax:id,name,rate',
-            'salesTax:id,name,rate',
+            'tax:id,name,rate,sales_price_includes_tax,purchase_cost_includes_tax',
+            'purchaseTax:id,name,rate,purchase_cost_includes_tax',
+            'salesTax:id,name,rate,sales_price_includes_tax',
             'sizeGroup:id,name,code',
             'companyRef:id,name',
         ]);

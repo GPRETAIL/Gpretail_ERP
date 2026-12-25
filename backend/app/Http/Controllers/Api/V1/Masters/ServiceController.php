@@ -19,7 +19,7 @@ class ServiceController extends Controller
     public function index(Request $request)
     {
         $search = trim((string) $request->input('search', ''));
-        $rows = Product::with('tax:id,name,rate,type')->where('is_service', true)
+        $rows = Product::with('tax:id,name,rate,type,sales_price_includes_tax')->where('is_service', true)
             ->when(! $request->boolean('include_inactive'), fn ($q) => $q->where('is_active', true))
             ->when($search !== '', fn ($q) => $q->where(fn ($w) => $w->where('name', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%")))
             ->orderBy('name')->limit(min(2000, max(1, (int) $request->input('limit', 500))))->get();
@@ -91,6 +91,7 @@ class ServiceController extends Controller
 
         return ['id' => $p->id, 'name' => $p->name, 'code' => $p->code, 'selling_price' => (float) $p->selling_price,
             'tax_id' => $p->tax_id, 'tax_name' => $p->tax?->name, 'tax_rate' => $rate, 'tax_type' => $p->tax?->type,
+            'tax_inclusive' => (bool) $p->tax?->sales_price_includes_tax,
             'hsn_code' => $p->hsn_code, 'description' => $p->description, 'is_active' => (bool) $p->is_active, 'is_service' => true];
     }
 }
