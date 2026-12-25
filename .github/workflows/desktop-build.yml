@@ -1,0 +1,91 @@
+name: Build the Windows desktop app
+
+# Started by hand only: GitHub > Actions > this workflow > Run workflow. It builds a setup file to download and try.
+# It publishes nothing, needs no secret and never touches a server. The setup file is not signed yet.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Has Microsoft's C++ build tools and rustup already.
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      NODE_ZIP: node-v24.24.0-win-x64
+      # From https://nodejs.org/dist/v24.24.0/SHASUMS256.txt. prepare-runtime.mjs checks node.exe itself again.
+      NODE_ZIP_SHA256: 97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the Node.js the print connector runs on
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP "$env:NODE_ZIP.zip"
+          Invoke-WebRequest "https://nodejs.org/dist/v24.24.0/$env:NODE_ZIP.zip" -OutFile $zip
+          $found = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($found -ne $env:NODE_ZIP_SHA256) { throw "The Node.js download is not the published file: $found" }
+          Expand-Archive $zip $env:RUNNER_TEMP
+          & (Join-Path $env:RUNNER_TEMP "$env:NODE_ZIP/node.exe") desktop/scripts/prepare-runtime.mjs (Join-Path $env:RUNNER_TEMP $env:NODE_ZIP)
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Test the print connector with that Node.js
+        working-directory: backend/resources/printer-connector
+        run: |
+          & (Join-Path $env:RUNNER_TEMP "$env:NODE_ZIP/node.exe") --test (Get-ChildItem test/*.test.js | ForEach-Object FullName)
+          exit $LASTEXITCODE
+
+      - name: Set the Rust version
+        run: |
+          rustup toolchain install 1.92.0 --profile minimal --no-self-update
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup default 1.92.0
+          exit $LASTEXITCODE
+
+      - name: Test the Windows program
+        working-directory: desktop/src-tauri
+        run: |
+          cargo test
+          exit $LASTEXITCODE
+
+      - name: Build the setup file
+        working-directory: desktop/src-tauri
+        run: |
+          cargo install tauri-cli --version "=2.13.1" --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo tauri build
+          exit $LASTEXITCODE
+
+      - name: Install it and look that every part is there
+        working-directory: desktop/src-tauri
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $app = Join-Path $env:LOCALAPPDATA 'Vynerix'
+          Get-ChildItem $app -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize
+          foreach ($part in 'vynerix.exe', 'vynerix-print-runtime.exe', 'connector/server.js', 'licences/node.txt') {
+            if (-not (Test-Path (Join-Path $app $part))) { throw "Missing after installing: $part" }
+          }
+          "Setup file: {0:N1} MB, SHA-256 {1}" -f ($setup.Length / 1MB), (Get-FileHash $setup -Algorithm SHA256).Hash | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vynerix-desktop-setup
+          path: |
+            desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+            desktop/src-tauri/Cargo.lock
+          if-no-files-found: error
+          retention-days: 14

@@ -155,6 +155,18 @@ Two ways were compared:
 
 ## Build it
 
+### On GitHub, nothing to install
+
+GitHub, Actions, **Build the Windows desktop app**, Run workflow. The workflow must be on `main` first. It tests the connector and the
+Windows program, builds the setup file, installs it on the build machine and checks that every part is there. Download
+**vynerix-desktop-setup** from the finished run: it holds the setup file and `Cargo.lock`. It is kept for 14 days. Commit that
+`Cargo.lock` to `desktop/src-tauri/`, so that later builds use the same packages.
+
+The workflow publishes nothing and touches no server. The setup file has no code-signing certificate, so Windows shows a warning when
+it is opened. Anyone signed in to GitHub can download it while the repository is public; it holds no shop data and no key.
+
+### On your own PC
+
 On one Windows PC (x64). Take each program only from its official page:
 
 1. **Microsoft C++ Build Tools**, <https://visualstudio.microsoft.com/visual-cpp-build-tools/>. Choose "Desktop development with C++".
