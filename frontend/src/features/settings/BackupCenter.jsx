@@ -337,6 +337,7 @@ export default function BackupCenter() {
     companies: [],
     moduleOptions: [],
     schedulerRunning: false,
+    nightlyCopy: {},
     setting: createDefaultSettingsForm(),
     stats: {
       last_backup_status: "never",
@@ -377,6 +378,8 @@ export default function BackupCenter() {
   const [createElapsedMs, setCreateElapsedMs] = useState(0);
   const [restoring, setRestoring] = useState(false);
   const [importing, setImporting] = useState(false);
+  // The server's question when records were saved after the backup. The text stays while the dialog closes.
+  const [restoreQuestion, setRestoreQuestion] = useState({ open: false, message: "", proceed: null });
   const [savingSettings, setSavingSettings] = useState(false);
   const operationPending = useRef(false);
   const [restoreElapsedMs, setRestoreElapsedMs] = useState(0);
@@ -410,6 +413,7 @@ export default function BackupCenter() {
           : [],
         moduleOptions: toStringArray(data.moduleOptions),
         schedulerRunning: !!data.schedulerRunning,
+        nightlyCopy: data.nightlyCopy || {},
         setting: normalizedSetting,
         stats: data.stats || {},
         backups: Array.isArray(data.backups) ? data.backups.map(normalizeBackupRow) : [],
@@ -657,7 +661,14 @@ export default function BackupCenter() {
     }
   };
 
-  const handleRestore = async () => {
+  // True when the server asks first instead of restoring; `proceed` sends the same request again with the answer.
+  const askedFirst = (err, proceed) => {
+    if (err.response?.status !== 409 || err.response?.data?.code !== "NEWER_RECORDS") return false;
+    setRestoreQuestion({ open: true, message: err.response.data.message, proceed });
+    return true;
+  };
+
+  const handleRestore = async (confirmNewer = false) => {
     if (operationPending.current) return;
     if (!restoreForm.backupId) {
       toast.warning("Select a backup to restore");
@@ -672,6 +683,7 @@ export default function BackupCenter() {
         ...restoreForm,
         companyId: sourceStore || undefined,
         targetCompanyId: restoreForm.targetCompanyId || undefined,
+        confirmNewer: confirmNewer || undefined,
       }, { __backupTarget: backupTarget, __backupBaseURL: backupBaseURL, storeScopeId: sourceStore, timeout: 180000 });
       const status = response.data?.data?.status;
       if (status === "failed") {
@@ -683,14 +695,14 @@ export default function BackupCenter() {
       setRestoreForm(createDefaultRestoreForm());
       await loadOverview(selectedCompanyId);
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to restore backup");
+      if (!askedFirst(err, () => handleRestore(true))) toast.error(err.response?.data?.message || "Failed to restore backup");
     } finally {
       operationPending.current = false;
       setRestoring(false);
     }
   };
 
-  const handleImport = async () => {
+  const handleImport = async (confirmNewer = false) => {
     if (operationPending.current) return;
     if (!selectedCompanyId && overview.companies.length > 1) { toast.warning("Select one store before importing an archive."); return; }
     if (!importFile) {
@@ -705,6 +717,7 @@ export default function BackupCenter() {
       if (selectedCompanyId) formData.append("companyId", selectedCompanyId);
       // Use dedicated import password field (not the restore card password)
       if (importPassword) formData.append("password", importPassword);
+      if (confirmNewer) formData.append("confirmNewer", "1");
       const response = await api.post("/backups/import", formData, {
         headers: { "Content-Type": "multipart/form-data" },
         storeScopeId: selectedCompanyId,
@@ -718,7 +731,7 @@ export default function BackupCenter() {
       if (importFileInputRef.current) importFileInputRef.current.value = "";
       await loadOverview(selectedCompanyId);
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to import backup");
+      if (!askedFirst(err, () => handleImport(true))) toast.error(err.response?.data?.message || "Failed to import backup");
     } finally {
       operationPending.current = false;
       setImporting(false);
@@ -823,6 +836,15 @@ export default function BackupCenter() {
         confirmLabel="Delete"
         onConfirm={handleDeleteConfirmed}
         onCancel={() => setDeleteDialog({ open: false, row: null })}
+      />
+      <ConfirmDialog
+        open={restoreQuestion.open}
+        title="Records were saved after this backup"
+        message={restoreQuestion.message}
+        confirmLabel="Restore anyway"
+        Icon={RotateCcw}
+        onConfirm={() => { setRestoreQuestion((prev) => ({ ...prev, open: false })); restoreQuestion.proceed(); }}
+        onCancel={() => setRestoreQuestion((prev) => ({ ...prev, open: false }))}
       />
 
       <Box sx={{ borderBottom: 1, borderColor: "divider", bgcolor: "background.paper", px: 2, py: 1.5, boxShadow: 1 }}>
@@ -1222,6 +1244,16 @@ export default function BackupCenter() {
                 </>
               ) : null}
 
+              {overview.nightlyCopy.enabled ? (
+                <Typography sx={{ fontSize: TYPE.small, color: overview.nightlyCopy.failed ? "error.main" : "text.secondary" }}>
+                  {overview.nightlyCopy.failed ? "The last nightly copy of the whole database failed. The reason is in the server log. " : "This server also copies the whole database every night. "}
+                  {overview.nightlyCopy.copied_at ? `Last copy: ${toDateTime(overview.nightlyCopy.copied_at)} (${overview.nightlyCopy.size_label}). ` : "No copy has been made yet. "}
+                  {overview.nightlyCopy.offsite
+                    ? `Last sent to storage outside this server: ${overview.nightlyCopy.offsite_at ? toDateTime(overview.nightlyCopy.offsite_at) : "not yet"}.`
+                    : "It is kept on this server only, so download a backup now and then and keep it somewhere else."}
+                </Typography>
+              ) : null}
+
               <FormControlLabel
                 sx={{ ml: 0, "& .MuiFormControlLabel-label": { fontSize: 12.25, color: "text.secondary" } }}
                 control={
@@ -1420,7 +1452,7 @@ export default function BackupCenter() {
               <Box>
                 <Box sx={{ display: "flex", alignItems: "center" }}>
                   <Typography component="h2" sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>Restore & Import</Typography>
-                  <InfoHint label="About Restore & Import">Restore a saved version or import backups from another system.</InfoHint>
+                  <InfoHint label="About Restore & Import">Puts the records in a backup back as they were. Records made later stay, so on a shop that kept billing, stock and balances no longer match the newer bills. If anything was saved after the backup, you are asked first.</InfoHint>
                 </Box>
               </Box>
               <Box sx={{ color: "success.main", display: "inline-flex" }}>
@@ -1528,7 +1560,7 @@ export default function BackupCenter() {
               <Button
                 type="button"
                 className="glass-btn glass-btn-danger"
-                onClick={handleRestore}
+                onClick={() => handleRestore()}
                 disabled={restoring || creatingBackup || importing}
               >
                 <RotateCcw size={16} style={{ marginRight: 4 }} />
@@ -1570,7 +1602,7 @@ export default function BackupCenter() {
                     }}
                   />
                 </Box>
-                <Button type="button" className="glass-btn glass-btn-primary" onClick={handleImport} disabled={importing || creatingBackup || restoring}>
+                <Button type="button" className="glass-btn glass-btn-primary" onClick={() => handleImport()} disabled={importing || creatingBackup || restoring}>
                   <Upload size={16} style={{ marginRight: 4 }} /> Import Backup
                 </Button>
               </Stack>

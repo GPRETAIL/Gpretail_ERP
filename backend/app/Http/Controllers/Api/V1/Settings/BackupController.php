@@ -7,9 +7,11 @@ use App\Models\Backup;
 use App\Models\BackupRestore;
 use App\Models\Store;
 use App\Services\Backup\BackupService;
+use App\Services\Backup\NightlyCopy;
 use App\Services\Backup\ScheduledBackupRunner;
 use App\Services\Tenancy\StoreContext;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
@@ -133,6 +135,7 @@ class BackupController extends Controller
                 // whether the server side is ready for an external trigger to call it, and
                 // whether one ever actually has.
                 'cronSecretConfigured' => ! empty(config('backup.cron_secret')),
+                'nightlyCopy' => app(NightlyCopy::class)->status(),
                 // Scheduled backups run from the server scheduler (backups:run-scheduled); its heartbeat says it is running.
                 'schedulerRunning' => is_int($beat = \Illuminate\Support\Facades\Cache::get('ops:scheduler-heartbeat')) && $beat >= now()->timestamp - 180,
             ],
@@ -199,7 +202,8 @@ class BackupController extends Controller
             if ($backupType === 'incremental') {
                 $lastBackup = $this->backups->findLatestSuccessfulBackup($companyId);
                 if ($lastBackup && $lastBackup->completed_at) {
-                    $since = Carbon::parse($lastBackup->completed_at);
+                    // From its start: what was saved while it was being written is not in it.
+                    $since = Carbon::parse($lastBackup->started_at ?? $lastBackup->completed_at)->subSecond();
                 } else {
                     $statusMessage = 'No prior backup found for this scope - ran as a full backup instead.';
                 }
@@ -212,7 +216,7 @@ class BackupController extends Controller
             }
 
             $baseName = 'backup_'.$backupType.'_'.$companyId.'_'.now()->format('Ymd_His').'_'.uniqid();
-            $zipPath = $this->backups->writeBackupArchive($exported, $manifest, $baseName);
+            $zipPath = $this->backups->writeBackupArchive($exported, $manifest, $baseName, $startedAt, $since !== null);
 
             $encryptionEnabled = $request->boolean('encryptionEnabled');
             if ($encryptionEnabled) {
@@ -447,6 +451,12 @@ class BackupController extends Controller
         ], $result['ok'] ? 200 : 422);
     }
 
+    /** Nothing was restored yet. The same request with confirmNewer=1 goes ahead. */
+    private function askBeforeRestore(string $question): JsonResponse
+    {
+        return response()->json(['success' => false, 'code' => 'NEWER_RECORDS', 'message' => $question], 409);
+    }
+
     public function restore(Request $request, $id)
     {
         if (! request()->isMethod('GET')) {
@@ -496,6 +506,10 @@ class BackupController extends Controller
                 $tableFilter = array_keys($manifest);
             }
 
+            if (! $request->boolean('confirmNewer') && ($question = $this->backups->restoreQuestion($zipPath, $tableFilter, $targetCompanyId))) {
+                return $this->askBeforeRestore($question);
+            }
+
             $result = $this->backups->restoreTablesFromArchive(
                 $zipPath,
                 $tableFilter,
@@ -504,7 +518,7 @@ class BackupController extends Controller
             );
             $restoredRows = $result['restoredRows'];
             $tableCounts = $result['tables'];
-            $skippedTables = $result['skippedTables'] ?? [];
+            $skippedTables = $result['skippedTables'];
         } catch (Throwable $e) {
             $status = 'failed';
             $statusMessage = $e->getMessage();
@@ -590,6 +604,12 @@ class BackupController extends Controller
             $zipPath = $savedPath;
             if ($password) {
                 $zipPath = $decryptedTempPath = $this->backups->decryptArchive($zipPath, $password);
+            }
+            if (! $request->boolean('confirmNewer') && ($question = $this->backups->restoreQuestion($zipPath, null, $companyId))) {
+                @unlink($savedPath);
+                $backup->delete();
+
+                return $this->askBeforeRestore($question);
             }
             $result = $this->backups->restoreTablesFromArchive($zipPath, null, $companyId, $companyId);
             $restoredRows = $result['restoredRows'];

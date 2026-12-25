@@ -35,12 +35,28 @@ class BackupService
             'gift_credit_redemptions' => ['scope' => 'store_id'],
             'dealer_invoices' => ['scope' => 'store_id'],
             'dealer_invoice_items' => ['scope' => 'via_parent', 'parent' => 'dealer_invoices', 'local_fk' => 'dealer_invoice_id'],
+            'dealer_invoice_payments' => ['scope' => 'via_parent', 'parent' => 'dealer_invoices', 'local_fk' => 'dealer_invoice_id'],
+            'dealer_invoice_returns' => ['scope' => 'store_id'],
+            'dealer_invoice_return_items' => ['scope' => 'via_parent', 'parent' => 'dealer_invoice_returns', 'local_fk' => 'dealer_invoice_return_id'],
+            'dealer_receipts' => ['scope' => 'store_id'],
+            'dealer_receipt_items' => ['scope' => 'via_parent', 'parent' => 'dealer_receipts', 'local_fk' => 'dealer_receipt_id'],
+            'deliveries' => ['scope' => 'store_id'],
+            'delivery_items' => ['scope' => 'via_parent', 'parent' => 'deliveries', 'local_fk' => 'delivery_id'],
             'sales_approvals' => ['scope' => 'store_id'],
             'sales_approval_items' => ['scope' => 'via_parent', 'parent' => 'sales_approvals', 'local_fk' => 'sales_approval_id'],
             'settlements' => ['scope' => 'store_id'],
             'cash_register_sessions' => ['scope' => 'store_id'],
+            'counter_billing_dates' => ['scope' => 'store_id'],
+            'approval_limits' => ['scope' => 'store_id'],
+            'approval_requests' => ['scope' => 'store_id'],
+            'bill_prints' => ['scope' => 'store_id'],
+            // Tells a bill sent twice from a new one, so it has to come back together with the bills.
+            'pos_checkout_requests' => ['scope' => 'store_id'],
+            'document_number_counters' => ['scope' => 'store_id'],
         ],
         'warehouse' => [
+            'document_number_counters' => ['scope' => 'store_id'],
+            'warehouses' => ['scope' => 'store_id'],
             'stocks' => ['scope' => 'store_id'],
             'stock_transactions' => ['scope' => 'store_id'],
             'barcodes' => ['scope' => 'none'],
@@ -55,6 +71,8 @@ class BackupService
             'stock_outward_items' => ['scope' => 'via_parent', 'parent' => 'stock_outwards', 'local_fk' => 'stock_outward_id'],
             'stock_batches' => ['scope' => 'store_id'],
             'stock_batch_allocations' => ['scope' => 'via_parent', 'parent' => 'stock_batches', 'local_fk' => 'stock_batch_id'],
+            'purchase_orders' => ['scope' => 'store_id'],
+            'purchase_order_items' => ['scope' => 'via_parent', 'parent' => 'purchase_orders', 'local_fk' => 'purchase_order_id'],
             'purchase_invoices' => ['scope' => 'store_id'],
             'purchase_invoice_items' => ['scope' => 'via_parent', 'parent' => 'purchase_invoices', 'local_fk' => 'purchase_invoice_id'],
             'grns' => ['scope' => 'store_id'],
@@ -90,7 +108,9 @@ class BackupService
             // Login accounts - carries password hashes, so BackupController::store()
             // requires encryption whenever this table is part of the export.
             'users' => ['scope' => 'store_id', 'sensitive' => true],
-            'user_table_preferences' => ['scope' => 'via_parent', 'parent' => 'users', 'local_fk' => 'user_id'],
+            // Which other stores a login may open. Of no use without the logins, so it stays with them.
+            'user_store_access' => ['scope' => 'store_id', 'sensitive' => true],
+            'theme_presets' => ['scope' => 'store_id'],
         ],
         'crm' => [
             'customers' => ['scope' => 'store_id_or_company_id'],
@@ -100,8 +120,12 @@ class BackupService
             'loyalty_transactions' => ['scope' => 'via_parent', 'parent' => 'customers', 'local_fk' => 'customer_id'],
             'credit_ledgers' => ['scope' => 'via_parent', 'parent' => 'customers', 'local_fk' => 'customer_id'],
             'customer_prices' => ['scope' => 'store_id'],
+            'loyalty_tiers' => ['scope' => 'store_id'],
+            'loyalty_bonus_rules' => ['scope' => 'store_id'],
         ],
         'finance' => [
+            'document_number_counters' => ['scope' => 'store_id'],
+            'opening_bills' => ['scope' => 'store_id'],
             'supplier_payments' => ['scope' => 'store_id'],
             'supplier_payment_items' => ['scope' => 'via_parent', 'parent' => 'supplier_payments', 'local_fk' => 'supplier_payment_id'],
             'general_ledgers' => ['scope' => 'store_id'],
@@ -117,6 +141,11 @@ class BackupService
             'employees' => ['scope' => 'store_id'],
             'attendances' => ['scope' => 'via_parent', 'parent' => 'employees', 'local_fk' => 'employee_id'],
             'app_notifications' => ['scope' => 'store_id'],
+            'setting_changes' => ['scope' => 'store_id'],
+            'recipient_groups' => ['scope' => 'store_id'],
+            'recipient_group_members' => ['scope' => 'via_parent', 'parent' => 'recipient_groups', 'local_fk' => 'recipient_group_id'],
+            'report_schedules' => ['scope' => 'store_id'],
+            'report_schedule_recipients' => ['scope' => 'via_parent', 'parent' => 'report_schedules', 'local_fk' => 'report_schedule_id'],
         ],
         // HRMS. Departments, designations, employees and attendance are also listed under Settings
         // (where older backups and the failover catch-up sync have always had them).
@@ -155,9 +184,87 @@ class BackupService
             'hr_tax_declarations' => ['scope' => 'store_id'],
             'hr_tax_declaration_items' => ['scope' => 'store_id'],
             'hr_tds_challans' => ['scope' => 'store_id'],
+            'incentive_rules' => ['scope' => 'store_id'],
+            'incentive_targets' => ['scope' => 'store_id'],
+            'incentive_payouts' => ['scope' => 'store_id'],
         ],
         'dashboard' => [],
         'analytical' => [],
+    ];
+
+    /**
+     * Tables a store backup leaves out, and why. Every table is either in MODULE_MAP or here
+     * (BackupCoverageTest fails for a new one that is in neither). The nightly copy of the whole
+     * database (NightlyCopy) has all of them.
+     */
+    public const NOT_BACKED_UP = [
+        'backups' => 'the list of backup files on this server',
+        'backup_restores' => 'the list of restores on this server',
+        'cache' => 'temporary', 'cache_locks' => 'temporary',
+        'jobs' => 'temporary', 'job_batches' => 'temporary', 'failed_jobs' => 'temporary',
+        'sessions' => 'sign-ins on this server', 'personal_access_tokens' => 'sign-ins on this server',
+        'password_reset_tokens' => 'one-time codes', 'loyalty_otps' => 'one-time codes',
+        'invoice_upload_sessions' => 'phone upload links that end after minutes',
+        'migrations' => 'made by the installation',
+        'telescope_entries' => 'developer log', 'telescope_entries_tags' => 'developer log', 'telescope_monitoring' => 'developer log',
+        'notification_devices' => 'the phones and browsers signed up on this server',
+        'notification_preferences' => 'belongs to a login on this server and holds its push key',
+        'notification_receipts' => 'which messages a login has read',
+        'platform_activations' => 'the licence of this server', 'platform_notification_syncs' => 'the state of the licence server link',
+        'store_local_nodes' => 'the link and keys between two servers', 'sync_outbox' => 'changes waiting for the other server',
+        'report_schedule_runs' => 'the log of report emails sent',
+        'tenant_themes' => 'belongs to the company, not to one store', 'tenant_theme_presets' => 'belongs to the company, not to one store',
+        'theme_revisions' => 'the undo list of the theme page',
+    ];
+
+    /** Each server's own: the other server never gets these through the catch-up copy (numbers and warehouses go separately). */
+    private const NOT_IN_CATCH_UP = ['document_number_counters', 'pos_checkout_requests', 'setting_changes', 'warehouses'];
+
+    /** Rows known by these columns, not by their id: the same row can have been saved again since, under a new id. */
+    private const NATURAL_KEYS = [
+        'approval_limits' => ['store_id', 'role'],
+        'counter_billing_dates' => ['store_id', 'counter_id'],
+        'document_number_counters' => ['store_id', 'prefix', 'period', 'origin'],
+        'incentive_payouts' => ['store_id', 'month', 'employee_id'],
+        'pos_checkout_requests' => ['store_id', 'checkout_key'],
+        'setting_changes' => ['store_id', 'setting_key'],
+        'theme_presets' => ['store_id', 'name'],
+        'user_store_access' => ['user_id', 'store_id'],
+    ];
+
+    /**
+     * Rows that are deleted and written again each time their document or list is edited. Without care a restore
+     * would put the old lines next to the new ones, so the lines the backup does not have are removed first.
+     */
+    private const SAVED_AS_A_SET = [
+        'pos_sale_items' => ['pos_sale_id'], 'pos_payments' => ['pos_sale_id'],
+        'dealer_invoice_items' => ['dealer_invoice_id'], 'dealer_invoice_payments' => ['dealer_invoice_id'],
+        'dealer_receipt_items' => ['dealer_receipt_id'], 'sales_approval_items' => ['sales_approval_id'],
+        'inventory_entry_items' => ['inventory_entry_id'], 'direct_purchase_items' => ['direct_purchase_id'],
+        'purchase_invoice_items' => ['purchase_invoice_id'], 'purchase_return_items' => ['purchase_return_id'],
+        'purchase_order_items' => ['purchase_order_id'], 'grn_items' => ['grn_id'], 'stock_outward_items' => ['stock_outward_id'],
+        'customer_order_items' => ['customer_order_id'], 'supplier_payment_items' => ['supplier_payment_id'],
+        'voucher_lines' => ['voucher_id'], 'tax_slabs' => ['tax_id'], 'hr_leave_policy_items' => ['policy_id'],
+        'loyalty_tiers' => ['store_id'], 'incentive_targets' => ['store_id', 'month'],
+        'recipient_group_members' => ['recipient_group_id'], 'report_schedule_recipients' => ['report_schedule_id'],
+    ];
+
+    /** What the restore question counts: table => [name, date column]. */
+    private const SAVED_SINCE = [
+        'pos_sales' => ['POS bills', 'created_at'], 'pos_returns' => ['POS returns', 'created_at'],
+        'dealer_invoices' => ['dealer invoices', 'created_at'], 'dealer_receipts' => ['dealer receipts', 'created_at'],
+        'customer_orders' => ['customer orders', 'created_at'], 'direct_purchases' => ['direct purchases', 'created_at'],
+        'purchase_invoices' => ['purchase invoices', 'created_at'], 'purchase_returns' => ['purchase returns', 'created_at'],
+        'inventory_entries' => ['inventory entries', 'created_at'], 'stock_outwards' => ['stock transfers', 'created_at'],
+        'supplier_payments' => ['supplier payments', 'created_at'],
+        'products' => ['products added or changed', 'updated_at'], 'customers' => ['customers added or changed', 'updated_at'],
+        'suppliers' => ['suppliers added or changed', 'updated_at'],
+    ];
+
+    /** What a restore puts back to the time of the backup, in the words of the restore question. */
+    private const GOES_BACK = [
+        'stocks' => 'stock quantities', 'products' => 'products and prices', 'customers' => 'customer details, balances and points',
+        'suppliers' => 'supplier details and balances', 'users' => 'logins, passwords and page rights',
     ];
 
     public function moduleOptions(): array
@@ -192,7 +299,10 @@ class BackupService
      */
     public function catchUpTableManifest(): array
     {
-        return $this->buildTableManifestForModules(array_values(array_diff(array_keys(self::MODULE_MAP), ['hrms'])));
+        return array_diff_key(
+            $this->buildTableManifestForModules(array_values(array_diff(array_keys(self::MODULE_MAP), ['hrms']))),
+            array_flip(self::NOT_IN_CATCH_UP),
+        );
     }
 
     /**
@@ -219,9 +329,17 @@ class BackupService
     }
 
     /**
+     * All tables are read in one transaction, so a bill saved meanwhile is in the copy with all its lines or not at all.
+     *
      * @return array<string, array> table => rows[]
      */
     public function exportTablesToJson(array $manifest, ?int $companyId, ?Carbon $since): array
+    {
+        return DB::transaction(fn () => $this->readTables($manifest, $companyId, $since));
+    }
+
+    /** @return array<string, array> table => rows[] */
+    private function readTables(array $manifest, ?int $companyId, ?Carbon $since): array
     {
         $connection = DB::connection();
         $wasLogging = $connection->logging();
@@ -260,6 +378,9 @@ class BackupService
                         // The staff-app PIN hash: a 4-6 digit PIN is quick to guess from its hash, so it
                         // never leaves the server. Restored employees get a new PIN from HR.
                         unset($arr['app_pin']);
+                    }
+                    if ($table === 'approval_requests') {
+                        unset($arr['token_hash']); // The one-time pass of an approval that is still open.
                     }
                     if ($table === 'stores') {
                         unset(
@@ -332,7 +453,8 @@ class BackupService
         return null;
     }
 
-    public function writeBackupArchive(array $exportedData, array $manifest, string $baseName): string
+    /** $takenAt: when the reading began. $changesOnly: an incremental backup, which has only what changed. */
+    public function writeBackupArchive(array $exportedData, array $manifest, string $baseName, ?Carbon $takenAt = null, bool $changesOnly = false): string
     {
         $dir = storage_path('app/private/backups');
         if (! is_dir($dir)) {
@@ -348,7 +470,7 @@ class BackupService
 
         $tableMeta = [];
         foreach ($exportedData as $table => $rows) {
-            $zip->addFromString("tables/{$table}.json", json_encode($rows, JSON_UNESCAPED_UNICODE));
+            $zip->addFromString("tables/{$table}.json", json_encode($rows, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
             $tableMeta[$table] = [
                 'row_count' => count($rows),
                 'scope' => $manifest[$table]['scope'] ?? 'none',
@@ -357,7 +479,8 @@ class BackupService
 
         $manifestJson = [
             'app' => 'Vynerix ERP',
-            'generated_at' => now()->toIso8601String(),
+            'generated_at' => ($takenAt ?? now())->toIso8601String(),
+            'changes_only' => $changesOnly,
             'tables' => $tableMeta,
         ];
         $zip->addFromString('manifest.json', json_encode($manifestJson, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
@@ -436,13 +559,54 @@ class BackupService
     }
 
     /**
-     * @return array{restoredRows: int, tables: array<string,int>}
+     * The question to ask before a restore: what was saved in the store after this backup was taken, and what would go
+     * back. Null when nothing was saved since, or when the file cannot be read (the restore itself then says why).
      */
+    public function restoreQuestion(string $zipPath, ?array $tableFilter, int $storeId): ?string
+    {
+        $zip = new ZipArchive;
+        if ($zip->open($zipPath) !== true) {
+            return null;
+        }
+        $manifest = json_decode((string) $zip->getFromName('manifest.json'), true);
+        $zip->close();
+        if (! is_array($manifest)) {
+            return null;
+        }
+        $tables = array_keys(array_filter($manifest['tables'] ?? [], fn ($meta) => ($meta['row_count'] ?? 1) > 0));
+        $goesBack = array_values(array_intersect_key(self::GOES_BACK, array_flip($tableFilter ? array_intersect($tables, $tableFilter) : $tables)));
+        $backed = $goesBack ? ' These go back to the time of the backup: '.implode(', ', $goesBack).'.' : '';
+
+        try {
+            $takenAt = Carbon::parse($manifest['generated_at'] ?? throw new RuntimeException('No date.'))->setTimezone(config('app.timezone'));
+        } catch (\Throwable) {
+            return "The file does not say when the backup was taken.{$backed} Restore only if data was lost.";
+        }
+        $since = [];
+        foreach (self::SAVED_SINCE as $table => [$name, $column]) {
+            $query = DB::table($table)->where($column, '>', $takenAt);
+            $this->applyScope($query, $table, self::findSpecForTable($table), $storeId, []);
+            if ($count = $query->count()) {
+                $since[] = "{$name} ({$count})";
+            }
+        }
+        if (! $since) {
+            return null;
+        }
+        $when = $takenAt->copy()->setTimezone(config('app.business_timezone'))->format('j M Y, g:i a');
+
+        return "This backup was taken on {$when}. Saved since then: ".implode(', ', $since).". New records stay.{$backed}"
+            .(array_intersect(['stock quantities'], $goesBack) ? ' Stock and balances will then not match the newer bills.' : '')
+            .' Restore only if data was lost.';
+    }
+
     /**
      * Restore straight from the zip archive's in-memory entries - no extract-to-disk
      * step. Avoids writing/reading N small files per table, which dominated the time
      * for large restores (measured: extracting to disk first made this meaningfully
      * slower than reading each table's JSON directly out of the zip stream).
+     *
+     * @return array{restoredRows: int, tables: array<string,int>, skippedTables: list<string>}
      */
     public function restoreTablesFromArchive(string $zipPath, ?array $tableFilter, ?int $targetCompanyId, ?int $originalCompanyId): array
     {
@@ -459,6 +623,8 @@ class BackupService
         }
         $manifest = json_decode($manifestRaw, true) ?? [];
         $tables = array_keys($manifest['tables'] ?? []);
+        // Only a backup that says it has every line may take lines away. Older files do not say.
+        $hasEveryLine = ($manifest['changes_only'] ?? null) === false;
 
         if ($tableFilter) {
             $tables = array_values(array_intersect($tables, $tableFilter));
@@ -494,7 +660,7 @@ class BackupService
         $skippedTables = [];
 
         try {
-            DB::transaction(function () use ($zip, $tables, $targetCompanyId, $originalCompanyId, &$restoredRows, &$tableCounts, &$skippedTables) {
+            DB::transaction(function () use ($zip, $tables, $hasEveryLine, $targetCompanyId, $originalCompanyId, &$restoredRows, &$tableCounts, &$skippedTables) {
                 foreach ($tables as $table) {
                     if (in_array($table, ['platform_activations', 'personal_access_tokens', 'store_local_nodes'], true)) {
                         continue;
@@ -548,12 +714,15 @@ class BackupService
 
                     if ($targetCompanyId) {
                         $this->assertRestoreScope($table, $rows, $targetCompanyId);
+                        if ($hasEveryLine) {
+                            $this->removeLaterLines($table, $rows, $targetCompanyId);
+                        }
+                    }
+                    if ($table === 'document_number_counters') {
+                        $rows = $this->keepHigherNumbers($rows);
                     }
 
-                    $uniqueBy = $table === 'role_permissions' ? ['role_id', 'permission_id'] : ['id'];
-                    $updateColumns = array_values(array_diff(array_keys($rows[0]), $uniqueBy));
-
-                    $this->upsertRows($table, $rows, $uniqueBy, $updateColumns);
+                    $this->saveRows($table, $rows);
 
                     $tableCounts[$table] = count($rows);
                     $restoredRows += count($rows);
@@ -565,6 +734,57 @@ class BackupService
         }
 
         return ['restoredRows' => $restoredRows, 'tables' => $tableCounts, 'skippedTables' => $skippedTables];
+    }
+
+    /** Takes away the lines a restored document (or list) got after the backup, so it does not end up with both sets. */
+    private function removeLaterLines(string $table, array $rows, int $storeId): void
+    {
+        $columns = self::SAVED_AS_A_SET[$table] ?? null;
+        if (! $columns) {
+            return;
+        }
+        $setOf = fn (array $row) => implode('|', array_map(fn ($column) => $row[$column] ?? '', $columns));
+        $sets = array_flip(array_map($setOf, $rows));
+        $kept = array_flip(array_column($rows, 'id'));
+        foreach (array_chunk(array_values(array_unique(array_column($rows, $columns[0]))), 500) as $chunk) {
+            $query = DB::table($table)->whereIn($table.'.'.$columns[0], $chunk);
+            $this->scopeBackupOwnership($query, $table, $table, $storeId);
+            $later = $query->get(array_map(fn ($column) => $table.'.'.$column, ['id', ...$columns]))
+                ->reject(fn ($row) => isset($kept[$row->id]) || ! isset($sets[$setOf((array) $row)]))->pluck('id');
+            foreach ($later->chunk(500) as $ids) {
+                DB::table($table)->whereIn('id', $ids->all())->delete();
+            }
+        }
+    }
+
+    /** Bill numbers only move forward: one that was printed after the backup must never be given out again. */
+    private function keepHigherNumbers(array $rows): array
+    {
+        $keyOf = fn (array $row) => implode('|', array_map(fn ($column) => $row[$column], self::NATURAL_KEYS['document_number_counters']));
+        $now = [];
+        foreach (array_unique(array_column($rows, 'store_id')) as $storeId) {
+            foreach (DB::table('document_number_counters')->where('store_id', $storeId)->lockForUpdate()->get() as $row) {
+                $now[$keyOf((array) $row)] = (int) $row->last_seq;
+            }
+        }
+
+        return array_map(fn (array $row) => [...$row, 'last_seq' => max((int) $row['last_seq'], $now[$keyOf($row)] ?? 0)], $rows);
+    }
+
+    /** The columns that say which row is meant. */
+    private static function rowKey(string $table): array
+    {
+        return self::NATURAL_KEYS[$table] ?? ($table === 'role_permissions' ? ['role_id', 'permission_id'] : ['id']);
+    }
+
+    /** Adds the rows, or writes over the ones that are there. */
+    private function saveRows(string $table, array $rows): void
+    {
+        if (isset(self::NATURAL_KEYS[$table])) {
+            $rows = array_map(fn (array $row) => Arr::except($row, ['id']), $rows); // Its id may be another row's by now.
+        }
+        $key = self::rowKey($table);
+        $this->upsertRows($table, $rows, $key, array_values(array_diff(array_keys($rows[0]), $key)));
     }
 
     private function assertRestoreScope(string $table, array $rows, int $storeId): void
@@ -604,6 +824,14 @@ class BackupService
             return;
         }
 
+        if (($spec['scope'] ?? '') === 'source_or_target_store_id') {
+            $stores = array_unique([$storeId, ...array_column($rows, 'source_store_id'), ...array_column($rows, 'target_store_id')]);
+            $companies = DB::table('stores')->whereIn('id', array_filter($stores))->distinct()->pluck('platform_company_code')->all();
+            if (count($companies) > 1) {
+                throw new RuntimeException('Archive contains stock transfers with a store of another company.');
+            }
+        }
+
         // Indirectly owned children still require the registered parent relationship;
         // a matching or missing child store_id alone cannot prove ownership.
         foreach (array_chunk($rows, 20) as $batch) {
@@ -640,6 +868,12 @@ class BackupService
     private function scopeBackupOwnership($query, string $table, string $alias, int $storeId): bool
     {
         $spec = self::findSpecForTable($table);
+        if (($spec['scope'] ?? '') === 'source_or_target_store_id') {
+            // A stock transfer belongs to the store it left and to the store it went to.
+            $query->where(fn ($q) => $q->where($alias.'.source_store_id', $storeId)->orWhere($alias.'.target_store_id', $storeId));
+
+            return true;
+        }
         if (($spec['scope'] ?? '') !== 'via_parent') {
             return StoreQuery::scope($query, $table, $alias, [$storeId]);
         }
@@ -700,9 +934,8 @@ class BackupService
                     continue;
                 }
 
-                $uniqueBy = $table === 'role_permissions' ? ['role_id', 'permission_id'] : ['id'];
                 $toApply = Schema::hasColumn($table, 'updated_at')
-                    ? $this->filterNewerRows($table, $rows, $uniqueBy)
+                    ? $this->filterNewerRows($table, $rows, self::rowKey($table))
                     : $rows;
 
                 if ($toApply && $table === 'stores') {
@@ -713,8 +946,7 @@ class BackupService
                         DB::table('stores')->where('id', $storeRow['id'] ?? 0)->update(Arr::except($storeRow, ['id']));
                     }
                 } elseif ($toApply) {
-                    $updateColumns = array_values(array_diff(array_keys($toApply[0]), $uniqueBy));
-                    $this->upsertRows($table, $toApply, $uniqueBy, $updateColumns);
+                    $this->saveRows($table, $toApply);
                 }
 
                 $tableCounts[$table] = count($toApply);
@@ -732,7 +964,9 @@ class BackupService
         $bindingBudget = DB::connection()->getDriverName() === 'sqlite' ? 900 : 60000;
         $batchSize = min(1000, max(1, intdiv($bindingBudget, max(1, count($rows[0])))));
         foreach (array_chunk($rows, $batchSize) as $chunk) {
-            DB::table($table)->upsert($chunk, $uniqueBy, $updateColumns);
+            $updateColumns
+                ? DB::table($table)->upsert($chunk, $uniqueBy, $updateColumns)
+                : DB::table($table)->insertOrIgnore($chunk); // Nothing but the key: there or not there.
         }
     }
 
@@ -829,9 +1063,13 @@ class BackupService
         }, $rows);
     }
 
+    /**
+     * The backup an incremental one builds on. A module backup has only some tables and an imported file is another
+     * day's data, so changes made before either of them would be in no backup at all.
+     */
     public function findLatestSuccessfulBackup(?int $companyId): ?Backup
     {
-        return Backup::where('status', 'success')
+        return Backup::where('status', 'success')->whereIn('backup_type', ['full', 'incremental'])->where('file_name', 'not like', 'imported%')
             ->when($companyId, fn ($q) => $q->where('company_id', $companyId))
             ->when(! $companyId, fn ($q) => $q->whereNull('company_id'))
             ->orderByDesc('completed_at')

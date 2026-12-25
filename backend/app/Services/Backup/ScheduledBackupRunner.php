@@ -109,7 +109,8 @@ class ScheduledBackupRunner
                 if ($backupType === 'incremental') {
                     $lastBackup = $this->backups->findLatestSuccessfulBackup($store->id);
                     if ($lastBackup && $lastBackup->completed_at) {
-                        $since = Carbon::parse($lastBackup->completed_at);
+                        // From its start: what was saved while it was being written is not in it.
+                        $since = Carbon::parse($lastBackup->started_at ?? $lastBackup->completed_at)->subSecond();
                     }
                 }
                 $manifest = $this->backups->buildTableManifestForModules($moduleNames);
@@ -123,7 +124,7 @@ class ScheduledBackupRunner
                     $tableCounts[$table] = count($rows);
                 }
                 $baseName = 'backup_scheduled_'.$store->id.'_'.now()->format('Ymd_His').'_'.uniqid();
-                $zipPath = $this->backups->writeBackupArchive($exported, $manifest, $baseName);
+                $zipPath = $this->backups->writeBackupArchive($exported, $manifest, $baseName, $startedAt, $since !== null);
                 if ($encryptScheduled) {
                     $zipPath = $this->backups->encryptArchive($zipPath, $scheduledPassword);
                 }

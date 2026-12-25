@@ -248,6 +248,22 @@ class NotificationControllerTest extends TestCase
         $this->assertNull($rows->firstWhere('type', 'BACKUP_STALE'));
     }
 
+    public function test_a_store_without_an_automatic_backup_is_told_after_its_first_week(): void
+    {
+        $alerts = fn () => collect($this->fetchNotifications()->json('data'))->where('type', 'NO_BACKUP_SCHEDULE');
+        $this->assertCount(0, $alerts(), 'A new store has a week to set it up');
+
+        DB::table('stores')->where('id', $this->store->id)->update(['created_at' => now()->subDays(8)]);
+        Cache::flush(); // The scan runs once in a while, not on every bell.
+        $this->assertCount(1, $alerts());
+        Cache::flush();
+        $this->assertCount(1, $alerts(), 'Told once');
+
+        $this->store->fresh()->update(['backup_settings' => ['schedule_enabled' => true]]);
+        Cache::flush();
+        $this->assertCount(0, $alerts(), 'Gone when the schedule is on');
+    }
+
     public function test_backup_stale_is_a_singleton_once_a_backup_has_lapsed(): void
     {
         DB::table('backups')->insert(['company_id' => $this->store->id,

@@ -92,6 +92,11 @@ class ScheduledBackupTest extends TestCase
             $this->assertContains($table, $catchUp);
         }
         $this->assertNotContains('hr_payslips', $catchUp);
+        $this->assertContains('dealer_receipts', $catchUp);
+        foreach (['document_number_counters', 'pos_checkout_requests', 'setting_changes'] as $table) {
+            $this->assertNotContains($table, $catchUp, 'Each server keeps its own');
+            $this->assertContains($table, $full);
+        }
         $this->assertContains('hr_payslips', $full);
         $this->assertContains('hr_tax_declaration_items', $full);
         $this->assertContains('hrms', $backups->moduleOptions());

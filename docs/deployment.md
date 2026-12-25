@@ -17,7 +17,8 @@ Runs on every push and pull request to `main`. Only a push to `main` deploys.
 
 ## What the deploy script does on the server
 
-1. Backs up the database (`backup-erp.php`) and the current code.
+1. Backs up the database (`backup-erp.php`), the database of every other company on the same files, and the current
+   code. If one database cannot be saved, the deploy stops here: nothing was changed and every site keeps running.
 2. Puts the site in maintenance mode, then unpacks the release over the app folder.
 3. Runs `platform:verify-trust`. If it fails, the site stays in maintenance mode on purpose.
 4. Asks the database for its migration status up to 4 times (5, 10, 15 and 20 seconds apart). If it never
@@ -55,7 +56,8 @@ server as harmless leftovers. The optimised autoloader only points at the new lo
   hPanel silently refuses commands containing `&&`, `;`, quotes or `>`. Keep it to a single command, or point
   it at a script, as the admin does. It runs every scheduled command listed in `docs/architecture.md`:
   platform sync, notification sync, nightly purchase-order drafts, accounting posting, HRMS day closing and
-  the Backup Center's scheduled backups (`backups:run-scheduled`, checked every 15 minutes). Laravel's
+  the Backup Center's scheduled backups (`backups:run-scheduled`, checked every 15 minutes) and the nightly copy
+  of the whole database (`backups:nightly-copy`). Laravel's
   `withoutOverlapping` on each task stops runs piling up. The ERP queues nothing (realtime events are sent at
   the end of each request), so no queue worker is needed. The admin has its own cron
   (`Gpretail_Admin/deploy/hostinger/run.sh`).
@@ -144,8 +146,41 @@ https://<site>/api/health` answers 200 once PHP 8.4 is set and the cron has run.
 **The company's own config cache.** Off by default (the `.env` is read on each request). To turn it on, run
 `php tenant/artisan config:cache`; each release then rebuilds it. Never run the main `artisan config:cache` for a company.
 
-**Backups and restore.** The company's database is not in the main deploy backup. Use the Backup Center on its own
-site, and keep a copy of `tenant/.env` somewhere safe: it holds the app key that decrypts the company's stored secrets.
+**Backups and restore.** Each deploy saves the company's database before anything is changed, to
+`~/.gp-erp-recovery/database-<site>-<timestamp>-<id>.sql.gz` (the last 10 are kept). The company also has its own nightly
+copy in `tenant/storage/app/private/nightly/` ([The nightly copy](#the-nightly-copy)) and the Backup Center on its own
+site. Keep a copy of `tenant/.env` somewhere safe: it holds the app key that decrypts the company's stored secrets.
+
+## The nightly copy
+
+Every night at 1:10 am (business time) each production site copies its whole database, every store and every table, to
+`storage/app/private/nightly/vynerix-<site>-<date>.zip` with `database.sql` in it. The last 7 are kept. A failed copy goes
+to the server log, so the admins get the error alert, and the Backup Center page says it.
+
+By itself this copy is on the same server as the database. To have it outside too, set these in the site's `.env`
+(a company: `tenant/.env`), then run `php artisan config:cache` on the main site:
+
+| Setting | What it is |
+|---|---|
+| `BACKUP_NIGHTLY_PASSWORD` | Protects the zip (AES-256). Needed before anything is sent outside. **Write it down somewhere else too**: without it the copy cannot be opened, and if the server is lost, its `.env` is lost with it. |
+| `BACKUP_OFFSITE_ENDPOINT` | The `https://` S3 address of the storage. Oracle Cloud: `https://<namespace>.compat.objectstorage.<region>.oraclecloud.com` |
+| `BACKUP_OFFSITE_REGION`, `BACKUP_OFFSITE_BUCKET` | Its region, and a private bucket made for this. |
+| `BACKUP_OFFSITE_KEY`, `BACKUP_OFFSITE_SECRET` | An access key that can use only that bucket. |
+| `BACKUP_NIGHTLY_KEEP`, `BACKUP_OFFSITE_KEEP` | How many copies stay here (7) and outside (30). |
+| `BACKUP_NIGHTLY` | `false` switches the copy off. Without it, it runs where `APP_ENV=production`. |
+| `BACKUP_DUMP_PROGRAM` | The full path of `mariadb-dump` when it is not in the usual place. |
+
+Try it with `php artisan backups:nightly-copy` (a company: `php tenant/artisan backups:nightly-copy`).
+
+**Bring a database back from it.** This replaces everything in the database, for every store. Use an empty database first
+when you can, and compare. On a PC, 7-Zip opens the zip with the password. On the server:
+
+```
+php -r '$z=new ZipArchive; $z->open($argv[1]); $z->setPassword(rtrim(fgets(STDIN))); var_dump($z->extractTo($argv[2],"database.sql"));' <copy.zip> <private folder>
+mariadb -u <user> -p <database> < <private folder>/database.sql
+```
+
+The first command waits for the password to be typed. Delete `database.sql` afterwards.
 
 ## Google sign-in
 
@@ -249,11 +284,13 @@ leftovers.
 
 **4. A migration damaged data.** Restoring a database backup undoes everything saved after it was taken,
 including bills made since the deploy, so prefer a corrective migration. If a restore is the only way:
-- Backups are `~/.gp-erp-recovery/database-<timestamp>-<id>.sql.gz`, taken just before each deploy.
+- Backups are `~/.gp-erp-recovery/database-<timestamp>-<id>.sql.gz` (main site) and
+  `database-<site>-<timestamp>-<id>.sql.gz` (another company), taken just before each deploy.
 - Put the site in maintenance mode first (`$PHP artisan down --retry=60`), then restore into the database named
   in the server's `.env`: `gunzip -c <backup file> | mysql -u <DB_USERNAME> -p <DB_DATABASE>`.
 - Roll the code back to the same point (step 2 or 3) before bringing the site up, so the code and the schema
   match.
 
-The deploy never deletes the archives, so remove old ones now and then (Hostinger's disk is limited). After any
+The deploy keeps the last 10 database copies of each other company. It never deletes the main site's copies or the code
+archives, so remove old ones now and then (Hostinger's disk is limited). After any
 rollback, check `/api/health` and sign in once.

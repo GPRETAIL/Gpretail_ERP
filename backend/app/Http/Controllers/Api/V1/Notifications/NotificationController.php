@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Notifications;
 
 use App\Http\Controllers\Controller;
 use App\Models\Notification;
+use App\Models\Store;
 use App\Models\StoreLocalNode;
 use App\Services\Hr\StaffAppAccess;
 use App\Services\Notifications\NotificationInbox;
@@ -73,6 +74,11 @@ class NotificationController extends Controller
     private const BACKUP_STALE_SINGLETON_ID = 0;
 
     private const FAILED_BACKUP_TYPE = 'FAILED_BACKUP';
+
+    private const NO_BACKUP_SCHEDULE_TYPE = 'NO_BACKUP_SCHEDULE';
+
+    /** A new store gets this long to set its backups up before the bell says so. */
+    private const NO_BACKUP_SCHEDULE_DAYS = 7;
 
     public function __construct(private readonly PaginationService $paginationService) {}
 
@@ -772,6 +778,25 @@ class NotificationController extends Controller
         }
     }
 
+    /** One per store that has no automatic backup after its first week. It goes when the schedule is switched on. */
+    private function generateNoBackupScheduleAlerts(): void
+    {
+        $storeIds = request()->attributes->get('store_context_ids', []);
+        $alerted = Notification::where('type', self::NO_BACKUP_SCHEDULE_TYPE)->whereIn('store_id', $storeIds)->pluck('store_id')->all();
+        foreach (Store::whereIn('id', $storeIds)->where('is_active', true)->get(['id', 'name', 'backup_settings', 'created_at']) as $store) {
+            $told = in_array($store->id, $alerted);
+            if (! empty($store->backup_settings['schedule_enabled'])) {
+                if ($told) {
+                    Notification::where('type', self::NO_BACKUP_SCHEDULE_TYPE)->where('store_id', $store->id)->delete();
+                }
+            } elseif (! $told && (! $store->created_at || $store->created_at->lt(now()->subDays(self::NO_BACKUP_SCHEDULE_DAYS)))) {
+                $this->alerts[] = ['type' => self::NO_BACKUP_SCHEDULE_TYPE, 'title' => 'No automatic backup',
+                    'message' => "{$store->name} has no automatic backup. Switch on the schedule in the Backup Center.",
+                    'link' => '/settings/backup', 'reference_type' => 'STORE', 'reference_id' => $store->id, 'store_id' => $store->id];
+            }
+        }
+    }
+
     /**
      * Database backup health: no successful backup recently (a single ongoing condition, not a
      * per-record list -- unread-only dedup against a fixed placeholder reference_id, same shape
@@ -783,9 +808,12 @@ class NotificationController extends Controller
      * that has never run a backup hasn't had one lapse, it just hasn't been set up or exercised
      * yet -- without this guard, every fresh install would alert "overdue" from minute one, since
      * there being no successful backup is indistinguishable from one that's simply never run.
+     * That store gets another alert instead, once its first week is over: it has no automatic backup.
      */
     private function generateBackupAlerts(): void
     {
+        $this->generateNoBackupScheduleAlerts();
+
         foreach (request()->attributes->get('store_context_ids', []) as $storeId) {
             $hasEverAttempted = StoreQuery::table('backups')->where('company_id', $storeId)->exists();
             $lastSuccess = $hasEverAttempted ? StoreQuery::table('backups')->where('company_id', $storeId)->where('status', 'success')->orderByDesc('completed_at')->value('completed_at') : null;

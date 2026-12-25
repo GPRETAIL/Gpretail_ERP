@@ -75,6 +75,7 @@ Shared hosting runs no queue workers, so background work is done by scheduled co
 | `hr:close-attendance` | 00:20 daily* | Closes yesterday's attendance (absent, holiday, weekly off) |
 | `hr:lock-tax-declarations` | 00:20 daily* | Closes income tax declarations whose proof deadline has passed |
 | `hr:allocate-leave` | 00:40 on 1 January* | Allocates the year's leave to every active employee |
+| `backups:nightly-copy` | 01:10 daily* | Production only: copies the whole database to one file, and to storage outside the server when that is set up (see "Backups" below) |
 | `loyalty:expire` | 01:30 daily* | Expires loyalty points past their date and reminds customers whose points expire within a week |
 | `purchase-orders:generate` | 02:30 daily | Drafts purchase orders for items at or below their reorder level |
 | `accounting:post` | 02:45 daily | Catch-up for any bill or payment whose voucher did not post when it was saved |
@@ -116,6 +117,22 @@ Cancelled requests and 4xx API errors are not reported, and the same error is se
   - N+1 loads: a relation loaded row by row on a list of models. Tests fail on these
     (`Model::preventLazyLoading`), so eager-load with `with()`. Elsewhere the relation still loads and is
     logged once per model and relation.
+
+## Backups
+
+- **Backup Center** (`Services/Backup/BackupService.php`): one store's records as JSON in a zip, by hand or on the store's
+  schedule. Every table is in `MODULE_MAP`, or in `NOT_BACKED_UP` with the reason. `BackupCoverageTest` fails for a new
+  table that is in neither, and it backs up, empties and restores every table once. All tables are read in one
+  transaction.
+- **Restore** adds and overwrites, and leaves records made after the backup. Document numbers never go down. A document
+  edited since gets its old lines back in place of the new ones (`SAVED_AS_A_SET`), but only from a backup that has every
+  line, not from an incremental one. When something was saved after the backup, the API answers 409 `NEWER_RECORDS` with
+  what was saved and what goes back, and restores only when the request comes again with `confirmNewer`.
+- **Nightly copy** (`NightlyCopy.php`): the whole database, for a lost server or database. Setup and restore:
+  `docs/deployment.md`.
+- **Alerts:** a store without a schedule after its first week, a backup older than 7 days, a failed backup. A failed
+  nightly copy comes through the error alert.
+- **On-prem copy:** `catchUpTableManifest()` sends the same tables, without HRMS, logins and `NOT_IN_CATCH_UP`.
 
 ## Lists: Group By and pinned rows
 

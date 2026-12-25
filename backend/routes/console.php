@@ -43,6 +43,24 @@ Artisan::command('backups:run-scheduled {--store= : Only this store id}', functi
 })->purpose('Run the Backup Center scheduled backups that are due');
 Schedule::command('backups:run-scheduled')->everyFifteenMinutes()->withoutOverlapping(120);
 
+// The whole database in one file each night, and a copy outside the server when that is set up. A failed run is in the
+// log, so ops:error-alerts tells the admins.
+Artisan::command('backups:nightly-copy', function () {
+    try {
+        $copy = app(\App\Services\Backup\NightlyCopy::class)->run();
+    } catch (\Throwable $e) {
+        \Illuminate\Support\Facades\Log::error('Nightly database copy failed: '.$e->getMessage());
+        $this->error($e->getMessage());
+
+        return 1;
+    }
+    $this->info('Database copied to '.basename($copy['file']).($copy['offsite'] ? ' and to the outside storage.' : '. No outside storage is set up, so it is only on this server.'));
+
+    return 0;
+})->purpose('Copy the whole database to one file, and outside the server when that is set up');
+Schedule::command('backups:nightly-copy')->dailyAt('01:10')->timezone(config('app.business_timezone'))->withoutOverlapping(120)
+    ->when(fn () => config('backup.nightly.enabled'));
+
 // Settings > Scheduler: scheduled report emails (each schedule's own time, in the business time zone).
 Schedule::command('reports:run-scheduled')->everyFiveMinutes()->withoutOverlapping(30);
 

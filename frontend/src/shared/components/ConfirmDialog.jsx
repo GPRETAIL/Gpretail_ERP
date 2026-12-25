@@ -13,6 +13,7 @@ import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, 
  *   onConfirm  {function}  — called when user clicks the confirm button
  *   onCancel   {function}  — called when user clicks Cancel or the backdrop
  *   danger     {boolean}   — use red confirm button (default true)
+ *   Icon       {component} — the red icon next to the heading (default a bin)
  */
 const ConfirmDialog = ({
   open,
@@ -22,13 +23,14 @@ const ConfirmDialog = ({
   onConfirm,
   onCancel,
   danger = true,
+  Icon = Trash2,
 }) => (
   <Dialog open={open} onClose={onCancel} maxWidth="xs" fullWidth>
     <DialogTitle sx={{ py: 1.5 }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
         {danger && (
           <Box sx={{ color: "error.main", display: "inline-flex", flexShrink: 0 }}>
-            <Trash2 size={16} />
+            <Icon size={16} />
           </Box>
         )}
         <Typography sx={{ fontSize: 13, fontWeight: 700 }}>{title}</Typography>
