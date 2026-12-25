@@ -68,7 +68,7 @@ class CustomerFormTest extends TestCase
         DB::table('customers')->where('id', $ids[0])->update(['credit_amount' => 4, 'credit_limit' => 0]);
         DB::table('customers')->where('id', $ids[1])->update(['credit_amount' => 4, 'credit_limit' => 9]);
 
-        $migration = require database_path('migrations/2026_12_25_170000_add_other_number_and_one_credit_limit_to_customers.php');
+        $migration = require database_path('migrations/2026_12_25_170000_add_other_number_and_merge_credit_limit_in_customers_table.php');
         $migration->up();
         $migration->up(); // a second run changes nothing
 
