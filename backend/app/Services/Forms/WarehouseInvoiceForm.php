@@ -3,15 +3,16 @@
 namespace App\Services\Forms;
 
 use App\Models\PurchaseInvoice;
+use App\Services\Tenancy\StoreQuery;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use App\Services\Tenancy\StoreQuery;
 
 /** Commercial invoice headers precede product intake; saving one must not add stock. */
 class WarehouseInvoiceForm
 {
-    private const DETAILS = 'transport_entry_id company_name supplier_name entry_date lr_entry_no lr_no lr_expense interstate credit_note bill_value expense_perc expense_amt pieces bundles tax_included discount_on_total tds internal_vendor rcm agent_commission pcs_discount gross_amount rounding po_type po_no';
+    private const DETAILS = 'transport_entry_id company_name supplier_name entry_date lr_entry_no lr_no lr_expense interstate credit_note bill_value expense_perc expense_amt pieces bundles tax_included discount_on_total tds internal_vendor rcm agent_commission pcs_discount gross_amount rounding po_type po_no
+        cgst sgst igst due_date vehicle_no eway_bill_no';
 
     public function save(Request $request, int $storeId, ?PurchaseInvoice $existing = null): PurchaseInvoice
     {
@@ -34,7 +35,7 @@ class WarehouseInvoiceForm
                     throw ValidationException::withMessages([$field => 'Select a valid record from this store.']);
                 }
             }
-            $details = array_intersect_key($data, array_flip(explode(' ', self::DETAILS)));
+            $details = array_intersect_key($data, array_flip(preg_split('/\s+/', self::DETAILS)));
             $details['workflow'] = 'warehouse_invoice';
             $details['warehouse_items'] = array_key_exists('items', $input)
                 ? array_map(fn ($row) => array_intersect_key(MasterFormData::normalize($row), array_flip([

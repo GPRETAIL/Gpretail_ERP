@@ -39,7 +39,8 @@ class SafeDelete
             'hr_employee_movements.employee_id', 'hr_employee_movements.new_employee_id', 'hr_expense_claims.employee_id',
             'hr_leave_applications.employee_id', 'hr_leave_encashments.employee_id', 'hr_loans.employee_id', 'hr_payslips.employee_id',
             'hr_requests.employee_id', 'hr_separations.employee_id', 'hr_settlements.employee_id', 'hr_tax_declarations.employee_id',
-            'hr_tickets.employee_id', 'incentive_payouts.employee_id', 'customer_orders.salesman_id', 'pos_sale_items.sales_man_id',
+            'hr_tickets.employee_id', 'incentive_payouts.employee_id', 'customer_orders.salesman_id', 'pos_sale_items.sales_man_id', 'sales_approval_items.sales_man_id',
+            'transport_issues.collected_by_id', 'transport_receipts.received_by_id',
             'cash_register_sessions.cashier_employee_id', 'cash_register_sessions.received_by_employee_id', 'cash_register_sessions.paid_by_employee_id',
         ],
         // The first two would be removed with the login; the others would lose the name of who made them.
@@ -54,10 +55,25 @@ class SafeDelete
             'hr_payroll_runs.created_by', 'hr_payroll_runs.submitted_by', 'hr_settlements.submitted_by', 'hr_loans.decided_by',
             'hr_leave_applications.decided_by', 'hr_expense_claims.decided_by', 'setting_changes.user_id', 'audit_logs.user_id',
         ],
-        'transports' => ['transport_entries.transport_id', 'direct_purchases.transport_id', 'purchase_invoices.transport_id'],
+        'transports' => ['transport_entries.transport_id', 'purchase_returns.transport_id', 'direct_purchases.transport_id', 'purchase_invoices.transport_id'],
         // Products and purchases without their tax would be billed or reported at 0%.
         'taxes' => ['products.tax_id', 'products.purchase_tax_id', 'products.sales_tax_id', 'direct_purchase_items.tax_id',
-            'purchase_invoice_items.tax_id', 'inventory_entries.tax_id', 'agents.tax_id'],
+            'purchase_invoice_items.tax_id', 'inventory_entries.tax_id', 'agents.tax_id', 'purchase_returns.tax_id'],
+        // Without these the records below would lose the value, and nobody would be told.
+        'brands' => ['products.brand_id', 'product_variants.brand_id', 'direct_purchase_items.brand_id', 'inventory_entries.brand_id', 'customer_order_items.brand_id'],
+        'categories' => ['products.category_id', 'categories.parent_id'],
+        'sizes' => ['product_variants.size_id', 'customer_order_items.size_id'],
+        'size_groups' => ['sizes.size_group_id', 'products.size_group_id'],
+        'attribute_values' => ['product_variants.color_id', 'direct_purchase_items.color_id', 'inventory_entries.color_id', 'customer_order_items.colour_id'],
+        'agents' => ['purchase_returns.agent_id'],
+        'hr_departments' => ['employees.department_id', 'hr_designations.department_id', 'hr_announcements.department_id', 'incentive_targets.department_id', 'hr_shift_roster.working_hour_id'],
+        'hr_designations' => ['employees.designation_id'],
+        'system_configurations' => [
+            'agents.agent_type_id', 'agents.bank_id', 'agents.city_id', 'agents.state_id', 'customers.customer_category_id', 'customers.state_id',
+            'customer_orders.city_id', 'customer_orders.counter_id', 'customer_orders.location_id', 'cash_register_sessions.counter_id',
+            'cash_register_sessions.location_id', 'counter_billing_dates.counter_id', 'gift_credits.counter_id', 'pos_returns.counter_id',
+            'pos_sales.counter_id', 'pos_sales.place_of_supply_state_id', 'sales_approvals.place_of_supply_state_id', 'settlements.counter_id', 'users.counter_id',
+        ],
         // A store is never switched off here: StoreController refuses the delete.
         'stores' => ['products.company_id', 'customers.store_id', 'suppliers.store_id', 'employees.store_id', 'pos_sales.store_id', 'dealer_invoices.store_id',
             'direct_purchases.store_id', 'purchase_invoices.store_id', 'inventory_entries.store_id', 'stock_transactions.store_id',
@@ -73,6 +89,7 @@ class SafeDelete
         'users' => ['notification_devices.user_id', 'notification_preferences.user_id', 'notification_receipts.user_id', 'pos_checkout_requests.user_id', 'user_store_access.user_id'],
         'transports' => [],
         'taxes' => ['tax_slabs.tax_id'],
+        'hr_departments' => ['hr_salary_structure_lines.structure_id'],
     ];
 
     /** @return array{message: string, data: array{switched_off: bool}} */
@@ -81,7 +98,7 @@ class SafeDelete
         return DB::transaction(function () use ($record) {
             // Locked before the check: a bill line being saved for it right now is waited for, and then seen.
             $record = $record->newQueryWithoutScopes()->whereKey($record->getKey())->lockForUpdate()->firstOrFail();
-            $name = '"'.($record->getAttributes()['name'] ?? $record->getAttributes()['code'] ?? 'This record').'"';
+            $name = '"'.($record->getAttributes()['name'] ?? $record->getAttributes()['value'] ?? $record->getAttributes()['config_value'] ?? $record->getAttributes()['code'] ?? 'This record').'"';
             $used = $this->isUsed($record);
             if (! $used && ! $this->onTwoServers($record)) {
                 $record->delete();

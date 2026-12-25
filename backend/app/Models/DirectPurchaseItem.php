@@ -36,6 +36,7 @@ class DirectPurchaseItem extends Model
         'total_price',
         'jump_change_price',
         'jump_details',
+        'label_details',
     ];
 
     protected function casts(): array
@@ -54,6 +55,7 @@ class DirectPurchaseItem extends Model
             'total_price' => 'decimal:2',
             'jump_change_price' => 'boolean',
             'jump_details' => 'array',
+            'label_details' => 'array',
         ];
     }
 

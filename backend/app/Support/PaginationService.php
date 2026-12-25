@@ -108,38 +108,22 @@ class PaginationService
 
     /**
      * Expanding a group in a grouped table asks the list endpoint for that group's rows with
-     * column_filters=[{field:<real column>, operator:"equals"|"blank", value}]. Applied here, once,
-     * for every resource that offers Group By, so a list endpoint can't forget it (several did, and
-     * every group then listed all rows). Only the resource's own groupable columns are accepted --
-     * never an arbitrary column from the request. Endpoints with their own fuller column-filter
-     * support (masters) apply the same condition again, which is harmless.
+     * column_filters=[{field:<real column or group_by key>, operator:"equals"|"blank", value}]. Applied
+     * here, once, for every resource that offers Group By, so a list endpoint can't forget it (several
+     * did, and every group then listed all rows). Only the resource's own groupable columns are accepted
+     * -- never an arbitrary column from the request. Endpoints with their own fuller column-filter
+     * support (masters) apply the same condition again, which is harmless. The group summary applies it
+     * too (GroupAggregationService), so a group's count and its rows come from the same filters.
      */
-    private function applyGroupRowFilters(EloquentBuilder|QueryBuilder $query, array $resourceConfig, Request $request): void
+    public function applyGroupRowFilters(EloquentBuilder|QueryBuilder $query, array $resourceConfig, Request $request): void
     {
-        $groupable = $resourceConfig['groupable_columns'] ?? [];
-        if ($groupable === [] || ! $request->filled('column_filters')) {
-            return;
-        }
-        $filters = json_decode((string) $request->input('column_filters'), true);
-        if (! is_array($filters)) {
-            return;
-        }
-        $allowed = collect($groupable)->pluck('column')->filter()->unique()->all();
         $table = $this->extractTableName($query);
-
-        foreach ($filters as $filter) {
-            $field = is_array($filter) ? (string) ($filter['field'] ?? '') : '';
-            $operator = is_array($filter) ? (string) ($filter['operator'] ?? '') : '';
-            if (! in_array($field, $allowed, true) || ! in_array($operator, ['equals', 'blank'], true)) {
-                continue;
-            }
-            $column = $table ? "{$table}.{$field}" : $field;
-            if ($operator === 'blank') {
-                $query->where(fn ($q) => $q->whereNull($column)->orWhere($column, ''));
-            } else {
-                $query->where($column, (string) ($filter['value'] ?? ''));
-            }
+        $columns = [];
+        foreach ($resourceConfig['groupable_columns'] ?? [] as $key => ['column' => $column]) {
+            $columns[$column] = $table ? "{$table}.{$column}" : $column;
+            $columns[$key] ??= $columns[$column];
         }
+        ColumnFilters::apply($query, $request->input('column_filters'), $columns, ['equals', 'blank']);
     }
 
     /**

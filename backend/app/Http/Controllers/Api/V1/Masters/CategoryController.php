@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\V1\Masters;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Masters\StoreCategoryRequest;
 use App\Models\Category;
+use App\Services\Masters\SafeDelete;
+use App\Support\ColumnFilters;
 use App\Support\PaginationService;
 use App\Support\WholeList;
 use Illuminate\Http\Request;
@@ -35,33 +37,7 @@ class CategoryController extends Controller
         }
 
         // Column-level filters (JSON array: [{field, operator, value}])
-        if ($request->filled('column_filters')) {
-            $filters = json_decode($request->input('column_filters'), true) ?? [];
-            foreach ($filters as $filter) {
-                $col = $filter['field'] ?? null;
-                $op = $filter['operator'] ?? 'contains';
-                $val = $filter['value'] ?? '';
-                if (! $col) {
-                    continue;
-                }
-
-                // Whitelist to prevent SQL injection
-                $allowed = ['code', 'name', 'description', 'is_active', 'parent_id'];
-                if (! in_array($col, $allowed)) {
-                    continue;
-                }
-
-                match ($op) {
-                    'equals' => $query->where($col, $val),
-                    'not_equals' => $query->where($col, '!=', $val),
-                    'starts' => $query->where($col, 'like', "{$val}%"),
-                    'ends' => $query->where($col, 'like', "%{$val}"),
-                    'blank' => $query->where(fn ($q) => $q->whereNull($col)->orWhere($col, '')),
-                    'not_blank' => $query->whereNotNull($col)->where($col, '!=', ''),
-                    default => $query->where($col, 'like', "%{$val}%"), // 'contains'
-                };
-            }
-        }
+        ColumnFilters::apply($query, $request->input('column_filters'), ['code', 'name', 'description', 'is_active', 'parent_id']);
 
         // ?all=true — return everything (for dropdowns & export), capped for safety
         if ($request->boolean('all') || in_array($request->input('limit'), ['500', '1000', 500, 1000])) {
@@ -131,11 +107,7 @@ class CategoryController extends Controller
     public function destroy($id)
     {
         $category = Category::findOrFail($id);
-        $category->delete();
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Category deleted successfully',
-        ]);
+        return response()->json(['success' => true, ...app(SafeDelete::class)->delete($category)]);
     }
 }

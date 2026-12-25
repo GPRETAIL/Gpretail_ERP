@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Settings;
 use App\Http\Controllers\Controller;
 use App\Services\Messaging\MessageGateway;
 use App\Services\Messaging\MessagingSettings;
+use App\Services\Settings\ChangeLog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -36,6 +37,11 @@ class MessagingSettingsController extends Controller
         }
         $data = $request->validate($rules);
         $this->settings->save($this->storeId($request), $channel, $data);
+        $keys = array_filter(MessagingSettings::FIELDS[$channel]['secret'], fn ($field) => trim((string) ($data[$field] ?? '')) !== '' && ! MessagingSettings::isMasked(trim($data[$field])));
+        if ($keys) {
+            $name = ['sms' => 'SMS', 'whatsapp' => 'WhatsApp', 'email' => 'E-mail'][$channel];
+            ChangeLog::write('changed', 'messaging_keys', null, $name, [ChangeLog::change($channel === 'email' ? 'Password' : 'Key', null, 'changed')], storeId: $this->storeId($request)); // never the key itself
+        }
 
         return response()->json(['success' => true, 'message' => ucfirst($channel).' settings saved.', 'data' => $this->settings->forScreen($this->storeId($request))[$channel]]);
     }

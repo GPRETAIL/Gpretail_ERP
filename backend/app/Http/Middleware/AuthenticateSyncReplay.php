@@ -4,7 +4,9 @@ namespace App\Http\Middleware;
 
 use App\Models\StoreLocalNode;
 use App\Models\User;
+use App\Services\Platform\SyncApprovals;
 use App\Services\Platform\SyncIds;
+use App\Services\Platform\SyncSecrets;
 use App\Services\Tenancy\StoreContext;
 use Closure;
 use Illuminate\Http\Request;
@@ -31,10 +33,23 @@ class AuthenticateSyncReplay
         $replay = $request->header('X-Sync-Replay') === '1' && $this->tryAuthenticate($request);
         // The source's record numbers are reused only for a replay that proved node trust; from anyone else
         // the field is dropped, so a caller can never choose ids.
-        $ids = $request->input('_syncIds');
-        $request->request->remove('_syncIds');
-        $request->json()->remove('_syncIds');
+        // The same for who approved the write there (SyncApprovals).
+        [$ids, $approvals] = [$request->input('_syncIds'), $request->input(SyncApprovals::FIELD)];
+        foreach (['_syncIds', SyncApprovals::FIELD] as $field) {
+            $request->request->remove($field);
+            $request->json()->remove($field);
+        }
         if ($replay) {
+            // Sent by a server that still copies this kind of write (an OTP, a test message, a report sent by hand):
+            // it was done there, and doing it again here would reach the customer twice.
+            $path = '/'.ltrim((string) preg_replace('#^api/#', '', $request->path()), '/');
+            if (CaptureSyncOutbox::sendsMessage($path)) {
+                return response()->json(['success' => true, 'message' => 'Not copied: this belongs to the server it was done on.']);
+            }
+            if ($saved = SyncSecrets::receivePin($request, $path, $request->user())) {
+                return $saved;
+            }
+            $request->attributes->set('sync_approvals', is_array($approvals) ? $approvals : []);
             app(SyncIds::class)->play($ids);
         }
 

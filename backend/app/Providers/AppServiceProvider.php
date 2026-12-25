@@ -15,6 +15,7 @@ use App\Services\Tenancy\StoreModelScope;
 use App\Services\Tenancy\StoreSchema;
 use App\Support\Database\RetryingMariaDbConnector;
 use App\Support\Database\RetryingMySqlConnector;
+use App\Support\PlainValidator;
 use App\Support\RequestMemo;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
@@ -27,6 +28,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -61,6 +63,9 @@ class AppServiceProvider extends ServiceProvider
 
         // Login Sessions: every sign-in records its device, IP and store, whichever screen created it.
         PersonalAccessToken::creating(fn ($token) => LoginSessions::stamp($token));
+
+        // Messages about a wrong field use the words on the page, not the name in the code.
+        Validator::resolver(fn (...$parts) => new PlainValidator(...$parts));
 
         // Per-request lookups (RequestMemo) are dropped after each request and when what they read changes.
         Event::listen(RequestHandled::class, fn () => $this->app->make(RequestMemo::class)->flush());

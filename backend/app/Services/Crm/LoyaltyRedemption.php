@@ -9,6 +9,8 @@ use App\Models\Store;
 use App\Models\User;
 use App\Services\Approvals\ApprovalService;
 use App\Services\Messaging\MessageGateway;
+use App\Services\Platform\SyncApprovals;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -112,7 +114,12 @@ class LoyaltyRedemption
         $otp = null;
         $approval = null;
         if ($this->ledger->settings($storeId)['otp_required'] && ! in_array($user->role, ApprovalService::APPROVER_ROLES, true)) {
-            if (! empty($input['otpToken'])) {
+            if (! empty($input['otpToken']) && SyncApprovals::replaying()) {
+                $otp = $this->otpFromOtherServer($user, $storeId, $customer, (string) $input['otpToken']);
+                if ($otp && $points > $otp->points) {
+                    throw ValidationException::withMessages(['loyaltyRedeem' => 'The customer approved fewer points with the OTP.']);
+                }
+            } elseif (! empty($input['otpToken'])) {
                 $otp = LoyaltyOtp::where('token_hash', self::hash((string) $input['otpToken']))->lockForUpdate()->first();
                 if (! $otp || (int) $otp->customer_id !== (int) $customer->id || $otp->used_at || $otp->token_expires_at?->isPast() || $points > $otp->points) {
                     throw ValidationException::withMessages(['loyaltyRedeem' => 'The OTP approval is no longer valid. Send a new OTP.']);
@@ -125,6 +132,16 @@ class LoyaltyRedemption
         }
 
         return ['points' => $points, 'amount' => $this->amount($storeId, $points), 'otp' => $otp, 'approval' => $approval];
+    }
+
+    /** A copied bill: the customer's OTP was sent, checked and used up on the store's other server. Kept here with the bill. */
+    private function otpFromOtherServer(User $user, int $storeId, Customer $customer, string $token): ?LoyaltyOtp
+    {
+        $given = SyncApprovals::given($token);
+
+        return $given === null ? null : LoyaltyOtp::create(['store_id' => $storeId, 'customer_id' => $customer->id, 'channel' => (string) ($given['channel'] ?? ''),
+            'sent_to' => (string) ($given['sent_to'] ?? ''), 'code_hash' => '', 'points' => (int) ($given['points'] ?? 0), 'amount' => (float) ($given['amount'] ?? 0),
+            'expires_at' => now(), 'verified_at' => ($given['verified_at'] ?? null) ? Carbon::parse($given['verified_at']) : now(), 'created_by' => $user->id]);
     }
 
     public function amount(int $storeId, int $points): float

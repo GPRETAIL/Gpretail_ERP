@@ -2,12 +2,15 @@
 
 namespace Tests\Feature\Finance;
 
+use App\Models\Customer;
 use App\Models\PosReturn;
 use App\Models\PosReturnItem;
 use App\Models\PurchaseInvoice;
+use App\Models\PurchaseReturn;
 use App\Models\SupplierPayment;
 use App\Models\User;
 use App\Services\Accounting\ChartOfAccounts;
+use App\Services\Accounting\LedgerPoster;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
@@ -125,6 +128,49 @@ class AccountingTest extends TestCase
         $this->assertSame(315.0, $this->balance('cash')); // 210 + 105 in, nothing refunded.
     }
 
+    /** due_adjusted is the part of a return taken off what is still owed on its bill; only the rest is paid back. */
+    public function test_a_return_first_clears_what_the_bill_still_owes_and_pays_back_only_the_rest(): void
+    {
+        $customer = Customer::create(['store_id' => $this->store, 'name' => 'Credit Anu', 'code' => 'CA1', 'phone' => '9000000001']);
+        $bill = $this->sale(['saleSaveAs' => 'unsettled', 'cashAmount' => 0]);
+        $return = fn (string $no, float $due) => PosReturn::create(['store_id' => $this->store, 'pos_sale_id' => $bill['id'], 'return_no' => $no, 'return_date' => now(),
+            'total_refund' => 210, 'due_adjusted' => $due, 'refund_mode' => 'CASH', 'status' => 'COMPLETED']);
+        $post = function (PosReturn $return) {
+            LedgerPoster::post('pos_return', $return->id);
+
+            return $this->voucher('pos_return', $return->id);
+        };
+
+        $this->assertSame(['Sales Returns' => 210.0, 'Unsettled POS Bills' => -150.0, 'Cash in Hand' => -60.0], $post($return('RET-D-1', 150)));
+        DB::table('pos_sales')->where('id', $bill['id'])->update(['is_credit' => true, 'customer_id' => $customer->id]);
+        $this->assertSame(['Sales Returns' => 210.0, 'Credit Anu' => -210.0], $post($return('RET-D-2', 210)));
+        $this->assertSame(['Sales Returns' => 210.0, 'Cash in Hand' => -210.0], $post($return('RET-D-3', 0)));
+    }
+
+    /** A return with tax_amount holds its GST inside total_amount; an older one has it on the lines, on top. */
+    public function test_a_purchase_return_takes_back_its_gst_once_whether_it_is_new_or_from_before(): void
+    {
+        $supplier = DB::table('suppliers')->insertGetId(['name' => 'TEMP Mill', 'code' => 'TEMP-MILL', 'store_id' => $this->store, 'gstin' => '29AABCU9603R1ZJ', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('stores')->where('id', $this->store)->update(['gstin' => '33AABCU9603R1ZU', 'state' => 'Tamil Nadu']);
+        $return = function (string $no, float $total, ?float $tax, float $lineTax) use ($supplier) {
+            $return = PurchaseReturn::create(['store_id' => $this->store, 'supplier_id' => $supplier, 'return_no' => $no, 'return_date' => '2026-10-30', 'total_amount' => $total, 'status' => 'COMPLETED']);
+            DB::table('purchase_returns')->where('id', $return->id)->update(['tax_amount' => $tax]);
+            DB::table('purchase_return_items')->insert(['purchase_return_id' => $return->id, 'product_id' => $this->fixture['items'][0]['productId'], 'quantity' => 1,
+                'rate' => 500, 'tax_amount' => $lineTax, 'created_at' => now(), 'updated_at' => now()]);
+            LedgerPoster::post('purchase_return', $return->id);
+
+            return $this->voucher('purchase_return', $return->id);
+        };
+
+        // 500 less 10 % = 450 + 81 GST, packing 20 + 3.60 GST.
+        $this->assertSame(['TEMP Mill' => 554.6, 'Purchase Returns' => -470.0, 'Input CGST' => -42.3, 'Input SGST' => -42.3], $return('PRET-NEW', 554.60, 84.60, 81));
+        $gst = $this->getJson('/api/gst/gstr3b?month=2026-10')->assertOk()->json('data');
+        $this->assertEquals([-470, -84.6, 0], [$gst['itc']['net']['taxable'], $gst['itc']['net']['igst'], $gst['itc']['net']['cgst']]); // A supplier in another state: IGST.
+
+        $this->assertSame(['TEMP Mill' => 590.0, 'Purchase Returns' => -500.0, 'Input CGST' => -45.0, 'Input SGST' => -45.0], $return('PRET-OLD', 500, null, 90));
+        $this->assertEquals(-174.6, $this->getJson('/api/gst/gstr3b?month=2026-10')->json('data.itc.net.igst'));
+    }
+
     public function test_a_purchase_and_its_payment_leave_the_supplier_square(): void
     {
         $supplier = DB::table('suppliers')->insertGetId(['name' => 'TEMP Mill', 'code' => 'TEMP-MILL', 'store_id' => $this->store, 'opening_balance' => 500, 'created_at' => now(), 'updated_at' => now()]);
@@ -227,5 +273,20 @@ class AccountingTest extends TestCase
             Sanctum::actingAs($user);
             $this->getJson('/api/accounting/trial-balance')->assertStatus($status);
         }
+    }
+
+    public function test_a_bill_moved_to_credit_takes_its_return_to_the_customers_account(): void
+    {
+        $customer = Customer::create(['store_id' => $this->store, 'name' => 'Credit Anu', 'code' => 'CA1', 'phone' => '9000000001']);
+        $bill = $this->sale(['saleSaveAs' => 'unsettled', 'cashAmount' => 0]);
+        $return = PosReturn::create(['store_id' => $this->store, 'pos_sale_id' => $bill['id'], 'return_no' => 'RET-C-1', 'return_date' => now(),
+            'total_refund' => 105, 'due_adjusted' => 105, 'refund_mode' => 'CASH', 'status' => 'COMPLETED']);
+        LedgerPoster::post('pos_return', $return->id);
+        $this->assertSame(105.0, $this->balance('pos_receivable'));
+
+        $this->postJson('/api/settlements', ['action' => 'credit', 'billIds' => [$bill['id']], 'customerId' => $customer->id])->assertOk();
+
+        $this->assertSame(0.0, $this->balance('pos_receivable'));
+        $this->assertSame(-105.0, $this->voucher('pos_return', $return->id)['Credit Anu']);
     }
 }

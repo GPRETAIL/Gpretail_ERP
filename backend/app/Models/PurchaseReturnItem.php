@@ -17,6 +17,9 @@ class PurchaseReturnItem extends Model
         'barcode_id',
         'quantity',
         'rate',
+        'discount_perc',
+        'discount_amount',
+        'tax_perc',
         'tax_amount',
         'total',
     ];
@@ -26,6 +29,9 @@ class PurchaseReturnItem extends Model
         return [
             'quantity' => 'decimal:3',
             'rate' => 'decimal:2',
+            'discount_perc' => 'decimal:2',
+            'discount_amount' => 'decimal:2',
+            'tax_perc' => 'decimal:2',
             'tax_amount' => 'decimal:2',
             'total' => 'decimal:2',
         ];
@@ -41,6 +47,12 @@ class PurchaseReturnItem extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    /** @return BelongsTo<Barcode, $this> */
+    public function barcode(): BelongsTo
+    {
+        return $this->belongsTo(Barcode::class);
     }
 
     /** @return BelongsTo<ProductVariant, $this> */

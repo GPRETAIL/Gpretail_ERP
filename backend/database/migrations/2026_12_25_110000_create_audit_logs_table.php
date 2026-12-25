@@ -9,6 +9,7 @@ return new class extends Migration
 {
     public function up(): void
     {
+        Schema::dropIfExists('audit_logs'); // Left half made by a run that stopped: nothing is in it before this has finished.
         Schema::create('audit_logs', function (Blueprint $table) {
             $table->id();
             $table->uuid('uuid')->unique(); // The same entry after a restore on another server, where its id may be taken.

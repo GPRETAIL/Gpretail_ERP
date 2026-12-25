@@ -385,4 +385,20 @@ class NotificationControllerTest extends TestCase
         $this->assertFalse(collect(DB::getQueryLog())->contains(fn ($row) => str_contains($row['query'], 'from "customers"')));
         DB::disableQueryLog();
     }
+
+    public function test_a_dealer_invoice_still_due_after_30_days_is_announced_once(): void
+    {
+        $dealer = Customer::create(['store_id' => $this->store->id, 'name' => 'Erode Dealer', 'code' => 'DLR']);
+        $invoice = fn (string $no, int $days, string $status) => DB::table('dealer_invoices')->insert(['store_id' => $this->store->id, 'customer_id' => $dealer->id, 'invoice_no' => $no,
+            'invoice_date' => now()->subDays($days)->toDateString(), 'grand_total' => 1000, 'status' => $status, 'created_at' => now(), 'updated_at' => now()]);
+        $invoice('DI-DUE', 40, 'COMPLETED');
+        $invoice('DI-NEW', 5, 'COMPLETED');
+        $invoice('DI-CANCELLED', 40, 'CANCELLED');
+        $this->fetchNotifications()->assertOk();
+        $this->fetchNotifications()->assertOk();
+        $alerts = Notification::withoutGlobalScopes()->where('type', 'UNPAID_DEALER_INVOICE')->get();
+        $this->assertCount(1, $alerts);
+        $this->assertStringContainsString('1,000.00 is still due', $alerts[0]->message);
+        $this->assertSame('/sales/dealer-receipt', $alerts[0]->link);
+    }
 }

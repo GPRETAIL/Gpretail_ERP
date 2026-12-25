@@ -2,9 +2,9 @@
 
 namespace App\Services\Messaging;
 
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /**
@@ -63,53 +63,70 @@ class MessageGateway
 
     /**
      * Points-expiry reminder. SMS and WhatsApp need their own approved reminder template (variables / body
-     * parameters: name, points, date, store); without one that channel is skipped. Email always works.
+     * parameters: name, points, date, store); without one that channel is skipped ('skipped' => true). Email always works.
      *
      * @param  array{name: string, points: int, date: string, store: string}  $vars
      */
     public function sendReminder(int $storeId, string $channel, string $to, array $vars): array
     {
         if (! $this->ready($storeId, $channel)) {
-            return ['ok' => false, 'message' => ucfirst($channel).' is not set up.'];
+            return ['ok' => false, 'skipped' => true, 'message' => ucfirst($channel).' is not set up.'];
         }
         $data = $this->settings->channel($storeId, $channel);
         try {
-            if ($channel === 'sms') {
-                if (($data['plain']['reminder_template_id'] ?? '') === '') {
-                    return ['ok' => false, 'message' => 'No SMS reminder template.'];
-                }
-                $response = Http::timeout(15)->withHeaders(['authkey' => $data['secrets']['auth_key'], 'accept' => 'application/json'])
-                    ->post('https://control.msg91.com/api/v5/flow', ['template_id' => $data['plain']['reminder_template_id'], 'short_url' => '0',
-                        'recipients' => [['mobiles' => self::phone($to, $data['plain']['country_code'] ?? '91'), 'name' => $vars['name'],
-                            'points' => (string) $vars['points'], 'date' => $vars['date'], 'store' => $vars['store']]]]);
-
-                return ['ok' => $response->successful() && ($response->json('type') ?? 'success') !== 'error', 'message' => 'SMS'];
-            }
-            if ($channel === 'whatsapp') {
-                if (($data['plain']['reminder_template'] ?? '') === '') {
-                    return ['ok' => false, 'message' => 'No WhatsApp reminder template.'];
-                }
-                $params = array_map(fn ($v) => ['type' => 'text', 'text' => (string) $v], [$vars['name'], $vars['points'], $vars['date'], $vars['store']]);
-                $response = Http::timeout(15)->withToken($data['secrets']['access_token'])
-                    ->post('https://graph.facebook.com/v20.0/'.rawurlencode($data['plain']['phone_number_id']).'/messages', [
-                        'messaging_product' => 'whatsapp', 'to' => self::phone($to, $data['plain']['country_code'] ?? '91'), 'type' => 'template',
-                        'template' => ['name' => $data['plain']['reminder_template'], 'language' => ['code' => $data['plain']['language'] ?: 'en'],
-                            'components' => [['type' => 'body', 'parameters' => $params]]],
-                    ]);
-
-                return ['ok' => $response->successful(), 'message' => 'WhatsApp'];
-            }
-            app(MailerFactory::class)->mailer($storeId)->raw("Dear {$vars['name']}, {$vars['points']} of your loyalty points at {$vars['store']} expire on {$vars['date']}. Use them on your next visit.",
-                function ($message) use ($to, $vars) {
-                    $message->to($to)->subject("{$vars['store']}: your points expire on {$vars['date']}");
-                });
-
-            return ['ok' => true, 'message' => 'Email'];
+            $result = $this->reminder($data, $storeId, $channel, $to, $vars);
         } catch (Throwable $e) {
-            Log::warning('Loyalty reminder failed', ['channel' => $channel, 'store_id' => $storeId, 'error' => $e->getMessage()]);
-
-            return ['ok' => false, 'message' => $e->getMessage()];
+            $result = ['ok' => false, 'message' => ucfirst($channel).': '.$e->getMessage()];
         }
+        if (! $result['ok'] && empty($result['skipped'])) {
+            Log::warning('Loyalty reminder failed', ['channel' => $channel, 'store_id' => $storeId, 'error' => $result['message']]);
+        }
+
+        return $result;
+    }
+
+    private function reminder(array $data, int $storeId, string $channel, string $to, array $vars): array
+    {
+        if ($channel === 'sms') {
+            if (($data['plain']['reminder_template_id'] ?? '') === '') {
+                return ['ok' => false, 'skipped' => true, 'message' => 'No SMS reminder template.'];
+            }
+            $response = Http::timeout(15)->withHeaders(['authkey' => $data['secrets']['auth_key'], 'accept' => 'application/json'])
+                ->post('https://control.msg91.com/api/v5/flow', ['template_id' => $data['plain']['reminder_template_id'], 'short_url' => '0',
+                    'recipients' => [['mobiles' => self::phone($to, $data['plain']['country_code'] ?? '91'), 'name' => $vars['name'],
+                        'points' => (string) $vars['points'], 'date' => $vars['date'], 'store' => $vars['store']]]]);
+
+            return self::msg91Reply($response);
+        }
+        if ($channel === 'whatsapp') {
+            if (($data['plain']['reminder_template'] ?? '') === '') {
+                return ['ok' => false, 'skipped' => true, 'message' => 'No WhatsApp reminder template.'];
+            }
+            $params = array_map(fn ($v) => ['type' => 'text', 'text' => (string) $v], [$vars['name'], $vars['points'], $vars['date'], $vars['store']]);
+            $response = Http::timeout(15)->withToken($data['secrets']['access_token'])
+                ->post('https://graph.facebook.com/v20.0/'.rawurlencode($data['plain']['phone_number_id']).'/messages', [
+                    'messaging_product' => 'whatsapp', 'to' => self::phone($to, $data['plain']['country_code'] ?? '91'), 'type' => 'template',
+                    'template' => ['name' => $data['plain']['reminder_template'], 'language' => ['code' => $data['plain']['language'] ?: 'en'],
+                        'components' => [['type' => 'body', 'parameters' => $params]]],
+                ]);
+
+            return self::whatsappReply($response);
+        }
+        $mailers = app(MailerFactory::class);
+        $mailers->mailer($storeId)->raw("Dear {$vars['name']}, {$vars['points']} of your loyalty points at {$vars['store']} expire on {$vars['date']}. Use them on your next visit.",
+            function ($message) use ($mailers, $storeId, $to, $vars) {
+                $message->from(...$this->from($mailers, $storeId, $vars['store']))->to($to)->subject("{$vars['store']}: your points expire on {$vars['date']}");
+            });
+
+        return ['ok' => true, 'message' => 'Sent by email.'];
+    }
+
+    /** The store's own sender with its own mailbox; the server's mailbox only sends as itself. @return array{0: string, 1: string} */
+    private function from(MailerFactory $mailers, int $storeId, string $store): array
+    {
+        [$address, $name] = $mailers->from($storeId, $store);
+
+        return [$mailers->hasOwnSmtp($storeId) ? $address : (string) config('mail.from.address'), $name];
     }
 
     /** 10-digit Indian numbers get the store's country code (91 by default). */
@@ -129,6 +146,12 @@ class MessageGateway
                 'recipients' => [['mobiles' => self::phone($to, $data['plain']['country_code'] ?? '91'),
                     'otp' => $vars['otp'], 'points' => (string) ($vars['points'] ?? ''), 'amount' => (string) ($vars['amount'] ?? ''), 'store' => (string) ($vars['store'] ?? '')]],
             ]);
+
+        return self::msg91Reply($response);
+    }
+
+    private static function msg91Reply(Response $response): array
+    {
         $ok = $response->successful() && ($response->json('type') ?? 'success') !== 'error';
 
         return ['ok' => $ok, 'message' => $ok ? 'Sent by SMS.' : 'MSG91: '.($response->json('message') ?? $response->body())];
@@ -150,6 +173,12 @@ class MessageGateway
                     ],
                 ],
             ]);
+
+        return self::whatsappReply($response);
+    }
+
+    private static function whatsappReply(Response $response): array
+    {
         $ok = $response->successful();
 
         return ['ok' => $ok, 'message' => $ok ? 'Sent on WhatsApp.' : 'WhatsApp: '.($response->json('error.message') ?? $response->body())];
@@ -161,11 +190,10 @@ class MessageGateway
         $text = "Your OTP is {$vars['otp']}."
             .(isset($vars['points']) ? " It approves redeeming {$vars['points']} points (Rs. {$vars['amount']}) at {$store}." : '')
             .' It is valid for 5 minutes. Do not share it with anyone except the cashier.';
-        app(MailerFactory::class)->mailer((int) ($vars['store_id'] ?? 0))->raw($text, function ($message) use ($to, $store, $data) {
-            $message->to($to)->subject("{$store}: your OTP");
-            if ($from = ($data['plain']['from_name'] ?? '')) {
-                $message->from(config('mail.from.address'), $from);
-            }
+        $storeId = (int) ($vars['store_id'] ?? 0);
+        $mailers = app(MailerFactory::class);
+        $mailers->mailer($storeId)->raw($text, function ($message) use ($mailers, $storeId, $to, $store, $data) {
+            $message->from(...$this->from($mailers, $storeId, $store))->to($to)->subject("{$store}: your OTP");
             if ($reply = ($data['plain']['reply_to'] ?? '')) {
                 $message->replyTo($reply);
             }

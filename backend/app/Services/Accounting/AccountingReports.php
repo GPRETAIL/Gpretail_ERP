@@ -206,7 +206,16 @@ class AccountingReports
             ],
             'gst' => ['output' => $output, 'input' => round($input, 2), 'net_payable' => round($output - $input, 2)],
             'net_profit_month' => self::profitAndLoss($storeId, $monthStart, $today)['profit_and_loss']['net_profit'],
+            'salaries_not_posted' => self::salariesNotPosted($storeId),
         ];
+    }
+
+    /** Months whose payroll is submitted or paid but whose salaries are missing from the books ("November 2026"). */
+    private static function salariesNotPosted(int $storeId): array
+    {
+        return DB::table('hr_payroll_runs as r')->where('r.store_id', $storeId)->whereIn('r.status', ['SUBMITTED', 'PAID'])->where('r.gross', '>', 0)
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('vouchers as v')->where('v.source_type', 'payroll')->whereColumn('v.source_id', 'r.id'))
+            ->orderBy('r.month')->pluck('r.month')->map(fn ($month) => Carbon::parse("{$month}-01")->format('F Y'))->all();
     }
 
     /** Who owes the store (receivable) or whom the store owes (payable), on a date. */

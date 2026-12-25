@@ -6,10 +6,12 @@ use App\Mail\ScheduledReportMail;
 use App\Models\RecipientGroupMember;
 use App\Models\ReportSchedule;
 use App\Models\ReportScheduleRun;
+use App\Models\StoreLocalNode;
 use App\Models\User;
 use App\Services\Hr\StaffAppAccess;
 use App\Services\Messaging\MailerFactory;
 use App\Services\Messaging\MessagingSettings;
+use App\Services\Notifications\StoreAlerts;
 use App\Services\Reports\Scheduled\Export\PdfRenderer;
 use App\Services\Reports\Scheduled\Export\XlsxRenderer;
 use App\Services\Tenancy\PagePermissions;
@@ -48,8 +50,14 @@ class ScheduledReportRunner
             return 0;
         }
         try {
-            $due = ReportSchedule::withoutGlobalScopes()->where('is_active', true)->whereNotNull('next_run_at')->where('next_run_at', '<=', now())
-                ->orderBy('next_run_at')->limit(self::MAX_PER_TICK)->get();
+            $allDue = ReportSchedule::withoutGlobalScopes()->where('is_active', true)->whereNotNull('next_run_at')->where('next_run_at', '<=', now());
+            // A store with its own server sends its reports from there. Here only the time moves on, so nothing goes out
+            // twice, now or on the day that server is given up.
+            $elsewhere = config('sync.node_role') === 'local' ? [] : StoreLocalNode::where('enabled', true)->pluck('store_id')->all();
+            foreach ((clone $allDue)->whereIn('store_id', $elsewhere)->get() as $schedule) {
+                $schedule->forceFill(['next_run_at' => self::nextRun($schedule, CarbonImmutable::now())])->save();
+            }
+            $due = $allDue->whereNotIn('store_id', $elsewhere)->orderBy('next_run_at')->limit(self::MAX_PER_TICK)->get();
             foreach ($due as $schedule) {
                 // Move the schedule on first, so a crash mid-send never sends it again and again.
                 $schedule->forceFill(['next_run_at' => self::nextRun($schedule, CarbonImmutable::now())])->save();
@@ -76,6 +84,10 @@ class ScheduledReportRunner
             [$emails, $skipped] = $sendTo !== null ? [array_values(array_unique(array_map('strtolower', $sendTo))), []] : $this->recipients($schedule, $meta['page']);
             if (! $emails) {
                 return $this->finish($schedule, $run, 'skipped', 0, [], $skipped, [], 'No one to send to: no recipient has an email address and access to this report.');
+            }
+            // Without a mail account the server only writes emails to its log: say so instead of "sent".
+            if (config('mail.default') === 'log' && ! $this->mailers->ready((int) $schedule->store_id) && ! app()->environment('local')) {
+                return $this->finish($schedule, $run, 'failed', 0, [], $skipped, [], 'Email is not set up on this server. Enter the mail account in Settings > Messaging > Email.');
             }
             $report = $this->catalog->build($schedule->report_key, (int) $schedule->store_id, $from, $to, (array) $schedule->params);
             if ($schedule->skip_empty && $report->rowCount() === 0) {
@@ -236,6 +248,13 @@ class ScheduledReportRunner
         $run->forceFill(['status' => $status, 'rows' => $rows, 'recipients' => $sent, 'skipped_recipients' => $skipped ?: null,
             'files' => $files ?: null, 'error' => $error, 'finished_at' => now()])->save();
         $schedule->forceFill(['last_run_at' => now(), 'last_status' => $status])->save();
+        // Sent by hand: the person sees the answer on the page.
+        if ($run->trigger === 'schedule' && ($status === 'failed' || $status === 'partial')) {
+            StoreAlerts::toAdmins((int) $schedule->store_id, ['type' => 'REPORT_EMAIL_FAILED',
+                'title' => $status === 'failed' ? 'Scheduled report not sent' : 'Scheduled report not sent to everyone',
+                'message' => "\"{$schedule->name}\": ".rtrim((string) $error, '. ').'. Put it right, then use Send now in Settings > Scheduler.',
+                'link' => '/settings/scheduler'], $schedule->created_by ? (int) $schedule->created_by : null);
+        }
 
         return $run;
     }

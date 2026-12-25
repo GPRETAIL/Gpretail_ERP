@@ -221,7 +221,7 @@ class ScheduledReportCatalog
         $today = Carbon::now(config('app.business_timezone'))->startOfDay();
 
         return $rows->map(fn ($r) => [...$r, 'bill_date' => substr((string) $r['bill_date'], 0, 10), 'balance' => round($r['amount'] - $r['paid'], 2),
-            'days' => $r['bill_date'] ? (int) Carbon::parse($r['bill_date'])->diffInDays($today) : null])->sortBy('bill_date')->values();
+            'days' => $r['bill_date'] ? (int) Carbon::parse($r['bill_date'], config('app.business_timezone'))->diffInDays($today) : null])->sortBy('bill_date')->values();
     }
 
     /** The morning email: sales, returns, collections, purchases, payments, cash closings and the top products. */
@@ -241,7 +241,7 @@ class ScheduledReportCatalog
         $closings = DB::table('cash_register_sessions')->where('store_id', $storeId)->whereBetween('closed_at', $range)->where('status', 'CLOSED')
             ->selectRaw('COUNT(*) as n, SUM(closing_cash) as cash, SUM(difference) as diff')->first();
         $tenders = DB::table('pos_payments as p')->join('pos_sales as s', 's.id', '=', 'p.pos_sale_id')->where('s.store_id', $storeId)->whereBetween('s.sale_date', $range)
-            ->where('s.status', '!=', 'CANCELLED')->groupBy('p.payment_mode')->selectRaw('p.payment_mode as mode, COUNT(DISTINCT s.id) as bills, SUM(p.amount) as amount')->get()
+            ->where('s.status', '!=', 'CANCELLED')->groupBy('p.payment_mode')->selectRaw('p.payment_mode as mode, COUNT(DISTINCT s.id) as bills, SUM(p.amount - '.SummaryDatasets::changeOff('p', 's').') as amount')->get()
             ->map(fn ($t) => ['mode' => ucfirst(strtolower((string) $t->mode)), 'bills' => (int) $t->bills, 'amount' => round((float) $t->amount, 2)]);
         $top = collect(app(FastMovingProducts::class)->report($from, $to, null, 10)['rows'])
             ->map(fn ($r) => ['product' => $r['name'], 'sold' => $r['net_sold'], 'balance' => $r['balance'], 'movement' => $r['movement']]);

@@ -13,6 +13,7 @@ use App\Models\HrHoliday;
 use App\Models\Store;
 use App\Services\Hr\AttendanceService;
 use App\Services\Hr\HrScope;
+use App\Support\ImportDate;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
@@ -164,7 +165,7 @@ class AttendanceController extends Controller
             $line = $index + 2;
             try {
                 $employee = $employees->get(trim((string) ($row['employee_code'] ?? $row['code'] ?? '')));
-                $date = $this->importDate($row['date'] ?? null);
+                $date = ImportDate::from($row['date'] ?? null);
                 if (! $employee || ! $date || $date > $this->attendance->today()) {
                     throw ValidationException::withMessages(['row' => ! $employee ? 'Unknown employee code' : 'Invalid or future date']);
                 }
@@ -336,23 +337,5 @@ class AttendanceController extends Controller
         }
 
         return trim((string) $value);
-    }
-
-    private function importDate(mixed $value): ?string
-    {
-        if (is_numeric($value)) {
-            return Carbon::create(1899, 12, 30)->addDays((int) $value)->toDateString(); // An Excel serial date.
-        }
-        foreach (['Y-m-d', 'd-m-Y', 'd/m/Y', 'd.m.Y'] as $format) {
-            try {
-                $date = Carbon::createFromFormat("!{$format}", trim((string) $value));
-                if ($date && $date->format($format) === trim((string) $value)) {
-                    return $date->toDateString();
-                }
-            } catch (\Throwable) {
-            }
-        }
-
-        return null;
     }
 }

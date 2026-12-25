@@ -20,6 +20,8 @@ class SalesApprovalItem extends Model
         'discount',
         'tax_rate',
         'status',
+        'sales_man_id',
+        'sales_man_name',
     ];
 
     protected function casts(): array
@@ -42,5 +44,11 @@ class SalesApprovalItem extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    /** @return BelongsTo<Barcode, $this> */
+    public function label(): BelongsTo
+    {
+        return $this->belongsTo(Barcode::class, 'barcode_id');
     }
 }

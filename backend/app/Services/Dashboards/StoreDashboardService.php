@@ -2,11 +2,11 @@
 
 namespace App\Services\Dashboards;
 
-use App\Support\BusinessDay;
 use App\Models\Store;
+use App\Services\Tenancy\StoreQuery;
+use App\Support\BusinessDay;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
-use App\Services\Tenancy\StoreQuery;
 
 /**
  * Store tab of the main Dashboard. Unlike Warehouse/CRM/Sales/Finance (one
@@ -24,28 +24,10 @@ class StoreDashboardService
         return [$from, $to];
     }
 
-    /**
-     * Stores visible to this user -- a non-super-admin only ever sees their
-     * own store, so the comparison table degenerates to one row for them.
-     */
-    protected function visibleStoreIds($user): array
-    {
-        $role = strtolower((string) ($user->role ?? ''));
-        $isSuperAdmin = in_array($role, ['super_admin', 'superadmin'], true);
-
-        if ($isSuperAdmin) {
-            return Store::pluck('id')->all();
-        }
-
-        $storeId = (int) ($user?->store_id ?: $user?->company_id ?: 0);
-
-        return $storeId ? [$storeId] : [];
-    }
-
     public function getDashboardData(array $filters, $user): array
     {
         [$from, $to] = $this->resolveDateRange($filters);
-        $storeIds = $this->visibleStoreIds($user);
+        $storeIds = DashboardFigures::storeIds();
 
         $summary = $this->getSummary($storeIds, $from, $to);
         $actionRequired = $this->getActionRequired($storeIds);

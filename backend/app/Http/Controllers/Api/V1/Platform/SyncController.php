@@ -15,6 +15,7 @@ use App\Services\Platform\PlatformClient;
 use App\Services\Platform\RegisteredServerProbe;
 use App\Services\Platform\SyncCycleService;
 use App\Services\Platform\SyncIds;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -221,7 +222,17 @@ class SyncController extends Controller
             ->where('status', 'pending')
             ->orderBy('id')
             ->limit($limit)
-            ->get(['id', 'method', 'path', 'payload', 'headers', 'actor_username']);
+            ->get(['id', 'method', 'path', 'payload', 'headers', 'actor_username'])
+            ->map(function (SyncOutboxEvent $event) {
+                try {
+                    return [...$event->only(['id', 'method', 'path', 'headers', 'actor_username']), 'payload' => $event->forReplay()];
+                } catch (DecryptException) {
+                    // Queued before this server's key was changed: set aside, so it does not hold up the rest.
+                    $event->update(['status' => 'failed', 'last_error' => 'This change cannot be read any more, because the key of this server was changed after it was made. Enter it again on the store server.']);
+
+                    return null;
+                }
+            })->filter()->values();
 
         return response()->json([
             'success' => true,
@@ -244,7 +255,7 @@ class SyncController extends Controller
 
         SyncOutboxEvent::where('store_id', $node->store_id)
             ->whereIn('id', $ids)
-            ->update(['status' => 'acked', 'synced_at' => now()]);
+            ->get()->each(fn (SyncOutboxEvent $event) => $event->markSent());
 
         // Writes the on-prem server could not apply: after a few tries they are set aside as failed (shown under
         // Queued writes, with Retry), so they stop counting as "still to catch up".
@@ -414,9 +425,9 @@ class SyncController extends Controller
             return response()->json(['success' => false, 'message' => 'Sync event not found'], 404);
         }
 
-        $event->update(['status' => 'pending', 'last_error' => null]);
+        $event->update(['status' => 'pending', 'attempts' => 0, 'last_error' => null]);
 
-        return response()->json(['success' => true, 'data' => $event]);
+        return response()->json(['success' => true, 'data' => $event->only(['id', 'status'])]);
     }
 
     /**
@@ -438,7 +449,7 @@ class SyncController extends Controller
 
         $count = SyncOutboxEvent::where('store_id', $storeId)
             ->where('status', 'failed')
-            ->update(['status' => 'pending', 'last_error' => null]);
+            ->update(['status' => 'pending', 'attempts' => 0, 'last_error' => null]);
 
         return response()->json(['success' => true, 'data' => ['retried' => $count]]);
     }

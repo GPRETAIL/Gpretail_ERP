@@ -12,6 +12,7 @@ class PosReturnItem extends Model
 
     protected $fillable = [
         'pos_return_id',
+        'pos_sale_item_id',
         'product_id',
         'variant_id',
         'barcode_id',

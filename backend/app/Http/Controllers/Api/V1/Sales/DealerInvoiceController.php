@@ -12,12 +12,14 @@ use App\Models\DealerInvoicePayment;
 use App\Models\DealerInvoiceReturn;
 use App\Models\DealerInvoiceReturnItem;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\Tax;
 use App\Services\Approvals\ApprovalService;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Inventory\StockRules;
 use App\Services\Inventory\StockService;
 use App\Services\Sales\DealerBalances;
+use App\Support\ConfigurationNames;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use App\Support\WholeList;
@@ -51,11 +53,15 @@ class DealerInvoiceController extends Controller
             $query->where(function ($q) use ($search) {
                 $q->where('invoice_no', 'like', "%{$search}%")
                     ->orWhere(fn ($n) => DocumentNumberService::whereNumber($n, 'invoice_no', (string) $search, 'D'))
+                    ->orWhere('so_no', 'like', "%{$search}%")
                     ->orWhereHas('customer', function ($cq) use ($search) {
                         $cq->where('name', 'like', "%{$search}%");
                     });
             });
         }
+        // The Dealer Invoice Return page: this dealer's invoices that goods can still come back from.
+        $query->when($request->filled('customer_id'), fn ($q) => $q->where('customer_id', (int) $request->input('customer_id')))
+            ->when($request->boolean('returnable'), fn ($q) => $q->whereNotIn('status', DealerBalances::CANCELLED));
 
         return $query;
     }
@@ -144,22 +150,90 @@ class DealerInvoiceController extends Controller
             'amount' => (float) $doc->grand_total,
             // hsn_code feeds the B2B tax and HSN reports; the line's tax rate is not stored, the reports derive it from the amounts.
             'items' => $doc->items->map(fn ($item) => array_merge($item->toArray(), ['product_name' => $item->product?->name, 'hsn_code' => $item->product?->hsn_code]))->all(),
-        ], $isReturn ? [] : [
-            'paid_now' => $balance['paid_now'] ?? 0, 'received' => $balance['received'] ?? 0, 'returned' => $balance['returned'] ?? 0,
+        ], $isReturn ? [
+            'dealer_invoice' => $doc->dealerInvoice ? ['id' => $doc->dealerInvoice->id, 'invoice_no' => $doc->dealerInvoice->invoice_no,
+                'bill_no' => DocumentNumberService::short($doc->dealerInvoice->invoice_no, 'D')] : null,
+        ] : [
+            'paid_now' => $balance['paid_now'] ?? 0, 'received' => $balance['received'] ?? 0, 'returned' => $balance['returned'] ?? 0, 'credit_used' => $balance['credit_used'] ?? 0,
             'paid_amount' => round(($balance['paid_now'] ?? 0) + ($balance['received'] ?? 0), 2),
             'balance' => $balance['balance'] ?? (float) $doc->grand_total, 'payment_status' => $balance['status'] ?? 'Credit',
             'payments' => $doc->relationLoaded('payments') ? $doc->payments->map->only(['mode', 'amount', 'reference_no', 'cheque_date'])->values()->all() : [],
         ]);
     }
 
+    /**
+     * One document in full, for its page and its printed paper: the brand, size, colour and design of each label sold,
+     * and the customer's city by name (it is kept as its Configuration number).
+     */
+    private function detail(DealerInvoice|DealerInvoiceReturn $doc): array
+    {
+        $doc->loadMissing('items.product.brand:id,name');
+        $labels = Barcode::whereIn('id', $doc->items->pluck('barcode_id')->filter()->unique())->get(['id', 'barcode', 'size', 'color_name', 'design_no'])->keyBy('id');
+        $variants = ProductVariant::with(['size:id,name', 'brand:id,name'])->whereIn('id', $doc->items->pluck('variant_id')->filter()->unique())->get()->keyBy('id');
+        $data = $this->present($doc);
+        foreach ($data['items'] as $i => $item) {
+            $label = $labels->get($item['barcode_id']);
+            $variant = $variants->get($item['variant_id']);
+            $data['items'][$i] += [
+                'barcode' => $label?->barcode, 'brand_name' => $variant?->brand?->name ?? $doc->items[$i]->product?->brand?->name,
+                'size_name' => $variant?->size?->name ?? $label?->size, 'colour_name' => $label?->color_name, 'design_no' => $label?->design_no ?? $variant?->design_no,
+            ];
+        }
+        if ($data['customer'] ?? null) {
+            $data['customer'] = ConfigurationNames::fill([$data['customer']], ['city' => 'city'])[0];
+        }
+
+        return $data;
+    }
+
     public function show($id)
     {
-        $invoice = DealerInvoice::with(['customer', 'items.product', 'creator', 'payments', 'returns:id,dealer_invoice_id,return_no,status'])->find($id);
+        $invoice = DealerInvoice::with(['customer', 'items.product.salesTax', 'items.product.tax', 'creator', 'payments', 'returns:id,dealer_invoice_id,return_no,status'])->find($id);
         if (! $invoice) {
             return response()->json(['success' => false, 'message' => 'Dealer invoice not found'], 404);
         }
 
-        return response()->json(['success' => true, 'data' => $this->present($invoice)]);
+        return response()->json(['success' => true, 'data' => $this->withReturnable($this->detail($invoice), $invoice)]);
+    }
+
+    /** What a return of this invoice may still take back: per line the pieces left and its GST %, for the whole invoice the amount left. */
+    private function withReturnable(array $data, DealerInvoice $invoice): array
+    {
+        $returned = $this->returnedPieces($invoice->id);
+        $rates = Tax::query()->pluck('rate')->map(fn ($rate) => (float) $rate)->unique()->sort()->values();
+        foreach ($invoice->items as $i => $item) {
+            $key = $this->pieceKey($item->product_id, $item->variant_id);
+            $back = min((float) $item->quantity, (float) ($returned[$key] ?? 0)); // The same item on two lines: the first line is filled first.
+            $returned[$key] = ($returned[$key] ?? 0) - $back;
+            $taxable = round((float) $item->quantity * (float) $item->price - (float) $item->discount, 2);
+            // Only the tax amount is kept on the line: the rate is the one of this store that gives it.
+            $fits = fn (float $rate) => abs(round($taxable * $rate / 100, 2) - (float) $item->tax_amount) < 0.005;
+            $own = (float) ($item->product?->salesTax ?? $item->product?->tax)?->rateForPrice((float) $item->price);
+            $data['items'][$i]['tax_rate'] = $taxable <= 0 || $fits($own) ? $own : ($rates->first($fits) ?? round((float) $item->tax_amount / $taxable * 100, 2));
+            $data['items'][$i]['left_qty'] = round((float) $item->quantity - $back, 3);
+        }
+        $data['bill_discount'] = max(0, round((float) $invoice->discount_amount - (float) $invoice->items->sum('discount'), 2));
+        $data['left_amount'] = $this->leftToReturn($invoice);
+
+        return $data;
+    }
+
+    /** @return array<string, float> pieces already returned from an invoice, by product and variant */
+    private function returnedPieces(int $invoiceId): array
+    {
+        return DealerInvoiceReturnItem::whereHas('dealerInvoiceReturn', fn ($q) => $q->where('dealer_invoice_id', $invoiceId)->where('status', '!=', 'CANCELLED'))
+            ->get()->groupBy(fn ($i) => $this->pieceKey($i->product_id, $i->variant_id))->map(fn ($g) => (float) $g->sum('quantity'))->all();
+    }
+
+    private function pieceKey(mixed $productId, mixed $variantId): string
+    {
+        return $productId.':'.($variantId ?: 0);
+    }
+
+    /** The invoice total less the returns made against it. */
+    private function leftToReturn(DealerInvoice $invoice): float
+    {
+        return round((float) $invoice->grand_total - (float) DealerInvoiceReturn::where('dealer_invoice_id', $invoice->id)->where('status', '!=', 'CANCELLED')->sum('grand_total'), 2);
     }
 
     public function returnShow($id)
@@ -169,7 +243,7 @@ class DealerInvoiceController extends Controller
             return response()->json(['success' => false, 'message' => 'Dealer return not found'], 404);
         }
 
-        return response()->json(['success' => true, 'data' => $this->present($return)]);
+        return response()->json(['success' => true, 'data' => $this->detail($return)]);
     }
 
     public function store(Request $request)
@@ -270,12 +344,12 @@ class DealerInvoiceController extends Controller
             return response()->json(['success' => false, 'message' => "Not enough stock for {$name}: {$e->available} available, {$e->requested} requested."], 422);
         }
 
-        $document->load($isReturn ? ['customer', 'items.product'] : ['customer', 'items.product', 'payments']);
+        $document->load($isReturn ? ['customer', 'items.product', 'dealerInvoice:id,invoice_no'] : ['customer', 'items.product', 'payments']);
 
         return response()->json([
             'success' => true,
-            'message' => $isReturn ? 'Dealer invoice return saved' : 'Dealer invoice created successfully',
-            'data' => $this->present($document),
+            'message' => $isReturn ? 'Dealer invoice return saved' : 'Dealer invoice saved',
+            'data' => $this->detail($document),
         ], 201);
     }
 
@@ -290,6 +364,12 @@ class DealerInvoiceController extends Controller
             // Cancelling restores every invoiced unit, so goods already returned would come back twice.
             abort_if(DealerInvoiceReturn::where('dealer_invoice_id', $invoice->id)->where('status', '!=', 'CANCELLED')->exists(), 422,
                 'This invoice has returns against it, so it cannot be cancelled. Return the remaining items instead.');
+            // Money received on it would stay with the dealer's account and no longer show against any invoice.
+            $receipts = DB::table('dealer_receipt_items as i')->join('dealer_receipts as r', 'r.id', '=', 'i.dealer_receipt_id')
+                ->where('i.dealer_invoice_id', $invoice->id)->whereNotIn('r.status', ['CANCELLED', 'CANCELED'])->get(['r.receipt_no', 'i.amount']);
+            abort_if($receipts->isNotEmpty(), 422, '₹'.number_format((float) $receipts->sum('amount'), 2).' was received on this invoice ('
+                .$receipts->map(fn ($r) => DocumentNumberService::short($r->receipt_no, 'R'))->unique()->implode(', ')
+                .'). Cancel the receipt in Sales > Dealer Receipt first, then cancel this invoice. The payment can be entered again on another invoice.');
             foreach ($invoice->items as $item) {
                 // Same reference as the sale, so StockService restores the original FIFO batches.
                 $this->stockService->adjust(
@@ -324,17 +404,19 @@ class DealerInvoiceController extends Controller
             $qty = (float) ($item['qty'] ?? $item['quantity'] ?? 0);
             $price = (float) ($item['price'] ?? 0);
             $discount = (float) ($item['discount'] ?? 0);
-            $taxRate = (float) ($item['tax'] ?? 0);
-            if ($qty <= 0 || $price < 0 || $discount < 0 || $taxRate < 0 || $taxRate > 100) {
+            $sentRate = $item['tax'] ?? null;
+            if ($qty <= 0 || $price < 0 || $discount < 0 || (float) $sentRate < 0 || (float) $sentRate > 100) {
                 throw ValidationException::withMessages(["items.$i" => 'Each line needs a quantity above 0, and a price, discount and tax that are not negative.']);
             }
 
             $barcode = isset($item['barcodeId']) ? Barcode::find((int) $item['barcodeId']) : null;
             $productId = (int) ($barcode->product_id ?? $item['productId'] ?? $item['product_id'] ?? 0);
-            $product = $productId ? Product::find($productId) : null; // Store-scoped: another store's product is not found.
+            $product = $productId ? Product::with(['salesTax', 'tax'])->find($productId) : null; // Store-scoped: another store's product is not found.
             if (! $product) {
                 throw ValidationException::withMessages(["items.$i" => 'Product not found in this store.']);
             }
+            // A line that names no tax is billed at the product's own sales tax, never silently at 0.
+            $taxRate = (float) ($sentRate ?? ($product->salesTax ?? $product->tax)?->rateForPrice($price));
             $variantId = $barcode->variant_id ?? $item['variantId'] ?? $item['variant_id'] ?? null;
 
             // Discount first, then tax: GST is charged on what the dealer is actually billed for (price less the discount).
@@ -352,7 +434,6 @@ class DealerInvoiceController extends Controller
         return $lines;
     }
 
-    /** Same arithmetic as the screens: line totals + extra tax lines - tax discount - additional discount + charges. */
     /**
      * Money taken on the invoice now: [{mode, amount, reference_no?, card_type_id?, upi_provider_id?, cheque_date?}].
      * None means the whole invoice goes on the dealer's account (credit). Paid now cannot exceed the invoice.
@@ -381,6 +462,7 @@ class DealerInvoiceController extends Controller
         return $payments;
     }
 
+    /** Same arithmetic as the screens: line totals + extra tax lines - tax discount - additional discount + charges. */
     private function totals(Request $request, array $lines): array
     {
         $extraTax = 0.0;
@@ -433,7 +515,7 @@ class DealerInvoiceController extends Controller
         return $id;
     }
 
-    /** A return may name the invoice it reverses; then it must be that customer's, live, and not exceed what was sold. */
+    /** A return may name the invoice it reverses; then it must be that customer's, live, and not exceed what was sold, in pieces or in money. */
     private function sourceInvoice(Request $request, int $customerId, array $lines): ?DealerInvoice
     {
         $id = $request->input('dealerInvoiceId') ?? $request->input('dealer_invoice_id');
@@ -444,14 +526,19 @@ class DealerInvoiceController extends Controller
         if (! $invoice || strtoupper((string) $invoice->status) === 'CANCELLED' || (int) $invoice->customer_id !== $customerId) {
             throw ValidationException::withMessages(['dealerInvoiceId' => 'That invoice is not a live invoice for this customer.']);
         }
-        $returned = DealerInvoiceReturnItem::whereHas('dealerInvoiceReturn', fn ($q) => $q->where('dealer_invoice_id', $invoice->id)->where('status', '!=', 'CANCELLED'))
-            ->get()->groupBy(fn ($i) => $i->product_id.':'.($i->variant_id ?: 0))->map(fn ($g) => (float) $g->sum('quantity'));
-        $sold = $invoice->items->groupBy(fn ($i) => $i->product_id.':'.($i->variant_id ?: 0))->map(fn ($g) => (float) $g->sum('quantity'));
-        $asked = collect($lines)->groupBy(fn ($l) => $l['product_id'].':'.($l['variant_id'] ?: 0))->map(fn ($g) => (float) $g->sum('qty'));
+        $returned = $this->returnedPieces($invoice->id);
+        $sold = $invoice->items->groupBy(fn ($i) => $this->pieceKey($i->product_id, $i->variant_id))->map(fn ($g) => (float) $g->sum('quantity'));
+        $asked = collect($lines)->groupBy(fn ($l) => $this->pieceKey($l['product_id'], $l['variant_id']))->map(fn ($g) => (float) $g->sum('qty'));
         foreach ($asked as $key => $qty) {
             if ($qty + ($returned[$key] ?? 0) > ($sold[$key] ?? 0) + 0.0001) {
-                throw ValidationException::withMessages(['items' => 'You cannot return more than was invoiced on '.$invoice->invoice_no.'.']);
+                throw ValidationException::withMessages(['items' => 'You cannot return more than was invoiced on '.DocumentNumberService::short($invoice->invoice_no, 'D').'.']);
             }
+        }
+        // Up to a rupee of difference comes from rounding a discount over the pieces.
+        $left = $this->leftToReturn($invoice);
+        if ($this->totals($request, $lines)['total'] > $left + 1) {
+            throw ValidationException::withMessages(['items' => 'This return is more than what is left of invoice '.DocumentNumberService::short($invoice->invoice_no, 'D')
+                .' (₹'.number_format(max(0, $left), 2).'). Check the price, the discount and the charge.']);
         }
 
         return $invoice;

@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Api\V1\Dashboards;
 
-use App\Support\BusinessDay;
 use App\Http\Controllers\Controller;
 use App\Models\Attendance;
 use App\Models\Customer;
@@ -15,10 +14,14 @@ use App\Models\SalesApproval;
 use App\Models\Stock;
 use App\Models\StockOutward;
 use App\Models\Store;
+use App\Services\Accounting\LedgerPoster;
+use App\Services\Accounting\SupplierDues;
+use App\Services\Dashboards\DashboardFigures;
 use App\Services\Dashboards\DashboardMetricHistory;
 use App\Services\Dashboards\FastMovingProducts;
 use App\Services\Tenancy\StoreContext;
 use App\Services\Tenancy\StoreQuery;
+use App\Support\BusinessDay;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -154,11 +157,11 @@ class DashboardController extends Controller
 
         $totalProducts = (int) Product::count();
         $totalCustomers = (int) Customer::count();
-        // Stock qty + low-stock count combined into one query (same table/scope, two aggregates
-        // via conditional SUM) instead of a sum() call followed by a separate count() call.
-        $stockAgg = $scope(Stock::query())
-            ->selectRaw('COALESCE(SUM(quantity), 0) as total_qty, SUM(CASE WHEN quantity <= 5 THEN 1 ELSE 0 END) as low_stock_count')
-            ->first();
+        // Low stock is counted by the rule of the Warehouse tab: at or under the product's reorder level.
+        $stockAgg = Stock::query()->join('products', 'products.id', '=', 'stocks.product_id')
+            ->when($storeId && $storeId !== 'all', fn ($q) => $q->where('stocks.store_id', $storeId))
+            ->selectRaw('COALESCE(SUM(stocks.quantity), 0) as total_qty, SUM(CASE WHEN stocks.available_quantity <= COALESCE(products.min_stock, 10) THEN 1 ELSE 0 END) as low_stock_count')
+            ->toBase()->first();
         $totalStockQty = (float) $stockAgg->total_qty;
         $lowStockAlerts = (int) $stockAgg->low_stock_count;
         // Real attendance-derived counts (was previously just Employee::count() /
@@ -265,10 +268,11 @@ class DashboardController extends Controller
         // payables KPI already sums (see FinanceDashboardService::getSummary). One row per document
         // here instead of that summary's per-supplier aggregate, so Overview can show what's
         // actually due, per invoice, and how overdue it is -- ordered most-overdue first.
-        $overdueThresholdDays = 30;
+        // Goods sent back come off a bill (SupplierDues), and a bill saved as "Temporary" is not due yet.
+        $overdueThresholdDays = SupplierDues::OVERDUE_DAYS;
         $todayForDays = Carbon::today();
 
-        $dpPayments = StoreQuery::table('direct_purchases as dp')
+        $dpPayments = LedgerPoster::withoutDrafts(StoreQuery::table('direct_purchases as dp'), 'dp')
             ->leftJoin('suppliers as s', 's.id', '=', 'dp.supplier_id')
             ->when($storeId && $storeId !== 'all', fn ($q) => $q->where(fn ($sq) => $sq->where('dp.store_id', $storeId)->orWhere('dp.company_id', $storeId)))
             ->whereRaw('dp.total_amount > dp.paid_amount')
@@ -277,7 +281,7 @@ class DashboardController extends Controller
                 COALESCE(s.name, dp.supplier_name, "Unknown") as supplier_name,
                 COALESCE(dp.invoice_no, dp.purchase_no) as invoice_no,
                 COALESCE(dp.purchase_type, "Direct Purchase") as invoice_type,
-                COALESCE(dp.invoice_date, dp.purchase_date) as invoice_date,
+                COALESCE(dp.invoice_date, dp.purchase_date) as invoice_date, dp.due_date as due_date, dp.credit_days as credit_days,
                 dp.total_amount as invoice_value,
                 (dp.total_amount - dp.paid_amount) as balance
             ');
@@ -291,17 +295,31 @@ class DashboardController extends Controller
                 COALESCE(s.name, "Unknown") as supplier_name,
                 COALESCE(pi.supplier_invoice_no, pi.invoice_no) as invoice_no,
                 "Purchase Invoice" as invoice_type,
-                COALESCE(pi.supplier_invoice_date, pi.invoice_date) as invoice_date,
+                COALESCE(pi.supplier_invoice_date, pi.invoice_date) as invoice_date, NULL as due_date, NULL as credit_days,
                 pi.grand_total as invoice_value,
                 (pi.grand_total - pi.paid_amount) as balance
             ');
 
-        // Rank in SQL before materializing: only the 15 displayed documents
-        // need to cross the database/PHP boundary, even with years of payables.
-        $supplierPaymentRows = DB::query()->fromSub($dpPayments->unionAll($piPayments), 'payables')
-            ->orderByRaw('COALESCE(invoice_date, ?) asc', [$todayForDays->toDateTimeString()])
-            ->limit(15)->get()
-            ->map(function ($row) use ($todayForDays, $overdueThresholdDays) {
+        // Rank in SQL before materializing: only the first documents need to cross the
+        // database/PHP boundary, even with years of payables. Those with a due date and those
+        // without (due after 30 days) are ranked apart, then together, by the day they are due.
+        $payables = $dpPayments->unionAll($piPayments);
+        $returned = app(SupplierDues::class)->returned($storeId && $storeId !== 'all' ? (int) $storeId : null);
+        $firstPayables = fn (bool $dated) => DB::query()->fromSub($payables, 'payables')->whereNull('due_date', 'and', $dated)
+            ->orderByRaw($dated ? 'due_date asc' : 'COALESCE(invoice_date, ?) asc', $dated ? [] : [$todayForDays->toDateTimeString()])
+            ->limit(15 + count($returned))->get();
+        $supplierPaymentRows = $firstPayables(true)->concat($firstPayables(false))
+            ->map(function ($row) use ($returned) {
+                $row->balance = round((float) $row->balance - ($returned["{$row->doc_type}:{$row->doc_id}"] ?? 0), 2);
+                $row->invoice_date = $row->invoice_date ? substr((string) $row->invoice_date, 0, 10) : null;
+                $row->due_date = SupplierDues::dueDate($row->due_date, $row->credit_days, $row->invoice_date);
+
+                return $row;
+            })
+            ->filter(fn ($row) => $row->balance > 0)
+            ->sortBy(fn ($row) => $row->due_date ?? Carbon::parse($row->invoice_date ?? $todayForDays)->addDays($overdueThresholdDays)->toDateString())
+            ->take(15)
+            ->map(function ($row) use ($todayForDays) {
                 $invoiceDate = $row->invoice_date ? Carbon::parse($row->invoice_date) : null;
                 $days = $invoiceDate ? $invoiceDate->diffInDays($todayForDays) : null;
 
@@ -313,15 +331,14 @@ class DashboardController extends Controller
                     'docId' => (int) $row->doc_id,
                     'invoiceNo' => $row->invoice_no ?: '-',
                     'invoiceType' => $row->invoice_type,
+                    'dueDate' => $row->due_date,
                     'days' => $days,
                     'invoiceValue' => (float) $row->invoice_value,
                     'balance' => (float) $row->balance,
-                    'overdue' => $days !== null && $days > $overdueThresholdDays,
+                    'overdue' => SupplierDues::overdue($row->due_date, $row->invoice_date),
                 ];
             })
-            ->sortByDesc('days')
             ->values()
-            ->take(15)
             ->all();
 
         $supplierPaymentsTotalBalance = collect($supplierPaymentRows)->sum('balance');
@@ -360,104 +377,14 @@ class DashboardController extends Controller
             ];
         }
 
-        // Settlement Details (Payment Methods: Cash, Card, UPI, Credit, Return, Discount across
-        // Store Locations). Previously up to 6 methods x N stores individual queries; replaced
-        // with 4 grouped queries total -- CASH/CARD/UPI share one grouped-by-(store_id,
-        // payment_mode) query since they're the same shape, differing only in which mode value
-        // gets read back out per row below.
-        $modeAggRows = $dateScope(PosSale::query())
-            ->whereIn('store_id', $storeIds)
-            ->where('is_credit', false)
-            ->whereIn('payment_mode', ['CASH', 'CARD', 'UPI'])
-            ->selectRaw('store_id, payment_mode, COALESCE(SUM(grand_total), 0) as total')
-            ->groupBy('store_id', 'payment_mode')
-            ->get();
-        $modeByStore = [];
-        foreach ($modeAggRows as $row) {
-            $modeByStore[$row->store_id][$row->payment_mode] = (float) $row->total;
-        }
-
-        $creditAggByStore = $dateScope(PosSale::query())
-            ->whereIn('store_id', $storeIds)
-            ->where(fn ($q) => $q->where('payment_mode', 'CREDIT')->orWhere('is_credit', true))
-            ->selectRaw('store_id, COALESCE(SUM(grand_total), 0) as total')
-            ->groupBy('store_id')
-            ->get()
-            ->keyBy('store_id');
-
-        $returnAggByStore = $returnDateScope(StoreQuery::table('pos_returns'))
-            ->whereIn('store_id', $storeIds)
-            ->selectRaw('store_id, COALESCE(SUM(total_refund), 0) as total')
-            ->groupBy('store_id')
-            ->get()
-            ->keyBy('store_id');
-
-        $discountAggByStore = $dateScope(PosSale::query())
-            ->whereIn('store_id', $storeIds)
-            ->selectRaw('store_id, COALESCE(SUM(discount_amount), 0) as total')
-            ->groupBy('store_id')
-            ->get()
-            ->keyBy('store_id');
-
-        $settlementColumns = [];
-        $settlementColumnTotals = [];
-
-        foreach ($stores as $st) {
-            $colKey = 'store_'.$st->id;
-            $locationLabel = ! empty($st->city) ? $st->city : $st->name;
-            $settlementColumns[] = [
-                'key' => $colKey,
-                'label' => $locationLabel,
-            ];
-            $settlementColumnTotals[$colKey] = 0;
-        }
-
-        $methodDefinitions = [
-            ['key' => 'cash',     'label' => 'Cash',     'color' => 'emerald', 'type' => 'mode',     'mode' => 'CASH'],
-            ['key' => 'card',     'label' => 'Card',     'color' => 'blue',    'type' => 'mode',     'mode' => 'CARD'],
-            ['key' => 'upi',      'label' => 'UPI',      'color' => 'violet',  'type' => 'mode',     'mode' => 'UPI'],
-            ['key' => 'credit',   'label' => 'Credit',   'color' => 'amber',   'type' => 'credit',   'mode' => 'CREDIT'],
-            ['key' => 'return',   'label' => 'Return',   'color' => 'rose',    'type' => 'return',   'mode' => 'RETURN'],
-            ['key' => 'discount', 'label' => 'Discount', 'color' => 'slate',   'type' => 'discount', 'mode' => 'DISCOUNT'],
-        ];
-
-        $settlementRows = [];
-        $grandSettlementTotal = 0;
-
-        foreach ($methodDefinitions as $m) {
-            $rowValues = [];
-            $rowTotal = 0;
-
-            foreach ($stores as $st) {
-                $colKey = 'store_'.$st->id;
-                $val = 0;
-
-                if ($m['type'] === 'mode') {
-                    $val = (float) ($modeByStore[$st->id][$m['mode']] ?? 0);
-                } elseif ($m['type'] === 'credit') {
-                    $val = (float) ($creditAggByStore->get($st->id)->total ?? 0);
-                } elseif ($m['type'] === 'return') {
-                    $returnSum = (float) ($returnAggByStore->get($st->id)->total ?? 0);
-                    $val = -abs($returnSum);
-                } elseif ($m['type'] === 'discount') {
-                    $discSum = (float) ($discountAggByStore->get($st->id)->total ?? 0);
-                    $val = -abs($discSum);
-                }
-
-                $rowValues[$colKey] = $val;
-                $rowTotal += $val;
-                $settlementColumnTotals[$colKey] += $val;
-            }
-
-            $settlementRows[] = [
-                'key' => $m['key'],
-                'label' => $m['label'],
-                'color' => $m['color'],
-                'values' => $rowValues,
-                'total' => $rowTotal,
-            ];
-            $grandSettlementTotal += $rowTotal;
-        }
+        // Settlement Details: how the bills were paid, per store (DashboardFigures::settlement). A split bill counts under
+        // each of its payments, and the rows add up to the bills less the returns.
+        $settlement = app(DashboardFigures::class)->settlement($storeIds->map(fn ($id) => (int) $id)->all(), $from, $to);
+        $settlementColumns = $stores->map(fn ($st) => ['key' => 'store_'.$st->id, 'label' => ! empty($st->city) ? $st->city : $st->name])->values()->all();
+        $byColumn = fn (array $values) => collect($values)->mapWithKeys(fn ($amount, $id) => ['store_'.$id => $amount])->all();
+        $settlementRows = array_map(fn ($row) => [...$row, 'values' => $byColumn($row['values'])], $settlement['rows']);
+        $settlementColumnTotals = $byColumn($settlement['storeTotals']);
+        $grandSettlementTotal = $settlement['total'];
 
         // Hourly Sales Points (10 AM to 10 PM) - real per-hour aggregation for today, always
         // "today" regardless of the selected from/to range (matches this chart's own subtitle).
@@ -470,12 +397,7 @@ class DashboardController extends Controller
 
             return ['label' => $displayHour.($h < 12 ? ' AM' : ' PM'), 'start' => $h, 'end' => $h + 1];
         }, range(0, 23));
-        // HOUR() is MySQL-specific; the test suite runs against in-memory SQLite (phpunit.xml),
-        // which needs strftime() instead -- this only swaps the expression under the test driver,
-        // production (MySQL) behavior is unchanged.
-        $hourExpr = DB::connection()->getDriverName() === 'sqlite'
-            ? "CAST(strftime('%H', sale_date) AS INTEGER)"
-            : 'HOUR(sale_date)';
+        $hourExpr = BusinessDay::hourSql('sale_date');
         $todaySalesByHour = $scope(PosSale::query())
             ->whereBetween('sale_date', BusinessDay::range(BusinessDay::today()))
             ->selectRaw("{$hourExpr} as hr, COUNT(*) as bills, SUM(grand_total) as amt")
@@ -513,8 +435,9 @@ class DashboardController extends Controller
 
         $dailyTrendPoints = [];
         for ($i = 9; $i >= 0; $i--) {
-            $date = now()->subDays($i)->toDateString();
-            $label = now()->subDays($i)->format('d M');
+            $day = now(BusinessDay::tz())->subDays($i);
+            $date = $day->toDateString();
+            $label = $day->format('d M');
             $agg = $dailyTrendByDate->get($date);
 
             $dailyTrendPoints[] = [
@@ -603,9 +526,8 @@ class DashboardController extends Controller
                         'trend' => $computeTrend($grossProfit, $prevGrossProfit),
                     ],
                     'receivables' => [
-                        // Real customer credit balance (Customer.current_balance) - same figure
-                        // CustomerController::dashboardSummary() already exposes as totalCreditBalance.
-                        'amount' => (float) (Customer::sum('current_balance')),
+                        // The same figure as Finance > Receivable: credit bills, dealer invoices and opening balances.
+                        'amount' => app(DashboardFigures::class)->owed('receivable', $storeId && $storeId !== 'all' ? (int) $storeId : null),
                     ],
                 ],
                 'charts' => [
@@ -684,7 +606,7 @@ class DashboardController extends Controller
             ->leftJoin('products', 'stocks.product_id', '=', 'products.id')
             ->when($storeId && $storeId !== 'all', fn ($q) => $q->where('stocks.store_id', $storeId))
             ->selectRaw('COALESCE(SUM(stocks.quantity), 0) as quantity,
-                COALESCE(SUM(CASE WHEN stocks.quantity <= 5 THEN 1 ELSE 0 END), 0) as low_count,
+                COALESCE(SUM(CASE WHEN stocks.available_quantity <= COALESCE(products.min_stock, 10) THEN 1 ELSE 0 END), 0) as low_count,
                 COALESCE(SUM(CASE WHEN stocks.quantity <= 0 THEN 1 ELSE 0 END), 0) as empty_count,
                 COALESCE(SUM(stocks.quantity * COALESCE(products.cost_price, 0)), 0) as value')
             ->first();
@@ -750,14 +672,18 @@ class DashboardController extends Controller
             ?? $request->user()?->store_id;
         $scope = fn ($q) => ($storeId && $storeId !== 'all') ? $q->where('store_id', $storeId) : $q;
 
-        // 1. Low Stock Alerts
-        $lowStock = (int) ($scope(Stock::query())->where('quantity', '<=', 5)->count());
+        // 1. Low Stock Alerts: at or under the product's reorder level, as on the Warehouse tab
+        $lowStock = Stock::query()->join('products', 'products.id', '=', 'stocks.product_id')
+            ->when($storeId && $storeId !== 'all', fn ($q) => $q->where('stocks.store_id', $storeId))
+            ->whereRaw('stocks.available_quantity <= COALESCE(products.min_stock, 10)')->count();
 
         // 2. Pending Approvals
         $pendingApprovals = (int) ($scope(SalesApproval::query())->where('status', 'PENDING')->count());
 
-        // 3. Overdue Payables (Unpaid Purchase Bills)
-        $overduePayables = (int) ($scope(PurchaseInvoice::query())->where('payment_status', '!=', 'PAID')->count());
+        // 3. Overdue Payables: supplier bills past their due date, or older than 30 days when they have none
+        $overduePayables = app(SupplierDues::class)
+            ->open($storeId && $storeId !== 'all' ? (int) $storeId : null, dueBy: now()->toDateString(), datedBy: now()->subDays(SupplierDues::OVERDUE_DAYS)->toDateString())
+            ->filter(fn ($bill) => SupplierDues::overdue($bill->due_date, $bill->bill_date))->count();
 
         // 4. Employees on Leave (today)
         $employeesOnLeave = (int) (Attendance::whereDate('date', now()->toDateString())

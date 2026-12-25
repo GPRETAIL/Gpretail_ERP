@@ -65,7 +65,9 @@ class LoyaltyController extends Controller
 
     public function transactions(Request $request)
     {
-        $query = LoyaltyTransaction::with(['customer:id,name,phone', 'posSale:id,invoice_no']);
+        // Only the bill number is shown, so the bill's own totals (which need more lookups) are left off.
+        $query = LoyaltyTransaction::with(['customer:id,name,phone',
+            'posSale' => fn ($bills) => $bills->select('id', 'invoice_no')->afterQuery(fn ($rows) => $rows->each->setAppends([]))]);
 
         if ($request->filled('customer_id')) {
             $query->where('customer_id', $request->input('customer_id'));

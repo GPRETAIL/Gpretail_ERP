@@ -2,6 +2,7 @@
 
 namespace App\Exceptions;
 
+use App\Models\Product;
 use Exception;
 
 /**
@@ -17,7 +18,7 @@ class InsufficientStockException extends Exception
         public readonly float $requested,
     ) {
         parent::__construct(
-            "Insufficient stock for product {$productId}: {$available} available, {$requested} requested."
+            'Not enough stock for '.(Product::whereKey($productId)->value('name') ?? "product {$productId}").": {$available} available, {$requested} requested."
         );
     }
 }

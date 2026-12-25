@@ -26,6 +26,7 @@ use Illuminate\Validation\ValidationException;
  * Store-to-store transfers: dispatch takes stock out of the source and leaves it in transit;
  * the target store receives what actually arrived (shortage and damage are recorded, only good
  * stock is added). A transfer in transit can be cancelled, which returns the stock to the source.
+ * Goods move at what they cost the sending store (cost_price); unit_price is their selling price, for information.
  */
 class StockOutwardController extends Controller
 {
@@ -165,6 +166,9 @@ class StockOutwardController extends Controller
                         userId: $request->user()?->id,
                     );
                 }
+                foreach ($stockOutward->items()->get() as $item) {
+                    DB::table('stock_outward_items')->where('id', $item->id)->update(['cost_price' => $this->costOf($stockOutward, $item)]);
+                }
 
                 return $stockOutward;
             });
@@ -223,16 +227,18 @@ class StockOutwardController extends Controller
                 if ($received + $damaged > (float) $item->quantity + 0.0005) {
                     throw ValidationException::withMessages(["items.{$item->id}" => 'Received plus damaged cannot exceed the quantity sent.']);
                 }
-                [$productId, $variantId] = $received > 0 ? $mapper->receivingVariant($item) : [null, null];
+                $cost = (float) ($item->cost_price ?? $this->costOf($outward, $item)); // Sent before costs were kept: worked out now.
+                // A product new to this store starts with that cost (the mapper reads it from unit_price).
+                [$productId, $variantId] = $received > 0 ? $mapper->receivingVariant((clone $item)->forceFill(['unit_price' => $cost])) : [null, null];
                 // A query, not $item->update(): the line still points at the sender's product, which the
                 // receiving store's ownership checks would (rightly) refuse to save against.
                 DB::table('stock_outward_items')->where('id', $item->id)->update([
                     'received_qty' => $received, 'damaged_qty' => $damaged, 'receive_note' => $line['note'] ?? null,
-                    'received_product_id' => $productId, 'received_variant_id' => $variantId, 'updated_at' => now(),
+                    'received_product_id' => $productId, 'received_variant_id' => $variantId, 'cost_price' => $cost, 'updated_at' => now(),
                 ]);
                 if ($received > 0) {
                     $this->stockService->adjust((int) $outward->target_store_id, $productId, $variantId,
-                        $received, 'STOCK_OUTWARD', $outward->id, (float) $item->unit_price, $request->user()?->id);
+                        $received, 'STOCK_OUTWARD', $outward->id, $cost, $request->user()?->id);
                 }
             }
             $outward->update(['status' => TransferStatus::Received->value, 'received_at' => now(), 'received_by' => $request->user()?->id, 'receive_notes' => $data['notes'] ?? null]);
@@ -277,7 +283,7 @@ class StockOutwardController extends Controller
                         if ((float) $item->received_qty > 0) {
                             $this->stockService->adjust((int) $outward->target_store_id, (int) ($item->received_product_id ?? $item->product_id),
                                 ($item->received_variant_id ?? $item->variant_id) ? (int) ($item->received_variant_id ?? $item->variant_id) : null,
-                                -(float) $item->received_qty, 'STOCK_OUTWARD', $outward->id, (float) $item->unit_price, $request->user()?->id);
+                                -(float) $item->received_qty, 'STOCK_OUTWARD', $outward->id, (float) ($item->cost_price ?? $item->unit_price), $request->user()?->id);
                         }
                     }
                 }
@@ -312,8 +318,28 @@ class StockOutwardController extends Controller
     {
         foreach ($outward->items as $item) {
             $this->stockService->adjust((int) $outward->source_store_id, (int) $item->product_id, $item->variant_id ? (int) $item->variant_id : null,
-                (float) $item->quantity, 'STOCK_OUTWARD', $outward->id, (float) $item->unit_price, $userId);
+                (float) $item->quantity, 'STOCK_OUTWARD', $outward->id, (float) ($item->cost_price ?? $item->unit_price), $userId);
         }
+    }
+
+    /**
+     * What one piece of a line cost the sending store: the batches it was taken from, and for pieces no batch covers
+     * the item's own cost price (how StockValuation values them). So the stock value moves over unchanged.
+     */
+    private function costOf(StockOutward $outward, StockOutwardItem $item): float
+    {
+        $sent = DB::table('stock_transactions')->where('reference_type', 'STOCK_OUTWARD')->where('reference_id', $outward->id)->where('type', 'OUT')
+            ->where('store_id', $outward->source_store_id)->where('product_id', $item->product_id)->where('variant_id', $item->variant_id)->pluck('quantity', 'id');
+        $qty = (float) $sent->sum();
+        if ($qty <= 0) {
+            return (float) $item->unit_price;
+        }
+        $batches = DB::table('stock_batch_allocations as a')->join('stock_batches as b', 'b.id', '=', 'a.stock_batch_id')
+            ->whereIn('a.stock_transaction_id', $sent->keys())->selectRaw('COALESCE(SUM(a.quantity), 0) as qty, COALESCE(SUM(a.quantity * b.cost_price), 0) as value')->first();
+        $own = (float) ($item->variant_id ? DB::table('product_variants')->where('id', $item->variant_id)->value('cost_price') : 0)
+            ?: (float) DB::table('products')->where('id', $item->product_id)->value('cost_price');
+
+        return round(((float) $batches->value + max(0, $qty - (float) $batches->qty) * $own) / $qty, 2);
     }
 
     /** @return list<int> */

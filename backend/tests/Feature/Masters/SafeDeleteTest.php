@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\Masters;
 
+use App\Models\Brand;
 use App\Models\Employee;
+use App\Models\HrDepartment;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\StoreLocalNode;
@@ -141,6 +143,30 @@ class SafeDeleteTest extends TestCase
         $this->assertSwitchedOff("/api/taxes/{$tax->id}", 'taxes', $tax->id);
     }
 
+    public function test_a_brand_a_size_group_a_department_and_a_counter_in_use_are_kept(): void
+    {
+        $product = $this->fixture['items'][0]['productId'];
+        $brand = Brand::forceCreate(['store_id' => $this->store, 'name' => 'Raymond', 'code' => 'RAY', 'is_active' => true]);
+        Product::whereKey($product)->update(['brand_id' => $brand->id]);
+        $this->assertSwitchedOff("/api/brands/{$brand->id}", 'brands', $brand->id);
+        $this->assertDatabaseHas('products', ['id' => $product, 'brand_id' => $brand->id]);
+
+        $size = $this->postJson('/api/sizes', ['name' => 'XXL', 'code' => 'XXL'])->assertSuccessful()->json('data.id');
+        $group = (int) DB::table('sizes')->where('id', $size)->value('size_group_id');
+        $this->assertSwitchedOff("/api/size-groups/$group", 'size_groups', $group);
+        $this->assertDatabaseHas('sizes', ['id' => $size]);
+        $this->assertDeleted("/api/sizes/$size", 'sizes', $size);
+
+        $department = HrDepartment::forceCreate(['store_id' => $this->store, 'name' => 'Sales', 'code' => 'SALES', 'configuration_type' => 'department', 'is_active' => true]);
+        Employee::create(['store_id' => $this->store, 'name' => 'Seller', 'code' => 'E-9', 'phone' => '9876543219', 'department_id' => $department->id, 'is_active' => true]);
+        $this->assertSwitchedOff("/api/hr-departments/{$department->id}", 'hr_departments', $department->id);
+
+        $counter = (int) $this->fixture['user']->counter_id;
+        $this->sell();
+        $this->assertSwitchedOff("/api/configurations/counter/$counter", 'system_configurations', $counter);
+        $this->deleteJson('/api/configurations/city/999999')->assertNotFound();
+    }
+
     public function test_a_store_with_records_is_refused_with_a_reason(): void
     {
         $this->deleteJson("/api/companies/{$this->store}")->assertUnprocessable()
@@ -168,7 +194,9 @@ class SafeDeleteTest extends TestCase
     public function test_every_table_that_points_at_a_master_is_known(): void
     {
         $names = ['products' => '/(^|_)product_id$/', 'suppliers' => '/(^|_)supplier_id$/', 'customers' => '/(^|_)customer_id$/', 'employees' => '/(^|_)(employee_id|salesman_id|sales_man_id)$/',
-            'transports' => '/(^|_)transport_id$/', 'taxes' => '/(^|_)tax_id$/', 'users' => null];
+            'transports' => '/(^|_)transport_id$/', 'taxes' => '/(^|_)tax_id$/', 'users' => null,
+            'brands' => '/(^|_)brand_id$/', 'categories' => '/^category_id$/', 'sizes' => '/^size_id$/', 'size_groups' => '/^size_group_id$/', 'attribute_values' => '/^colou?r_id$/',
+            'agents' => '/(^|_)agent_id$/', 'hr_departments' => '/^department_id$/', 'hr_designations' => '/^designation_id$/', 'system_configurations' => '/(^|_)(counter|city|state|location)_id$/'];
         $pointing = array_fill_keys(array_keys($names), []);
         $columns = [];
         foreach (Schema::getTableListing(schemaQualified: false) as $table) {
@@ -187,7 +215,7 @@ class SafeDeleteTest extends TestCase
             }
         }
         foreach ($pointing as $master => $places) {
-            $known = [...SafeDelete::USED_IN[$master], ...SafeDelete::GOES_WITH[$master]];
+            $known = [...SafeDelete::USED_IN[$master], ...SafeDelete::GOES_WITH[$master] ?? []];
             $this->assertSame([], array_values(array_diff(array_unique($places), $known)), "Not in SafeDelete for $master");
         }
         $listed = array_merge(...array_values(SafeDelete::USED_IN), ...array_values(SafeDelete::GOES_WITH));

@@ -9,11 +9,13 @@ use App\Models\Store;
 use App\Services\Backup\BackupService;
 use App\Services\Backup\NightlyCopy;
 use App\Services\Backup\ScheduledBackupRunner;
+use App\Services\Settings\ChangeLog;
 use App\Services\Tenancy\StoreContext;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Validator;
 use Throwable;
@@ -137,7 +139,7 @@ class BackupController extends Controller
                 'cronSecretConfigured' => ! empty(config('backup.cron_secret')),
                 'nightlyCopy' => app(NightlyCopy::class)->status(),
                 // Scheduled backups run from the server scheduler (backups:run-scheduled); its heartbeat says it is running.
-                'schedulerRunning' => is_int($beat = \Illuminate\Support\Facades\Cache::get('ops:scheduler-heartbeat')) && $beat >= now()->timestamp - 180,
+                'schedulerRunning' => is_int($beat = Cache::get('ops:scheduler-heartbeat')) && $beat >= now()->timestamp - 180,
             ],
         ]);
     }
@@ -783,6 +785,7 @@ class BackupController extends Controller
         }
 
         $backup->delete();
+        ChangeLog::write('deleted', 'backup_restores', (int) $backup->id, (string) $backup->file_name, storeId: $backup->company_id ? (int) $backup->company_id : null);
 
         return response()->json(['success' => true, 'message' => 'Backup deleted']);
     }

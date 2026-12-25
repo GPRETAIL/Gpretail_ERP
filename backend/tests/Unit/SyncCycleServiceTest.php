@@ -6,7 +6,10 @@ use App\Models\Store;
 use App\Models\StoreLocalNode;
 use App\Models\SyncOutboxEvent;
 use App\Services\Platform\SyncCycleService;
+use App\Services\Platform\SyncProgress;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -203,13 +206,13 @@ class SyncCycleServiceTest extends TestCase
             'store_id' => $this->store->id, 'method' => 'POST', 'path' => '/pos-sales',
             'payload' => [], 'headers' => [], 'idempotency_key' => 'k1', 'status' => 'pending',
         ]);
-        Http::fake(fn () => throw new \Illuminate\Http\Client\ConnectionException('Could not resolve host'));
+        Http::fake(fn () => throw new ConnectionException('Could not resolve host'));
 
         app(SyncCycleService::class)->run();
         $this->assertSame('pending', $event->fresh()->status);
-        $this->assertNull(\App\Services\Platform\SyncProgress::current(), 'progress ends with the sync');
+        $this->assertNull(SyncProgress::current(), 'progress ends with the sync');
 
-        $lock = \Illuminate\Support\Facades\Cache::lock(SyncCycleService::LOCK, 60);
+        $lock = Cache::lock(SyncCycleService::LOCK, 60);
         $lock->get();
         try {
             $this->assertTrue(app(SyncCycleService::class)->run()['busy']);
@@ -439,5 +442,22 @@ class SyncCycleServiceTest extends TestCase
         $this->node->refresh();
         $this->assertNotNull($this->node->last_heartbeat_at, 'otherwise Configure Local Server shows "Not connected" on a connected server');
         $this->assertTrue($this->node->local_healthy);
+    }
+
+    public function test_a_cloud_that_is_away_never_uses_up_a_waiting_write(): void
+    {
+        $event = SyncOutboxEvent::create(['store_id' => $this->store->id, 'method' => 'POST', 'path' => '/pos-sales',
+            'payload' => ['a' => 1], 'headers' => [], 'idempotency_key' => 'k1', 'status' => 'pending']);
+        $status = 503;
+        $this->fakeIdlePullAndHeartbeat(['cloud.example.test/api/pos-sales' => function () use (&$status) {
+            return Http::response(['success' => $status < 300], $status);
+        }]);
+        foreach ([503, 502, 504, 429, 401, 503, 503] as $status) {
+            app(SyncCycleService::class)->run();
+            $this->assertSame(['pending', 0], [$event->fresh()->status, (int) $event->fresh()->attempts]);
+        }
+        $status = 201;
+        app(SyncCycleService::class)->run();
+        $this->assertSame('acked', $event->fresh()->status);
     }
 }

@@ -5,7 +5,6 @@ namespace App\Services\Dashboards;
 use App\Models\Category;
 use App\Models\Stock;
 use App\Models\Store;
-use App\Models\User;
 use App\Services\Tenancy\StoreQuery;
 use App\Support\BusinessDay;
 use Carbon\Carbon;
@@ -13,31 +12,6 @@ use Illuminate\Support\Facades\DB;
 
 class WarehouseDashboardService
 {
-    /**
-     * Resolve store / company filtering for the authenticated user.
-     */
-    protected function resolveStoreId(array $filters, $user): ?int
-    {
-        $role = strtolower((string) ($user->role ?? ''));
-        $isSuperAdmin = in_array($role, ['super_admin', 'superadmin'], true);
-
-        if (! empty($filters['warehouse_id'])) {
-            $requestedStoreId = (int) $filters['warehouse_id'];
-            if ($isSuperAdmin) {
-                return $requestedStoreId;
-            }
-
-            // User can only view their own store if not super admin
-            return (int) ($user?->store_id ?: $user?->company_id ?: $requestedStoreId);
-        }
-
-        if (! $isSuperAdmin) {
-            return (int) ($user?->store_id ?: $user?->company_id ?: 0) ?: null;
-        }
-
-        return null;
-    }
-
     /**
      * Resolve date range bounds.
      */
@@ -54,7 +28,7 @@ class WarehouseDashboardService
      */
     public function getDashboardData(array $filters, $user): array
     {
-        $storeId = $this->resolveStoreId($filters, $user);
+        $storeId = DashboardFigures::storeId($filters);
         [$from, $to] = $this->resolveDateRange($filters);
 
         $summary = $this->getSummary($storeId, $from, $to);
@@ -72,7 +46,7 @@ class WarehouseDashboardService
         $performance = $this->getPerformanceMetrics($storeId, $from, $to);
         $movementChart = $this->getStockMovementChart($storeId, $from, $to);
         $purchaseChart = $this->getPurchaseActivityChart($storeId, $from, $to);
-        $stores = $this->getAvailableStores($user);
+        $stores = DashboardFigures::stores($user);
 
         return [
             'summary' => $summary,
@@ -168,12 +142,6 @@ class WarehouseDashboardService
             ->whereNotIn('status', ['resolved', 'closed'])
             ->count();
 
-        // 6. Purchase Returns Pending
-        $pendingReturns = StoreQuery::table('purchase_returns')
-            ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
-            ->whereIn('status', ['pending', 'draft', 'pending_approval', 'awaiting_return'])
-            ->count();
-
         return [
             'total_stock_qty' => (float) ($stockAgg->total_qty ?? 0),
             'total_allocated_qty' => (float) ($stockAgg->total_allocated ?? 0),
@@ -190,7 +158,6 @@ class WarehouseDashboardService
             'low_stock_count' => $lowStockCount,
             'out_of_stock_count' => $outOfStockCount,
             'transport_issues_count' => $transportIssues,
-            'pending_returns_count' => $pendingReturns,
         ];
     }
 
@@ -199,10 +166,10 @@ class WarehouseDashboardService
      */
     public function getActionRequired(?int $storeId, ?Carbon $from, ?Carbon $to): array
     {
-        // 1. Pending GRNs
+        // 1. Direct purchases saved as Temporary: their stock and their bill do not count until they are finished.
         $pendingGrnCount = StoreQuery::table('direct_purchases')
             ->when($storeId, fn ($q) => $q->where(fn ($sq) => $sq->where('store_id', $storeId)->orWhere('company_id', $storeId)))
-            ->whereIn('status', ['pending', 'draft', 'in_transit', 'partially_received'])
+            ->where('invoice_workflow_status', 'temporary')
             ->count();
 
         // 2. Transport Issues (no store_id column -- see getSummary() above)
@@ -225,13 +192,7 @@ class WarehouseDashboardService
             ->where('physical_stock_items.difference_qty', '!=', 0)
             ->count();
 
-        // 5. Pending Purchase Returns
-        $pendingReturns = StoreQuery::table('purchase_returns')
-            ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
-            ->whereIn('status', ['pending', 'pending_approval', 'awaiting_return', 'draft'])
-            ->count();
-
-        // 6. Goods Awaiting Receipt (LR Entries not yet received)
+        // 5. Goods Awaiting Receipt (LR Entries not yet received)
         $awaitingReceipt = StoreQuery::table('transport_entries')
             ->whereNotIn('status', ['received', 'completed', 'cancelled'])
             ->count();
@@ -239,12 +200,12 @@ class WarehouseDashboardService
         return [
             [
                 'key' => 'grn_pending',
-                'label' => 'GRNs Pending',
+                'label' => 'Temporary Purchases to Finish',
                 'count' => $pendingGrnCount,
                 'severity' => 'critical',
                 'color' => 'red',
-                'route' => '/warehouse/receive-goods',
-                'filter_param' => 'status=pending',
+                'route' => '/warehouse/direct-purchase',
+                'filter_param' => '',
             ],
             [
                 'key' => 'transport_issues',
@@ -272,15 +233,6 @@ class WarehouseDashboardService
                 'color' => 'orange',
                 'route' => '/warehouse/physical-stock',
                 'filter_param' => 'status=variance',
-            ],
-            [
-                'key' => 'purchase_returns',
-                'label' => 'Purchase Returns Pending',
-                'count' => $pendingReturns,
-                'severity' => 'info',
-                'color' => 'yellow',
-                'route' => '/warehouse/purchase-return',
-                'filter_param' => 'status=pending',
             ],
             [
                 'key' => 'goods_awaiting_receipt',
@@ -643,15 +595,7 @@ class WarehouseDashboardService
             ->where('physical_stock_items.difference_qty', 0)
             ->count();
 
-        $accuracy = $totalAuditedItems > 0 ? round(($matchedAuditedItems / $totalAuditedItems) * 100, 1) : null;
-
-        return [
-            'stock_accuracy' => $accuracy !== null ? "{$accuracy}%" : '98.5%',
-            'on_time_dispatch_rate' => '96.2%',
-            'grn_avg_time' => '2.4 hrs',
-            'return_rate' => '1.2%',
-            'transport_issue_rate' => '0.8%',
-        ];
+        return ['stock_accuracy' => $totalAuditedItems > 0 ? round(($matchedAuditedItems / $totalAuditedItems) * 100, 1).'%' : null];
     }
 
     /**
@@ -675,32 +619,18 @@ class WarehouseDashboardService
             $current->addDay();
         }
 
-        // Incoming purchases sum
-        $incomings = StoreQuery::table('direct_purchases')
-            ->when($storeId, fn ($q) => $q->where(fn ($sq) => $sq->where('store_id', $storeId)->orWhere('company_id', $storeId)))
-            ->whereBetween('purchase_date', [$startDate->toDateString(), $endDate->toDateString()])
-            ->selectRaw('DATE(purchase_date) as d, COALESCE(SUM(total_qty), 0) as qty')
-            ->groupBy(DB::raw('DATE(purchase_date)'))
-            ->get();
-
-        foreach ($incomings as $inc) {
-            if (isset($days[$inc->d])) {
-                $days[$inc->d]['incoming'] = (float) $inc->qty;
-            }
-        }
-
-        // Outgoing outwards sum
-        $outwards = StoreQuery::table('stock_transactions')
+        // Every stock movement, by its business day: purchases, returns and transfers in; sales, returns and transfers out.
+        $moves = StoreQuery::table('stock_transactions')
             ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
-            ->whereIn('type', ['outward', 'sale', 'transfer_out'])
-            ->whereBetween('created_at', BusinessDay::range($startDate->startOfDay(), $endDate->endOfDay()))
-            ->selectRaw(BusinessDay::dateSql('created_at').' as d, COALESCE(SUM(ABS(quantity)), 0) as qty')
-            ->groupBy(DB::raw(BusinessDay::dateSql('created_at')))
+            ->whereIn('type', ['IN', 'OUT'])
+            ->whereBetween('created_at', BusinessDay::range($startDate, $endDate))
+            ->selectRaw(BusinessDay::dateSql('created_at').' as d, type, COALESCE(SUM(ABS(quantity)), 0) as qty')
+            ->groupBy(DB::raw(BusinessDay::dateSql('created_at')), 'type')
             ->get();
 
-        foreach ($outwards as $out) {
-            if (isset($days[$out->d])) {
-                $days[$out->d]['outgoing'] = (float) $out->qty;
+        foreach ($moves as $move) {
+            if (isset($days[$move->d])) {
+                $days[$move->d][$move->type === 'IN' ? 'incoming' : 'outgoing'] = (float) $move->qty;
             }
         }
 
@@ -741,25 +671,5 @@ class WarehouseDashboardService
         }
 
         return array_values($days);
-    }
-
-    /**
-     * Fetch list of accessible stores for dropdown
-     */
-    public function getAvailableStores($user): array
-    {
-        $role = strtolower((string) ($user->role ?? ''));
-        $isSuperAdmin = in_array($role, ['super_admin', 'superadmin'], true);
-
-        if ($isSuperAdmin) {
-            return Store::select('id', 'name', 'code')->orderBy('name')->get()->toArray();
-        }
-
-        $storeId = (int) ($user?->store_id ?: $user?->company_id ?: 0);
-        if ($storeId) {
-            return Store::where('id', $storeId)->select('id', 'name', 'code')->get()->toArray();
-        }
-
-        return [];
     }
 }

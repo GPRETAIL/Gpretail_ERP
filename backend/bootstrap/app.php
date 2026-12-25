@@ -8,7 +8,7 @@ use App\Http\Middleware\ResolveStoreContext;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
-use Illuminate\Database\QueryException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -16,6 +16,7 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Support\Env;
 use Illuminate\Support\Facades\Route;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 // putenv()/getenv() are process-wide, not per-request, under Apache's
 // threaded mpm_winnt + mod_php (and any other threaded/coroutine SAPI).
@@ -71,6 +72,13 @@ return Application::configure(basePath: dirname(__DIR__))
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
 
+        // A record someone else deleted, or an old link: Laravel's own text names the class and the number.
+        $exceptions->render(function (NotFoundHttpException $e, Request $request) {
+            return $request->is('api/*') && $e->getPrevious() instanceof ModelNotFoundException
+                ? response()->json(['success' => false, 'message' => 'This record no longer exists. It may have been deleted. Refresh the list.'], 404)
+                : null;
+        });
+
         // A clean, reliable 409 instead of a raw-SQL-message 500 -- SyncCycleService
         // depends on this specific status to recognize "this write already landed"
         // when replaying a queued event, which must work the same in production
@@ -86,8 +94,9 @@ return Application::configure(basePath: dirname(__DIR__))
             ], 409);
         });
 
-        $exceptions->render(function (QueryException $e, Request $request) {
-            if (! $request->is('api/*') || ! in_array((int) ($e->errorInfo[1] ?? 0), [2002, 2003, 2006, 2013, 1040, 1203, 1226], true)) {
+        // PDOException, not only QueryException: a connection that fails while it is being opened is not wrapped in one.
+        $exceptions->render(function (PDOException $e, Request $request) {
+            if (! $request->is('api/*') || ! in_array((int) ($e->errorInfo[1] ?? $e->getCode()), [2002, 2003, 2006, 2013, 1040, 1203, 1226], true)) {
                 return null;
             }
 

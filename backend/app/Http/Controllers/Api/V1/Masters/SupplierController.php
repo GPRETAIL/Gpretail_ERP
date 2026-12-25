@@ -8,6 +8,9 @@ use App\Models\Supplier;
 use App\Services\Forms\MasterFormData;
 use App\Services\Masters\SafeDelete;
 use App\Services\Tenancy\StoreQuery;
+use App\Support\BusinessDay;
+use App\Support\ColumnFilters;
+use App\Support\ConfigurationNames;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use App\Support\WholeList;
@@ -58,27 +61,7 @@ class SupplierController extends Controller
         }
 
         // Column filters
-        if ($request->filled('column_filters')) {
-            $filters = json_decode($request->input('column_filters'), true) ?? [];
-            $allowed = ['code', 'name', 'gstin', 'phone', 'email', 'city', 'is_active'];
-            foreach ($filters as $filter) {
-                $col = $filter['field'] ?? null;
-                $op = $filter['operator'] ?? 'contains';
-                $val = $filter['value'] ?? '';
-                if (! $col || ! in_array($col, $allowed)) {
-                    continue;
-                }
-                match ($op) {
-                    'equals' => $query->where($col, $val),
-                    'not_equals' => $query->where($col, '!=', $val),
-                    'starts' => $query->where($col, 'like', "{$val}%"),
-                    'ends' => $query->where($col, 'like', "%{$val}"),
-                    'blank' => $query->where(fn ($q) => $q->whereNull($col)->orWhere($col, '')),
-                    'not_blank' => $query->whereNotNull($col)->where($col, '!=', ''),
-                    default => $query->where($col, 'like', "%{$val}%"),
-                };
-            }
-        }
+        ColumnFilters::apply($query, $request->input('column_filters'), ['code', 'name', 'gstin', 'phone', 'email', 'city', 'is_active']);
 
         return $query;
     }
@@ -98,7 +81,7 @@ class SupplierController extends Controller
         if ($request->boolean('all') || in_array($request->input('limit'), ['500', '1000', 500, 1000])) {
             [$items, $whole] = WholeList::read($query, $request, ['name' => 'asc']);
 
-            return response()->json(['success' => true, 'data' => $items, ...$whole]);
+            return response()->json(['success' => true, 'data' => $this->withPlaces($items), ...$whole]);
         }
 
         // Adaptive Server-Side Pagination
@@ -108,6 +91,7 @@ class SupplierController extends Controller
             'tie_breaker' => 'id',
             'allowed_sorts' => ['id', 'name', 'code', 'gstin', 'phone', 'email', 'city', 'created_at'],
         ]);
+        $result['data'] = $this->withPlaces($result['data']);
 
         return response()->json($result);
     }
@@ -116,7 +100,51 @@ class SupplierController extends Controller
     {
         $supplier = Supplier::findOrFail($id);
 
-        return response()->json(['success' => true, 'data' => $supplier]);
+        return response()->json(['success' => true, 'data' => $this->withPlaces([$supplier])[0]]);
+    }
+
+    /** City and state are kept as the number of a Configuration entry, or as the name that was typed or imported: this adds the names. */
+    private function withPlaces(iterable $suppliers): array
+    {
+        $owed = $this->owed(collect($suppliers)->pluck('id')->all());
+        $rows = collect($suppliers)->map(function (Supplier $supplier) use ($owed) {
+            $row = ['current_balance' => $owed[$supplier->id] ?? 0.0] + $supplier->toArray();
+            $row['city_id'] ??= $row['city'];
+            $row['state_id'] ??= $row['state'];
+
+            return $row;
+        });
+
+        return ConfigurationNames::fill($rows, ['city_id' => 'city_name', 'state_id' => 'state_name']);
+    }
+
+    /**
+     * What the shop owes each supplier in its books today. Nothing writes the suppliers.current_balance column.
+     *
+     * @param  list<int>  $ids
+     * @return array<int, float>
+     */
+    private function owed(array $ids): array
+    {
+        $accounts = StoreQuery::table('ledger_accounts')->where('party_type', 'supplier')->whereIn('party_id', $ids)->get(['id', 'party_id', 'opening_balance']);
+        $moved = StoreQuery::table('voucher_lines')->whereIn('ledger_account_id', $accounts->pluck('id'))->where('voucher_date', '<=', BusinessDay::today())
+            ->groupBy('ledger_account_id')->selectRaw('ledger_account_id, SUM(debit) - SUM(credit) as net')->pluck('net', 'ledger_account_id');
+
+        return $accounts->groupBy('party_id')->map(fn ($rows) => round(-$rows->sum(fn ($account) => (float) $account->opening_balance + (float) ($moved[$account->id] ?? 0)), 2) + 0.0)->all();
+    }
+
+    /** The form sends its city as `city`, an import as `city_id`: both places are kept the same, and emptied together. */
+    private function formData(Request $request, Supplier $supplier): array
+    {
+        foreach (['city' => 'city_id', 'state' => 'state_id'] as $form => $import) {
+            if ($request->has($form) && ! $request->has($import)) {
+                $request->merge([$import => $request->input($form)]);
+            } elseif ($request->has($import) && ! $request->has($form)) {
+                $request->merge([$form => $request->input($import)]);
+            }
+        }
+
+        return MasterFormData::prepare($request, $supplier);
     }
 
     public function store(Request $request)
@@ -130,7 +158,7 @@ class SupplierController extends Controller
             return response()->json(['success' => false, 'errors' => $validator->errors()], 422);
         }
 
-        $data = MasterFormData::prepare($request, new Supplier); // A blank code is generated by the model.
+        $data = $this->formData($request, new Supplier); // A blank code is generated by the model.
 
         $supplier = Supplier::create($data);
         Cache::forget(StoreQuery::cacheKey('suppliers_total_unfiltered_count'));
@@ -155,7 +183,7 @@ class SupplierController extends Controller
             return response()->json(['success' => false, 'errors' => $validator->errors()], 422);
         }
 
-        $supplier->update(MasterFormData::prepare($request, $supplier));
+        $supplier->update($this->formData($request, $supplier));
 
         return response()->json([
             'success' => true,

@@ -12,6 +12,7 @@ use App\Models\HrPayslip;
 use App\Models\HrSeparation;
 use App\Models\Notification;
 use App\Models\User;
+use App\Services\Accounting\LedgerPoster;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -98,6 +99,7 @@ class PayrollService
                     HrLeaveEncashment::withoutGlobalScopes()->whereKey($encashment['id'])->update(['payslip_id' => $slip->id, 'amount' => $encashment['amount']]);
                 }
             }
+            $this->postOrRefuse($run);
         });
         $label = Carbon::parse("{$run->month}-01")->format('F Y');
         $users = Employee::withoutGlobalScopes()->whereIn('id', $run->payslips()->pluck('employee_id'))->whereNotNull('user_id')->pluck('user_id');
@@ -107,6 +109,21 @@ class PayrollService
         }
 
         return $run->refresh();
+    }
+
+    /** Posts the salaries here and not only after the commit, where a payroll that does not add up would reach just the log. */
+    private function postOrRefuse(HrPayrollRun $run): void
+    {
+        try {
+            LedgerPoster::post('payroll', (int) $run->id);
+        } catch (\RuntimeException $e) {
+            if ($e instanceof \PDOException) {
+                throw $e; // The database, not the figures.
+            }
+            report($e);
+            $label = Carbon::parse("{$run->month}-01")->format('F Y');
+            throw ValidationException::withMessages(['run' => "The payslips of {$label} do not add up, so the payroll was not submitted. Recalculate it, then submit it again."]);
+        }
     }
 
     public function markPaid(HrPayrollRun $run, string $date, string $mode): HrPayrollRun

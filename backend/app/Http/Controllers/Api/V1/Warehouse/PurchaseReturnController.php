@@ -11,14 +11,18 @@ use App\Models\PurchaseReturn;
 use App\Models\PurchaseReturnItem;
 use App\Models\Stock;
 use App\Models\Supplier;
+use App\Models\Tax;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Inventory\StockService;
 use App\Services\Inventory\VariantResolverService;
 use App\Services\Settings\ChangeLog;
+use App\Support\BusinessDay;
 use App\Support\GroupAggregationService;
+use App\Support\ListSearch;
 use App\Support\PaginationService;
 use App\Support\WholeList;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -31,21 +35,22 @@ class PurchaseReturnController extends Controller
         private readonly GroupAggregationService $groupAggregationService,
     ) {}
 
+    /** Everything the list, the opened return and its print show. */
+    private const SHOWN = ['supplier', 'store:id,name', 'shipTo:id,name', 'transport:id,name', 'agent:id,name', 'tax:id,name,rate',
+        'items.product', 'items.barcode:id,barcode,design_no,product_name', 'creator'];
+
     private function filteredQuery(Request $request)
     {
         $storeId = $request->header('X-Company-Scope-Id');
-        $query = PurchaseReturn::with(['supplier', 'store:id,name', 'items.product', 'creator'])
+        $query = PurchaseReturn::with(self::SHOWN)
             ->when($storeId && $storeId !== 'all', fn ($q) => $q->where('store_id', $storeId));
 
-        if ($request->filled('search')) {
-            $search = $request->input('search');
-            $query->where(function ($q) use ($search) {
-                $q->where('return_no', 'like', "%{$search}%")
-                    ->orWhereHas('supplier', function ($sq) use ($search) {
-                        $sq->where('name', 'like', "%{$search}%");
-                    });
-            });
-        }
+        ListSearch::apply($query, $request, [
+            'return_no' => 'return_no', 'return_date' => ListSearch::day('return_date'), 'supplier' => 'supplier.name', 'company' => 'store.name',
+            'transport' => 'transport.name', 'total_amount' => 'total_amount', 'barcode' => 'items.barcode.barcode',
+            'total_qty' => fn ($q, string $text) => $q->whereIn('purchase_returns.id', PurchaseReturnItem::query()->select('purchase_return_id')
+                ->groupBy('purchase_return_id')->havingRaw('SUM(quantity) = CAST(? AS DECIMAL(15, 3))', [$text])),
+        ], ['return_no', 'supplier', 'company', 'transport', 'barcode']);
 
         return $query;
     }
@@ -100,7 +105,6 @@ class PurchaseReturnController extends Controller
 
                 $returnNo = $request->input('return_no') ?: DocumentNumberService::resolve($request, (int) $storeId, 'PRET');
                 $itemsData = $request->input('items', []);
-                $totalAmount = 0;
 
                 // Lines picked by barcode can send back no more than that purchase brought in, less what went back already.
                 $byBarcode = [];
@@ -124,27 +128,31 @@ class PurchaseReturnController extends Controller
                     Barcode::query()->whereIn('id', $pieceIds)->update(['is_active' => false]);
                 }
 
-                foreach ($itemsData as $item) {
-                    $qty = (float) ($item['quantity'] ?? 1);
-                    $rate = (float) ($item['rate'] ?? $item['cost_price'] ?? 0);
-                    $totalAmount += ($qty * $rate);
-                }
+                $lines = array_map(fn ($item) => $this->lineAmounts($item), $itemsData);
+                $packing = round((float) $request->input('packing_price'), 2);
+                $packingTax = round($packing * (float) Tax::whereKey($request->input('tax_id'))->value('rate') / 100, 2);
+                // 0 without GST, never empty: an empty tax_amount marks a return from before the GST was part of the total.
+                $tax = round(array_sum(array_column($lines, 'tax_amount')) + $packingTax, 2);
 
                 $purchaseReturn = PurchaseReturn::create([
                     'store_id' => $storeId,
                     'supplier_id' => $supplierId,
                     'return_no' => $returnNo,
-                    'return_date' => $request->input('return_date') ?: now()->toDateString(),
-                    'total_amount' => $totalAmount,
+                    'return_date' => $request->input('return_date') ?: BusinessDay::today(),
+                    ...$request->only(['type', 'mode', 'stock_location', 'ship_to_store_id', 'agent_id', 'transport_id', 'tax_id', 'lr_no', 'lr_date']),
+                    'subtotal' => round(array_sum(array_column($lines, 'gross')), 2),
+                    'discount_amount' => round(array_sum(array_column($lines, 'discount_amount')), 2),
+                    'packing_price' => $packing,
+                    'packing_tax_amount' => $packingTax,
+                    'tax_amount' => $tax,
+                    'total_amount' => round(array_sum(array_column($lines, 'total')) + $packing + $packingTax, 2),
                     'reason' => $request->input('reason'),
                     'status' => 'COMPLETED',
                     'created_by' => $request->user()->id ?? 1,
                 ]);
 
-                foreach ($itemsData as $item) {
-                    $qty = (float) ($item['quantity'] ?? 1);
-                    $rate = (float) ($item['rate'] ?? $item['cost_price'] ?? 0);
-                    $total = $qty * $rate;
+                foreach ($itemsData as $index => $item) {
+                    ['quantity' => $qty, 'rate' => $rate] = $lines[$index];
                     $variantId = $this->variantResolver->resolveFromItemArray($item, (int) $item['product_id']);
 
                     PurchaseReturnItem::create([
@@ -152,10 +160,7 @@ class PurchaseReturnController extends Controller
                         'product_id' => $item['product_id'],
                         'variant_id' => $variantId,
                         'barcode_id' => $item['barcode_id'] ?? null,
-                        'quantity' => $qty,
-                        'rate' => $rate,
-                        'tax_amount' => $item['tax_amount'] ?? 0,
-                        'total' => $total,
+                        ...Arr::except($lines[$index], 'gross'),
                     ]);
 
                     // A return sends stock back to the supplier - decrement,
@@ -187,14 +192,34 @@ class PurchaseReturnController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Purchase return recorded successfully',
-            'data' => $return->load(['supplier', 'items.product']),
+            'message' => 'Purchase return saved.',
+            'data' => $return->load(self::SHOWN),
         ], 201);
+    }
+
+    /**
+     * The amounts of one line, by the rule the page shows: the discount comes off first, GST is on what is left (or is
+     * the GST typed for the line), and the line's total holds both.
+     *
+     * @return array{quantity: float, rate: float, gross: float, discount_perc: float, discount_amount: float, tax_perc: float, tax_amount: float, total: float}
+     */
+    private function lineAmounts(array $item): array
+    {
+        $qty = (float) ($item['quantity'] ?? 1);
+        $rate = (float) ($item['rate'] ?? $item['cost_price'] ?? 0);
+        $discountPerc = (float) ($item['discount_perc'] ?? 0);
+        $discount = round($qty * $rate * $discountPerc / 100, 2);
+        $base = round($qty * $rate - $discount, 2);
+        $taxPerc = (float) ($item['tax_perc'] ?? 0);
+        $tax = round((float) ($item['tax_amount'] ?? $base * $taxPerc / 100), 2);
+
+        return ['quantity' => $qty, 'rate' => $rate, 'gross' => round($qty * $rate, 2), 'discount_perc' => $discountPerc, 'discount_amount' => $discount,
+            'tax_perc' => $taxPerc, 'tax_amount' => $tax, 'total' => round($base + $tax, 2)];
     }
 
     public function show(int|string $id)
     {
-        $return = PurchaseReturn::with(['supplier', 'items.product', 'creator'])->find($id);
+        $return = PurchaseReturn::with(self::SHOWN)->find($id);
 
         if (! $return) {
             return response()->json([
@@ -243,7 +268,7 @@ class PurchaseReturnController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Purchase return deleted successfully',
+            'message' => 'Purchase return deleted.',
         ]);
     }
 

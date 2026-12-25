@@ -124,7 +124,7 @@ class IncentiveController extends Controller
             $request->filled('employee_id') ? (int) $request->input('employee_id') : null, (string) ($request->input('date') ?: now()->toDateString()))]);
     }
 
-    /** Pickers for the rule form: the store's product sections in use, categories, brands and HR sections. */
+    /** Pickers for the rule form: the store's product sections in use, categories, brands and HR departments. */
     public function options(Request $request): JsonResponse
     {
         $storeId = $this->storeId($request);
@@ -133,7 +133,9 @@ class IncentiveController extends Controller
             'sections' => DB::table('products')->whereNotNull('section')->where('section', '!=', '')->distinct()->orderBy('section')->limit(500)->pluck('section'),
             'categories' => DB::table('categories')->orderBy('name')->limit(2000)->get(['id', 'name']),
             'brands' => DB::table('brands')->orderBy('name')->limit(2000)->get(['id', 'name']),
-            'departments' => DB::table('hr_departments')->where(fn ($q) => $q->where('store_id', $storeId)->orWhereNull('store_id'))->orderBy('name')->get(['id', 'name']),
+            'departments' => DB::table('hr_departments')->where(fn ($q) => $q->where('store_id', $storeId)->orWhereNull('store_id'))
+                // The same table holds shifts, floors and roles; a target is compared with the employee's department.
+                ->where(fn ($q) => $q->where('configuration_type', 'department')->orWhereNull('configuration_type'))->orderBy('name')->get(['id', 'name']),
             'employees' => DB::table('employees')->where('store_id', $storeId)->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name', 'department_id']),
         ]]);
     }

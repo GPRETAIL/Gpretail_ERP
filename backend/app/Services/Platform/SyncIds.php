@@ -22,7 +22,7 @@ class SyncIds
     public const STEP = 1000;
 
     /** Each server's own bookkeeping: never recorded, never forced. */
-    private const LOCAL_TABLES = ['sync_outbox', 'personal_access_tokens', 'pos_checkout_requests', 'cache', 'cache_locks', 'jobs',
+    private const LOCAL_TABLES = ['sync_outbox', 'loyalty_otps', 'personal_access_tokens', 'pos_checkout_requests', 'cache', 'cache_locks', 'jobs',
         'job_batches', 'failed_jobs', 'sessions', 'migrations', 'store_local_nodes', 'platform_activations', 'audit_logs', 'setting_changes'];
 
     private bool $recording = false;

@@ -88,6 +88,7 @@ class PosSale extends Model
         'payment_mode',
         'status',
         'is_credit',
+        'remarks',
         'igst',
         'place_of_supply_state_id',
         'applied_pos_return_id',

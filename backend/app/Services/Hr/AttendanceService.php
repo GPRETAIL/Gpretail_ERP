@@ -248,7 +248,7 @@ class AttendanceService
      * @param  Collection<int, Attendance>|null  $rows
      * @param  array<string, true>|null  $holidays  'Y-m-d' => true for the employee's store
      */
-    public function monthSummary(Employee $employee, string $month, ?Collection $rows = null, ?array $holidays = null): array
+    public function monthSummary(Employee $employee, string $month, ?Collection $rows = null, ?array $holidays = null, ?array &$byDay = null): array
     {
         $first = Carbon::parse("{$month}-01");
         $last = $first->copy()->endOfMonth();
@@ -279,6 +279,7 @@ class AttendanceService
 
                 continue;
             }
+            $before = [$sum['payable_days'], $sum['ot_minutes']];
             $row = $byDate->get($key);
             $status = $row?->status ?? (isset($holidays[$key]) ? 'HOLIDAY' : ($this->isWeekOff($employee, $key) ? 'WEEK_OFF' : ($key < $today ? 'ABSENT' : null)));
             $leave = $row?->leave_application_id ? $leaves->get($row->leave_application_id) : null;
@@ -324,6 +325,7 @@ class AttendanceService
             if ($row) {
                 $sum['ot_minutes'] += $this->payableOvertime($employee, $row, $key, $otNeedsApproval);
             }
+            $byDay[$key] = ['payable' => $sum['payable_days'] - $before[0], 'ot_minutes' => $sum['ot_minutes'] - $before[1]];
         }
 
         return $sum;

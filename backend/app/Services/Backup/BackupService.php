@@ -80,6 +80,7 @@ class BackupService
             'purchase_returns' => ['scope' => 'store_id'],
             'purchase_return_items' => ['scope' => 'via_parent', 'parent' => 'purchase_returns', 'local_fk' => 'purchase_return_id'],
             'transport_entries' => ['scope' => 'none'],
+            'transport_entry_attachments' => ['scope' => 'via_parent', 'parent' => 'transport_entries', 'local_fk' => 'transport_entry_id'],
             'transport_issues' => ['scope' => 'none'],
             'transport_receipts' => ['scope' => 'none'],
         ],
@@ -784,6 +785,11 @@ class BackupService
     {
         if (isset(self::NATURAL_KEYS[$table])) {
             $rows = array_map(fn (array $row) => Arr::except($row, ['id']), $rows); // Its id may be another row's by now.
+        }
+        if ($table === 'customers' && Schema::hasColumn('customers', 'other_number')) {
+            // A file from before other_number has the limit the shop typed in credit_amount, as the migration carried it over.
+            $rows = array_map(fn (array $row) => ! array_key_exists('other_number', $row) && (float) ($row['credit_limit'] ?? 0) == 0.0 && (float) ($row['credit_amount'] ?? 0) > 0
+                ? [...$row, 'credit_limit' => $row['credit_amount']] : $row, $rows);
         }
         $key = self::rowKey($table);
         // An entry of the change log is brought back when it is missing, never written over.

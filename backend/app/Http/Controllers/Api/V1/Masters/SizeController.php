@@ -9,6 +9,7 @@ use App\Models\Size;
 use App\Models\SizeGroup;
 use App\Services\Forms\MasterFormData;
 use App\Services\Masters\IdOrCode;
+use App\Services\Masters\SafeDelete;
 use App\Support\PaginationService;
 use App\Support\WholeList;
 use Illuminate\Http\Request;
@@ -152,11 +153,7 @@ class SizeController extends Controller
 
         $sizeGroupId = $request->input('size_group_id');
         if (! $sizeGroupId) {
-            $defaultGroup = SizeGroup::firstOrCreate(
-                ['code' => 'STD_SIZES_'.($request->attributes->get('store_context_id') ?? 'legacy')],
-                ['name' => 'Standard Sizes', 'is_active' => true]
-            );
-            $sizeGroupId = $defaultGroup->id;
+            $sizeGroupId = $this->standardGroup($request)->id;
         }
 
         $code = $request->input('code') ?: strtoupper($name);
@@ -234,12 +231,7 @@ class SizeController extends Controller
             ], 404);
         }
 
-        $size->delete();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Size deleted successfully',
-        ]);
+        return response()->json(['success' => true, ...app(SafeDelete::class)->delete($size)]);
     }
 
     // Size Groups API
@@ -312,6 +304,7 @@ class SizeController extends Controller
             'created_by' => $createdBy,
             'is_active' => $request->boolean('is_active', true),
         ]));
+        $this->setSizes($request, $group);
 
         return response()->json([
             'success' => true,
@@ -354,12 +347,37 @@ class SizeController extends Controller
         }
 
         $group->update($data);
+        $this->setSizes($request, $group);
 
         return response()->json([
             'success' => true,
             'message' => 'Size group updated successfully',
             'data' => $this->formatGroup($group),
         ]);
+    }
+
+    private function standardGroup(Request $request): SizeGroup
+    {
+        return SizeGroup::firstOrCreate(
+            ['code' => 'STD_SIZES_'.($request->attributes->get('store_context_id') ?? 'legacy')],
+            ['name' => 'Standard Sizes', 'is_active' => true]
+        );
+    }
+
+    /** The sizes ticked on the form. A size is in one group: it moves here, and one taken off goes to Standard Sizes. */
+    private function setSizes(Request $request, SizeGroup $group): void
+    {
+        $request->validate(['size_ids' => 'nullable|array', 'size_ids.*' => 'integer']);
+        if ($request->has('size_ids')) {
+            $ids = $request->input('size_ids') ?? [];
+            $removed = Size::where('size_group_id', $group->id)->whereNotIn('id', $ids);
+            $standard = (clone $removed)->exists() ? $this->standardGroup($request) : null;
+            if ($standard && $standard->id !== $group->id) {
+                $removed->update(['size_group_id' => $standard->id]);
+            }
+            Size::whereIn('id', $ids)->update(['size_group_id' => $group->id]);
+        }
+        $group->load('sizes');
     }
 
     public function groupsDestroy($id)
@@ -373,11 +391,6 @@ class SizeController extends Controller
             ], 404);
         }
 
-        $group->delete();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Size group deleted successfully',
-        ]);
+        return response()->json(['success' => true, ...app(SafeDelete::class)->delete($group)]);
     }
 }

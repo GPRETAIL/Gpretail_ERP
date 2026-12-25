@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Masters;
 
 use App\Http\Controllers\Concerns\ImportsMasterRows;
 use App\Http\Controllers\Controller;
+use App\Models\AttributeValue;
 use App\Models\Brand;
 use App\Models\Product;
 use App\Models\Supplier;
@@ -12,6 +13,7 @@ use App\Services\Forms\ProductFormData;
 use App\Services\Masters\IdOrCode;
 use App\Services\Masters\SafeDelete;
 use App\Services\Tenancy\StoreQuery;
+use App\Support\ColumnFilters;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use Illuminate\Http\Request;
@@ -23,6 +25,8 @@ use Illuminate\Validation\Rule;
 class ProductController extends Controller
 {
     use ImportsMasterRows;
+
+    private const BARCODE_USED = 'Another product already has this barcode. Enter a different one.';
 
     public function __construct(
         protected PaginationService $paginationService,
@@ -79,27 +83,7 @@ class ProductController extends Controller
         }
 
         // Column filters
-        if ($request->filled('column_filters')) {
-            $filters = json_decode($request->input('column_filters'), true) ?? [];
-            $allowed = ['code', 'name', 'sku', 'barcode', 'brand_id', 'category_id', 'is_active'];
-            foreach ($filters as $filter) {
-                $col = $filter['field'] ?? null;
-                $op = $filter['operator'] ?? 'contains';
-                $val = $filter['value'] ?? '';
-                if (! $col || ! in_array($col, $allowed)) {
-                    continue;
-                }
-                match ($op) {
-                    'equals' => $query->where($col, $val),
-                    'not_equals' => $query->where($col, '!=', $val),
-                    'starts' => $query->where($col, 'like', "{$val}%"),
-                    'ends' => $query->where($col, 'like', "%{$val}"),
-                    'blank' => $query->where(fn ($q) => $q->whereNull($col)->orWhere($col, '')),
-                    'not_blank' => $query->whereNotNull($col)->where($col, '!=', ''),
-                    default => $query->where($col, 'like', "%{$val}%"),
-                };
-            }
-        }
+        ColumnFilters::apply($query, $request->input('column_filters'), ['code', 'name', 'sku', 'barcode', 'brand_id', 'category_id', 'is_active']);
 
         if ($request->filled('category_id')) {
             $query->where('category_id', $request->input('category_id'));
@@ -157,6 +141,12 @@ class ProductController extends Controller
                     'taxes.rate as tax_rate',
                     'products.purchase_tax_id',
                     'products.sales_tax_id',
+                    // The purchase forms: cut sizes, the sale discount, and the limits and fields asked for on entry.
+                    'products.selling_mode',
+                    'products.discount_mode_value',
+                    'products.margin_min',
+                    'products.margin_max',
+                    'products.purchase_entry_attributes',
                     'purchase_taxes.name as purchase_tax_name',
                     'purchase_taxes.rate as purchase_tax_rate',
                     'sales_taxes.name as sales_tax_name',
@@ -180,6 +170,7 @@ class ProductController extends Controller
                 ->map(function ($p) {
                     $taxRate = (float) ($p->tax_rate ?? 0);
                     $p->hsn = $p->hsn_code;
+                    $p->purchase_entry_attributes = json_decode((string) $p->purchase_entry_attributes, true);
                     $p->brand = ['id' => $p->brand_id, 'name' => $p->brand_name];
                     $p->category = ['id' => $p->category_id, 'name' => $p->category_name];
                     $p->tax = ['id' => $p->tax_id, 'name' => $p->tax_name, 'rate' => $taxRate, 'tax_percentage' => $taxRate];
@@ -213,7 +204,7 @@ class ProductController extends Controller
 
                 return response()->json(['success' => true, 'data' => $items, 'total' => $items->count()]);
             }
-            $items = $query->orderBy('name')->limit(25000)->get();
+            $items = $this->nameBarcodeIds($query->orderBy('name')->limit(25000)->get());
 
             return response()->json(['success' => true, 'data' => $items, 'total' => $items->count()]);
         }
@@ -229,7 +220,22 @@ class ProductController extends Controller
             ]
         );
 
+        $this->nameBarcodeIds($paginated['data'] ?? []);
+
         return response()->json($paginated);
+    }
+
+    /** Adds the chosen Barcode ID (Product Attributes) and its name to each product, with one lookup for all of them. */
+    private function nameBarcodeIds(iterable $products): iterable
+    {
+        $chosen = collect($products)->map(fn (Product $product) => $product->master_details['barcode_attribute_id'] ?? null);
+        $names = $chosen->filter()->isEmpty() ? collect() : AttributeValue::whereIn('id', $chosen->filter()->unique())->pluck('name', 'id');
+        foreach ($products as $product) {
+            $id = $product->master_details['barcode_attribute_id'] ?? null;
+            $product->setAttribute('barcode_id', $id)->setAttribute('barcode_id_name', $id ? ($names[$id] ?? null) : null);
+        }
+
+        return $products;
     }
 
     public function show($id)
@@ -241,7 +247,7 @@ class ProductController extends Controller
         $data['product_group_id'] = $product->master_details['product_group_attribute_id'] ?? $product->category_id;
         $data['sales_tax_id'] = $product->sales_tax_id ?: $product->tax_id;
         $data['purchase_tax_id'] = $product->purchase_tax_id;
-        $data['barcode_id'] = $product->barcode;
+        $data['barcode_id'] = $product->master_details['barcode_attribute_id'] ?? null;
         $data['hsn'] = $product->hsn_code;
         $data['uom'] = $product->unit;
         $data['active'] = (bool) $product->is_active;
@@ -280,7 +286,8 @@ class ProductController extends Controller
             $validator = Validator::make($data, [
                 'name' => 'required|string|max:255',
                 'code' => ['required', 'string', 'max:50', Rule::unique('products', 'code')->where('company_id', $storeScopeId)],
-            ]);
+                'barcode' => ['nullable', 'string', 'max:255', Rule::unique('products', 'barcode')->where('company_id', $storeScopeId)],
+            ], ['barcode.unique' => self::BARCODE_USED]);
 
             $validator->validate();
 
@@ -307,7 +314,10 @@ class ProductController extends Controller
             $validator = Validator::make($data, [
                 'name' => 'sometimes|required|string|max:255',
                 'code' => ['sometimes', 'required', 'string', 'max:50', Rule::unique('products', 'code')->where('company_id', $storeScopeId)->ignore($product->id)],
-            ]);
+                // Only a barcode that changes: products that already share one can still be saved.
+                'barcode' => array_key_exists('barcode', $data) && (string) $data['barcode'] !== (string) $product->barcode
+                    ? ['string', 'max:255', Rule::unique('products', 'barcode')->where('company_id', $storeScopeId)->ignore($product->id)] : [],
+            ], ['barcode.unique' => self::BARCODE_USED]);
 
             $validator->validate();
 

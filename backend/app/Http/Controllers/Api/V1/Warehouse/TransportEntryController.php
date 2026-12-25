@@ -5,11 +5,15 @@ namespace App\Http\Controllers\Api\V1\Warehouse;
 use App\Http\Controllers\Controller;
 use App\Models\Transport;
 use App\Models\TransportEntry;
+use App\Models\TransportEntryAttachment;
+use App\Models\TransportIssue;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Forms\MasterFormData;
+use App\Services\Forms\TransportPapers;
 use App\Services\Settings\ChangeLog;
 use App\Services\Tenancy\StoreQuery;
 use App\Support\GroupAggregationService;
+use App\Support\ListSearch;
 use App\Support\PaginationService;
 use App\Support\WholeList;
 use Illuminate\Http\Request;
@@ -25,27 +29,39 @@ class TransportEntryController extends Controller
         private readonly GroupAggregationService $groupAggregationService,
     ) {}
 
+    private const SHOWN = ['transport', 'issues', 'receipts', 'supplier:id,name', 'company:id,name', 'fromCity:id,value,config_value', 'receivingCity:id,value,config_value'];
+
     private function filteredQuery(Request $request)
     {
-        $query = TransportEntry::with(['transport', 'issues', 'receipts', 'supplier:id,name', 'company:id,name', 'fromCity:id,value,config_value', 'receivingCity:id,value,config_value']);
+        $query = TransportEntry::with(self::SHOWN);
 
-        if ($request->filled('search')) {
-            $search = $request->input('search');
-            $query->where(function ($q) use ($search) {
-                $q->where('lr_no', 'like', "%{$search}%")
-                    ->orWhere('source', 'like', "%{$search}%")
-                    ->orWhere('destination', 'like', "%{$search}%")
-                    ->orWhereHas('transport', function ($tq) use ($search) {
-                        $tq->where('name', 'like', "%{$search}%");
-                    });
-            });
-        }
+        ListSearch::apply($query, $request, [
+            'lr_no' => 'lr_no', 'lr_date' => ListSearch::day('lr_date'), 'lr_mode' => 'master_details->lr_mode', 'transport' => 'transport.name', 'place' => ['source', 'destination'],
+            // The list shows the entry's own number when no LR entry number was typed.
+            'lr_entry_no' => fn ($q, string $text) => $q->where('master_details->lr_entry_no', 'like', "%{$text}%")->orWhere('id', $text),
+            'supplier' => fn ($q, string $text) => $this->whereSupplier($q, $text),
+            'from_city' => fn ($q, string $text) => $this->whereNamed($q, 'from_city_id', 'system_configurations', ['value', 'config_value'], $text),
+            'receiving_city' => fn ($q, string $text) => $this->whereNamed($q, 'receiving_city_id', 'system_configurations', ['value', 'config_value'], $text),
+        ], ['lr_no', 'lr_entry_no', 'place', 'transport', 'supplier', 'from_city', 'receiving_city']);
 
         if ($request->filled('status')) {
             $query->where('status', $request->input('status'));
         }
 
         return $query;
+    }
+
+    private function whereSupplier($query, string $text): void
+    {
+        $this->whereNamed($query, 'supplier_id', 'suppliers', ['name'], $text);
+        $query->orWhere('master_details->supplier_name', 'like', "%{$text}%");
+    }
+
+    /** Supplier and cities are kept as numbers among the entry's details, some as text: finds those of the records named like $text. */
+    private function whereNamed($query, string $key, string $table, array $names, string $text): void
+    {
+        $ids = StoreQuery::table($table)->where(fn ($q) => $q->whereAny($names, 'like', "%{$text}%"))->limit(1000)->pluck('id')->all();
+        $query->whereIn("master_details->{$key}", [...$ids, ...array_map(strval(...), $ids)]);
     }
 
     public function groupedSummary(Request $request)
@@ -127,14 +143,14 @@ class TransportEntryController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Transport entry created successfully',
-            'data' => $entry->load(['transport', 'issues', 'receipts', 'supplier:id,name', 'company:id,name', 'fromCity:id,value,config_value', 'receivingCity:id,value,config_value']),
+            'message' => 'Transport entry saved.',
+            'data' => $entry->load([...self::SHOWN, 'attachments']),
         ], 201);
     }
 
     public function show($id)
     {
-        $entry = TransportEntry::with(['transport', 'issues', 'receipts', 'supplier:id,name', 'company:id,name', 'fromCity:id,value,config_value', 'receivingCity:id,value,config_value'])->find($id);
+        $entry = TransportEntry::with([...self::SHOWN, 'attachments'])->find($id);
 
         if (! $entry) {
             return response()->json([
@@ -160,12 +176,21 @@ class TransportEntryController extends Controller
             ], 404);
         }
 
-        ChangeLog::edit($entry, fn () => $entry->update($this->formData($request, $entry)));
+        $storeId = (int) $this->resolveStoreId($request, 1);
+        ChangeLog::edit($entry, function () use ($entry, $request, $storeId) {
+            $data = $this->formData($request, $entry);
+            // The issue page can be opened again after the goods came in.
+            if (($data['status'] ?? null) === 'issue_generated' && $entry->receipts()->exists()) {
+                $data['status'] = 'receipt_generated';
+            }
+            $entry->update($data);
+            TransportPapers::save($entry, $request, $storeId);
+        });
 
         return response()->json([
             'success' => true,
-            'message' => 'Transport entry updated successfully',
-            'data' => $entry->load(['transport', 'issues', 'receipts', 'supplier:id,name', 'company:id,name', 'fromCity:id,value,config_value', 'receivingCity:id,value,config_value']),
+            'message' => 'Transport entry saved.',
+            'data' => $entry->load([...self::SHOWN, 'attachments']),
         ]);
     }
 
@@ -180,11 +205,13 @@ class TransportEntryController extends Controller
             ], 404);
         }
 
+        $files = $entry->attachments()->pluck('file_path')->all();
         DB::transaction(fn () => $entry->delete());
+        Storage::disk('local')->delete($files);
 
         return response()->json([
             'success' => true,
-            'message' => 'Transport entry deleted successfully',
+            'message' => 'Transport entry deleted.',
         ]);
     }
 
@@ -257,36 +284,70 @@ class TransportEntryController extends Controller
             return response()->json(['success' => false, 'message' => 'Validation error', 'errors' => $validator->errors()], 422);
         }
 
-        $fileType = (string) $request->input('file_type', 'Other');
-        $savedAttachments = [];
-
-        foreach ($files as $idx => $file) {
-            $storedPath = $file->store("transport-entries/{$entry->id}", 'public');
-            $url = Storage::url($storedPath);
-            $savedAttachments[] = [
-                'id' => (int) (now()->timestamp.$idx),
-                'transport_entry_id' => $entry->id,
-                'file_name' => $file->getClientOriginalName(),
-                'file_type' => $fileType,
-                'file_path' => basename($storedPath),
-                'file_url' => $url,
-                'url' => $url,
-            ];
-        }
+        $saved = array_map(fn ($file) => $entry->attachments()->create([
+            'file_name' => mb_substr($file->getClientOriginalName(), 0, 255),
+            'file_type' => mb_substr((string) $request->input('file_type', 'Other'), 0, 50),
+            'file_path' => Storage::disk('local')->putFile("transport-entries/{$entry->id}", $file),
+            'mime' => $file->getMimeType(),
+            'size' => (int) $file->getSize(),
+        ]), array_values($files));
 
         return response()->json([
             'success' => true,
-            'message' => 'Attachment uploaded successfully',
-            'data' => $savedAttachments,
+            'message' => count($saved) === 1 ? 'File added.' : count($saved).' files added.',
+            'data' => $saved,
         ]);
     }
 
-    public function destroyAttachment($attId)
+    public function downloadAttachment(int $attId)
     {
+        $attachment = TransportEntryAttachment::findOrFail($attId);
+        abort_unless(Storage::disk('local')->exists($attachment->file_path), 404, 'This file is not available.');
+
+        return Storage::disk('local')->response($attachment->file_path, null, ['Content-Type' => $attachment->mime ?: 'application/octet-stream',
+            'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store']);
+    }
+
+    public function destroyAttachment(int $attId)
+    {
+        $attachment = TransportEntryAttachment::findOrFail($attId);
+        $attachment->delete();
+        Storage::disk('local')->delete($attachment->file_path);
+
         return response()->json([
             'success' => true,
-            'message' => 'Attachment deleted successfully',
+            'message' => 'File removed.',
         ]);
+    }
+
+    /** The saved issues, newest first (Transport Issue Search). */
+    public function issues(Request $request)
+    {
+        $query = TransportIssue::with(['transportEntry' => fn ($q) => $q->with(self::SHOWN)]);
+        ListSearch::apply($query, $request, [
+            'issue_no' => 'issue_no', 'issue_date' => ListSearch::day('issue_date'), 'collected_by' => 'recipient_name', 'lr_no' => 'transportEntry.lr_no',
+            'booking_office' => 'transportEntry.transport.name', 'status' => 'status',
+            'supplier' => fn ($q, string $text) => $q->whereHas('transportEntry', fn ($entry) => $entry->where(fn ($either) => $this->whereSupplier($either, $text))),
+        ], ['issue_no', 'collected_by', 'lr_no', 'booking_office', 'supplier']);
+        $row = function (TransportIssue $issue): array {
+            $entry = $issue->transportEntry;
+
+            return ['id' => $issue->id, 'transport_entry_id' => $issue->transport_entry_id, 'issue_no' => $issue->issue_no, 'issue_date' => $issue->issue_date?->format('Y-m-d'),
+                'collected_by' => $issue->recipient_name, 'status' => $issue->status, 'lr_no' => $entry?->lr_no, 'booking_office' => $entry?->transport?->name,
+                'supplier' => $entry?->supplier?->name ?? $entry?->master_details['supplier_name'] ?? null, 'bundles' => $entry?->packages_count,
+                'from_city' => $entry?->fromCity?->value ?? $entry?->fromCity?->config_value, 'receiving_city' => $entry?->receivingCity?->value ?? $entry?->receivingCity?->config_value,
+                'receipt_no' => $entry?->receipts->last()?->receipt_no];
+        };
+        if ($request->boolean('all')) {
+            [$items, $whole] = WholeList::read($query, $request, ['issue_date' => 'desc']);
+
+            return response()->json(['success' => true, 'data' => collect($items)->map($row)->values(), ...$whole]);
+        }
+        $result = $this->paginationService->paginate($query, 'transport_issues', $request, [
+            'default_sort' => 'id', 'default_order' => 'desc', 'tie_breaker' => 'id', 'allowed_sorts' => ['id', 'issue_no', 'issue_date'],
+        ]);
+
+        return response()->json([...$result, 'data' => collect($result['data'])->map($row)->values()]);
     }
 
     public function nextIssueNumber(Request $request)

@@ -14,7 +14,21 @@ class TransportReceipt extends Model
         'transport_entry_id',
         'receipt_no',
         'receipt_date',
+        'received_by_id',
         'received_by_name',
+        'security_inward_no',
+        'security_inward_date',
+        'bundles',
+        'boxes',
+        'weight',
+        'freight',
+        'loading_charge_amount',
+        'loading_charge_paid',
+        'freight_charge_amount',
+        'freight_charge_paid',
+        'other_charges',
+        'total_charges',
+        'items',
         'status',
     ];
 
@@ -22,6 +36,10 @@ class TransportReceipt extends Model
     {
         return [
             'receipt_date' => 'date',
+            'security_inward_date' => 'date',
+            'loading_charge_paid' => 'boolean',
+            'freight_charge_paid' => 'boolean',
+            'items' => 'array',
         ];
     }
 

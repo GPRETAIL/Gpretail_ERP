@@ -5,6 +5,7 @@ namespace Tests\Feature\Settings;
 use App\Mail\ScheduledReportMail;
 use App\Models\ReportSchedule;
 use App\Models\Store;
+use App\Models\StoreLocalNode;
 use App\Models\User;
 use App\Services\Messaging\MailerFactory;
 use App\Services\Reports\Scheduled\ScheduledReportCatalog;
@@ -205,5 +206,52 @@ class ScheduledReportsTest extends TestCase
             'formats' => ['pdf'], 'recipients' => [['type' => 'email', 'value' => 'a@example.test']]])->assertUnprocessable()->assertJsonValidationErrors(['day_of_week']);
         $this->postJson('/api/report-schedules', ['name' => 'x', 'report_key' => 'daily_summary', 'period' => 'yesterday', 'frequency' => 'daily', 'send_time' => '09:00',
             'formats' => ['pdf'], 'recipients' => [['type' => 'email', 'value' => 'not-an-email']]])->assertUnprocessable()->assertJsonValidationErrors(['recipients']);
+    }
+
+    public function test_the_cloud_leaves_the_reports_of_a_store_with_its_own_server_to_that_server(): void
+    {
+        Mail::fake();
+        $id = $this->schedule()['id'];
+        $node = StoreLocalNode::create(['store_id' => $this->store, 'tenant_key' => 't', 'sync_token' => 's', 'enabled' => true]);
+        $due = fn () => DB::table('report_schedules')->where('id', $id)->update(['next_run_at' => now()->subMinute()]);
+        config(['sync.node_role' => 'cloud']);
+        $due();
+        $this->artisan('reports:run-scheduled');
+        Mail::assertNothingSent();
+        $node->update(['enabled' => false]);
+        $this->artisan('reports:run-scheduled'); // Not made up late: the other server sent it.
+        Mail::assertNothingSent();
+        $due();
+        $this->artisan('reports:run-scheduled');
+        Mail::assertSent(ScheduledReportMail::class, 1);
+        $node->update(['enabled' => true]);
+        config(['sync.node_role' => 'local']);
+        $due();
+        $this->artisan('reports:run-scheduled');
+        Mail::assertSent(ScheduledReportMail::class, 2);
+    }
+
+    public function test_a_failed_scheduled_report_tells_the_admin(): void
+    {
+        $id = $this->schedule()['id'];
+        config(['mail.default' => 'log']);
+        DB::table('report_schedules')->where('id', $id)->update(['next_run_at' => now()->subMinute()]);
+        $this->artisan('reports:run-scheduled');
+        $this->assertSame('failed', DB::table('report_schedules')->where('id', $id)->value('last_status'));
+        $bell = DB::table('app_notifications')->where('type', 'REPORT_EMAIL_FAILED')->where('user_id', $this->fixture['user']->id)->sole();
+        $this->assertStringContainsString('Email is not set up', $bell->message);
+    }
+
+    public function test_change_given_back_is_not_counted_as_cash(): void
+    {
+        $this->postJson('/api/pos-sales', ['checkoutKey' => (string) Str::uuid(), 'saleSaveAs' => 'paid_settled', 'cashAmount' => 150,
+            'items' => [[...$this->fixture['items'][0], 'qty' => 1, 'tax' => 0]]])->assertCreated();
+        request()->attributes->set('store_context_ids', [$this->store]);
+        request()->attributes->set('store_context_id', $this->store);
+        $total = (float) DB::table('pos_sales')->value('grand_total');
+        $this->assertGreaterThan(0, (float) DB::table('pos_sales')->value('change_amount'));
+        $catalog = app(ScheduledReportCatalog::class);
+        $this->assertEquals($total, $catalog->build('daily_summary', $this->store, '2026-11-17', '2026-11-17')->sections[1]['rows'][0]['amount']);
+        $this->assertEquals($total, $catalog->build('summary.sale_payments', $this->store, '2026-11-17', '2026-11-17')->sections[0]['rows'][0]['amount']);
     }
 }

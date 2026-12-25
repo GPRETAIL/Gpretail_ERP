@@ -208,7 +208,7 @@ class ReportsEndToEndTest extends TestCase
         $facts = ['sale_lines' => $saleLines, 'pos_returns' => $returns, 'direct_purchase_lines' => $bought, 'stock' => $stock, 'purchase_returns' => $sentBack];
 
         $this->assertEquals(['bills' => 3, 'qty' => 4, 'net' => 1638, 'discount' => 40, 'tax' => 78], $saleLines, 'four pieces sold on three bills');
-        $this->assertEquals(['returns' => 1, 'qty' => 1, 'refund' => 399], $returns);
+        $this->assertEquals(['returns' => 1, 'qty' => 1, 'refund' => 420], $returns);
         $this->assertEquals(['bills' => 1, 'qty' => 10, 'amount' => 2100, 'tax' => 100], $bought, 'line tax worked out from the product purchase tax');
         $this->assertEquals(['returns' => 1, 'qty' => 1, 'amount' => 200], $sentBack);
         $this->assertSame('6205', DB::table('direct_purchase_items')->value('hsn_code'), 'HSN taken from the product');
@@ -305,7 +305,7 @@ class ReportsEndToEndTest extends TestCase
     }
 
     /**
-     * The Analytical pages read the same day: 4 pieces sold (1638 with tax, 1560 before), 1 returned (399, 380 before tax),
+     * The Analytical pages read the same day: 4 pieces sold (1638 with tax, 1560 before), 1 returned (420, 400 before tax),
      * 10 bought at 200 (+5% tax), 6 on the shelf. Each "group by" the pages offer answers and its rows add up to its totals.
      */
     public function test_analytics_pages_show_the_day(): void
@@ -330,11 +330,11 @@ class ReportsEndToEndTest extends TestCase
         }
 
         $comparer = $this->getJson('/api/sales-comparer?groupBy=brand')->json('totals');
-        $this->assertEquals(['qty_sold' => 4, 'qty_returned' => 1, 'net_qty' => 3, 'net_amount' => 1180, 'net_cost' => 600, 'total_discount' => 40,
-            'margin_perc' => 49.15, 'markup_perc' => 96.67], $comparer, 'before tax and net of the return');
+        $this->assertEquals(['qty_sold' => 4, 'qty_returned' => 1, 'net_qty' => 3, 'net_amount' => 1160, 'net_cost' => 600, 'total_discount' => 40,
+            'margin_perc' => 48.28, 'markup_perc' => 93.33], $comparer, 'before tax and net of the return');
         $vsPurchase = $this->getJson('/api/sales-vs-purchase?groupBy=brand')->json('totals');
-        $this->assertEquals(['qty_sold' => 4, 'qty_returned' => 1, 'net_qty' => 3, 'sale_amount' => 1180, 'purchase_amount' => 2000, 'sale_price' => 393.33,
-            'purchase_price' => 200, 'margin_perc' => 49.15, 'markup_perc' => 96.66], $vsPurchase, 'a sold piece against a bought piece');
+        $this->assertEquals(['qty_sold' => 4, 'qty_returned' => 1, 'net_qty' => 3, 'sale_amount' => 1160, 'purchase_amount' => 2000, 'sale_price' => 386.67,
+            'purchase_price' => 200, 'margin_perc' => 48.28, 'markup_perc' => 93.34], $vsPurchase, 'a sold piece against a bought piece');
         $vsStock = collect($this->getJson('/api/sales-vs-stock?groupBy=brand')->json('data'))->firstWhere('description', 'Ramraj');
         $this->assertEquals(['sold_pieces' => 4, 'stock_pieces' => 6], collect($vsStock)->only(['sold_pieces', 'stock_pieces'])->all());
         $stock = collect($this->getJson('/api/stock-analyzer?groupBy=brand')->json('data'))->firstWhere('description', 'Ramraj');

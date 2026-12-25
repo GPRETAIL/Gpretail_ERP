@@ -11,6 +11,9 @@ class PosReturn extends Model
 {
     use HasFactory;
 
+    /** Nothing was paid back: the whole refund came off what the customer still owed on the bill. */
+    public const MODE_DUE = 'DUE';
+
     protected $fillable = [
         'store_id',
         'counter_id',
@@ -20,6 +23,7 @@ class PosReturn extends Model
         'return_date',
         'billed_at',
         'total_refund',
+        'due_adjusted',
         'refund_mode',
         'status',
         'created_by',
@@ -36,6 +40,7 @@ class PosReturn extends Model
             'return_date' => 'datetime',
             'billed_at' => 'datetime',
             'total_refund' => 'decimal:2',
+            'due_adjusted' => 'decimal:2',
             'standalone' => 'boolean',
             'credit_applied_at' => 'datetime',
         ];

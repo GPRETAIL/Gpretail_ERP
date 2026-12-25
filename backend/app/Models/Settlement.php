@@ -20,6 +20,7 @@ class Settlement extends Model
         'upi_total',
         'credit_total',
         'settled_by',
+        'counter_id',
     ];
 
     protected function casts(): array

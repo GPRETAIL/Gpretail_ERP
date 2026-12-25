@@ -25,9 +25,13 @@ class SendErrorAlerts extends Command
     protected $description = 'Alert admins about new server errors and frontend crashes in the logs';
 
     private const OFFSETS = 'ops:error-alerts:offsets';
+
     private const PENDING = 'ops:error-alerts:pending';
+
     private const LAST_SENT = 'ops:error-alerts:last-sent';
+
     private const TYPE = 'SYSTEM_ERRORS';
+
     /** One run reads at most 5 MB per file, so a log flood can't exhaust memory; the rest is read next run. */
     private const MAX_READ = 5 * 1024 * 1024;
 
@@ -61,7 +65,8 @@ class SendErrorAlerts extends Command
             }
             $offsets[$path] = $to;
         }
-        Cache::forever(self::OFFSETS, array_intersect_key($offsets, $this->logFiles()));
+        // Also for files that were quiet for days: without their place, the next error would bring the whole old log again.
+        Cache::forever(self::OFFSETS, array_filter($offsets, 'is_file', ARRAY_FILTER_USE_KEY));
         // Keep the 50 most frequent messages while alerts wait for the cooldown.
         arsort($pending['samples']);
         $pending['samples'] = array_slice($pending['samples'], 0, 50, true);

@@ -99,13 +99,15 @@ class ChangeLog
             'page_permissions' => 'Page rights', 'module_permissions' => 'Module rights', 'is_active' => 'Active']],
         'roles' => ['Role', ['name' => 'Name', 'display_name' => 'Shown as', 'description' => 'Description']],
         'ledger_accounts' => ['Ledger', ['name' => 'Name', 'group_code' => 'Group', 'opening_balance' => 'Opening balance', 'is_active' => 'Active']],
-        'employees' => ['Employee', ['name' => 'Name', 'code' => 'Code', 'phone' => 'Phone', 'is_active' => 'Active']],
+        'employees' => ['Employee', ['name' => 'Name', 'code' => 'Code', 'phone' => 'Phone', 'salary' => 'Salary', 'master_details.bank_id' => 'Bank',
+            'master_details.bank_account_name' => 'Bank account name', 'master_details.bank_account_no' => 'Account number', 'master_details.bank_ifsc' => 'IFSC',
+            'master_details.pan_number' => 'PAN', 'master_details.pf_no' => 'PF number', 'master_details.pf_uan' => 'PF UAN', 'master_details.esi_no' => 'ESI number', 'is_active' => 'Active']],
         'transports' => ['Transport', ['name' => 'Name', 'code' => 'Code', 'phone' => 'Phone', 'is_active' => 'Active']],
         'stores' => ['Store', ['name' => 'Name', 'code' => 'Code', 'gstin' => 'GSTIN', 'bank_account_name' => 'Bank account name', 'account_no' => 'Account number', 'ifsc' => 'IFSC', 'is_active' => 'Active']],
     ];
 
     /** Entries written by hand, because nothing is saved through a record there. */
-    public const OTHERS = ['barcodes' => 'Label price', 'approval_limits' => 'Approval limits', 'backup_restores' => 'Backup'];
+    public const OTHERS = ['barcodes' => 'Label price', 'approval_limits' => 'Approval limits', 'backup_restores' => 'Backup', 'messaging_keys' => 'Messaging key'];
 
     /** Records whose first entry matters too: a new login, or a special price given to a customer. */
     private const NEW_ONES = ['users', 'customer_prices', 'roles'];
@@ -114,6 +116,9 @@ class ChangeLog
     private const PRICES = ['products.selling_price', 'products.mrp', 'product_variants.selling_price', 'product_variants.mrp'];
 
     private const SECRETS = ['password', 'approval_pin_hash'];
+
+    /** An employee's own numbers: compared in full, written with the last 4 characters only. */
+    private const LAST_FOUR = ['master_details.bank_account_no', 'master_details.pan_number', 'master_details.pf_no', 'master_details.pf_uan', 'master_details.esi_no'];
 
     private const RIGHTS = ['page_permissions', 'module_permissions'];
 
@@ -390,7 +395,7 @@ class ChangeLog
                 $from = self::value($record, $field, $record->getRawOriginal());
                 $to = self::value($record, $field, $record->getAttributes());
                 if ($from !== $to && ! ((float) $from === 0.0 && in_array("$table.$field", self::PRICES, true))) {
-                    $changes[$field] = self::change($label, $from, $to);
+                    $changes[$field] = self::change($label, self::shown($field, $from), self::shown($field, $to));
                 }
             }
         }
@@ -405,7 +410,7 @@ class ChangeLog
         $table = $record->getTable();
         $copy = [];
         foreach (array_diff_key(self::MASTERS[$table][1], array_flip([...self::SECRETS, ...self::RIGHTS])) as $field => $label) {
-            $copy[$label] = self::value($record, $field, $record->getRawOriginal());
+            $copy[$label] = self::shown($field, self::value($record, $field, $record->getRawOriginal()));
         }
         self::write('deleted', $table, (int) $record->getKey(), self::nameOf($record), [], ['record' => array_filter($copy, fn ($value) => $value !== null), 'lines' => [], 'names' => []],
             null, self::storeOf($record->getRawOriginal()));
@@ -447,6 +452,15 @@ class ChangeLog
     }
 
     /** A followed field in words, from the raw columns of the record. */
+    private static function shown(string $field, ?string $value): ?string
+    {
+        if ($value === null || ! in_array($field, self::LAST_FOUR, true)) {
+            return $value;
+        }
+
+        return mb_strlen($value) > 4 ? 'ends with '.mb_substr($value, -4) : 'set'; // a short one would be shown whole
+    }
+
     private static function value(Model $record, string $field, array $columns): ?string
     {
         [$column, $inside] = [...explode('.', $field, 2), null];

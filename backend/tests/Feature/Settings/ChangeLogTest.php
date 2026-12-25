@@ -6,6 +6,7 @@ use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\Barcode;
 use App\Models\Customer;
+use App\Models\Employee;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\StoreLocalNode;
@@ -422,5 +423,31 @@ class ChangeLogTest extends TestCase
         foreach (ChangeLog::MASTERS as $table => [, $fields]) {
             $this->assertSame([], array_diff(array_map(fn ($field) => explode('.', $field)[0], array_keys($fields)), $columns($table)), $table);
         }
+    }
+
+    public function test_an_employees_pay_and_bank_account_leave_an_entry_with_the_last_four_digits(): void
+    {
+        $employee = Employee::create(['store_id' => $this->store->id, 'name' => 'Asha', 'code' => 'E77', 'salary' => 12000, 'is_active' => true]);
+        $employee->forceFill(['master_details' => ['bank_account_no' => '111122223333', 'bank_ifsc' => 'SBIN0000001']])->save();
+        AuditLog::query()->delete();
+
+        $this->putJson("/api/employees/$employee->id", ['name' => 'Asha', 'code' => 'E77', 'salary' => 15000, 'bank_account_no' => '999988887777', 'bank_ifsc' => 'HDFC0000002'])->assertOk();
+
+        $entry = $this->entry('employees', 'changed');
+        $changes = $this->changes($entry);
+        $this->assertSame('12000.00 > 15000.00', str_replace(',', '', $changes['Salary']));
+        $this->assertSame('ends with 3333 > ends with 7777', $changes['Account number']);
+        $this->assertSame('SBIN0000001 > HDFC0000002', $changes['IFSC']);
+        $this->assertStringNotContainsString('99998888', DB::table('audit_logs')->get()->toJson());
+    }
+
+    public function test_a_new_messaging_key_is_noted_without_the_key(): void
+    {
+        $this->user->update(['role' => 'admin']);
+        AuditLog::query()->delete();
+        $this->putJson('/api/messaging-settings/sms', ['enabled' => false, 'auth_key' => 'TEST-ONLY-KEY-1'])->assertOk();
+
+        $this->assertSame(['Key' => '- > changed'], $this->changes($this->entry('messaging_keys', 'changed')));
+        $this->assertStringNotContainsString('TEST-ONLY-KEY', DB::table('audit_logs')->get()->toJson());
     }
 }

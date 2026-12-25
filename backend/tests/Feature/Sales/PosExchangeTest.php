@@ -65,7 +65,7 @@ class PosExchangeTest extends TestCase
             'isExchange' => true, 'returnSaleId' => $billId, 'returnSaleType' => 'pos_sale', 'paidCash' => 0,
             'returnItems' => [['productId' => $this->items[0]['productId'], 'variantId' => $this->items[0]['variantId'], 'qty' => 3]],
             'items' => [$this->legacyLine(1, 1)],
-        ])->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'only 2 remains returnable'));
+        ])->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'only 2 can still be returned'));
         $this->assertSame(998.0, $this->stock(0));
         $this->assertSame(1000.0, $this->stock(1));
     }

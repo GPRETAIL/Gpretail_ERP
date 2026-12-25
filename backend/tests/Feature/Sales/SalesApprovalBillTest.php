@@ -4,6 +4,8 @@ namespace Tests\Feature\Sales;
 
 use App\Models\ApprovalLimit;
 use App\Models\Customer;
+use App\Models\Employee;
+use App\Models\Tax;
 use App\Models\User;
 use App\Services\Notifications\NotificationInbox;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -172,5 +174,54 @@ class SalesApprovalBillTest extends TestCase
 
         $customerId = DB::table('pos_sales')->where('id', $saleId)->value('customer_id');
         $this->assertSame('Walk In Buyer', DB::table('customers')->where('id', $customerId)->value('name'));
+    }
+
+    public function test_credit_igst_place_of_supply_and_the_salesperson_reach_the_bill_within_the_managers_credit_limit(): void
+    {
+        $storeId = auth()->user()->store_id;
+        foreach (['cashier' => 0, 'manager' => 500] as $role => $credit) {
+            ApprovalLimit::create(['store_id' => $storeId, 'role' => $role, 'max_discount_percent' => 10, 'max_refund_amount' => 0, 'max_credit_amount' => $credit]);
+        }
+        $manager = $this->cashier('Credit Manager', 'manager');
+        $cashier = $this->cashier('Credit Cashier');
+        $salesman = Employee::create(['store_id' => $storeId, 'code' => 'E01', 'name' => 'Ravi', 'is_active' => true]);
+        $send = fn (float $qty, array $extra = []) => $this->postJson('/api/sales-on-approval', ['customerId' => $this->customerId, 'isCredit' => true, 'igst' => true, 'placeOfSupplyStateId' => 7,
+            'items' => [['barcodeId' => $this->item['barcodeId'], 'qty' => $qty, 'price' => 100, 'tax' => 5, 'discount' => 0, 'salesManId' => $salesman->id, 'salesManName' => 'Ravi']], ...$extra]);
+
+        Sanctum::actingAs($cashier);
+        $send(1, ['placeOfSupplyStateId' => null])->assertUnprocessable();
+        $send(1, ['customerId' => null])->assertUnprocessable();
+        $within = $send(2)->assertCreated()->json('data.id');
+        $beyond = $send(9)->assertCreated()->json('data.id');
+        Sanctum::actingAs($manager);
+        $this->postJson("/api/sales-on-approval/$within/accept")->assertOk();
+        $this->assertStringContainsString('on credit, above your ₹500.00', $this->postJson("/api/sales-on-approval/$beyond/accept")->assertUnprocessable()->json('message'));
+
+        Sanctum::actingAs($cashier);
+        $sale = $this->postJson("/api/sales-on-approval/$within/bill")->assertOk()->json('sale');
+        $this->assertDatabaseHas('pos_sales', ['id' => $sale['id'], 'is_credit' => 1, 'status' => 'CREDIT', 'igst' => 1, 'place_of_supply_state_id' => 7]);
+        $this->assertDatabaseHas('pos_sale_items', ['pos_sale_id' => $sale['id'], 'sales_man_id' => $salesman->id, 'sales_man_name' => 'Ravi']);
+        $this->assertSame(210.0, (float) Customer::find($this->customerId)->current_balance);
+    }
+
+    public function test_the_inbox_gets_each_lines_label_and_total_and_can_filter_by_customer(): void
+    {
+        $other = Customer::create(['store_id' => auth()->user()->store_id, 'code' => 'APPROVAL-2', 'name' => 'Other Customer'])->id;
+        $id = $this->request(2);
+        $this->request(1, ['customerId' => $other]);
+
+        $rows = $this->getJson("/api/sales-on-approval?customerId={$this->customerId}")->assertOk()->json('data');
+        $this->assertSame([$id], array_column($rows, 'id'));
+        $this->assertEquals([DB::table('barcodes')->where('id', $this->item['barcodeId'])->value('barcode'), 199.5], [$rows[0]['items'][0]['barcode'], $rows[0]['items'][0]['total']]);
+    }
+
+    public function test_a_line_without_a_tax_takes_the_products_sales_tax(): void
+    {
+        $tax = Tax::create(['store_id' => auth()->user()->store_id, 'name' => 'GST 12%', 'code' => 'TEMP12', 'rate' => 12, 'type' => 'GST']);
+        DB::table('products')->where('id', $this->item['productId'])->update(['sales_tax_id' => $tax->id]);
+        $send = fn (array $line) => (float) $this->postJson('/api/sales-on-approval', ['customerId' => $this->customerId,
+            'items' => [['barcodeId' => $this->item['barcodeId'], 'qty' => 1, 'price' => 100, ...$line]]])->assertCreated()->json('data.total_amount');
+
+        $this->assertSame([112.0, 100.0], [$send([]), $send(['tax' => 0])]);
     }
 }

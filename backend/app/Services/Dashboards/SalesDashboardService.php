@@ -2,11 +2,11 @@
 
 namespace App\Services\Dashboards;
 
-use App\Support\BusinessDay;
 use App\Models\Store;
+use App\Services\Tenancy\StoreQuery;
+use App\Support\BusinessDay;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
-use App\Services\Tenancy\StoreQuery;
 
 /**
  * Sales tab of the main Dashboard -- sibling to WarehouseDashboardService and
@@ -19,27 +19,6 @@ use App\Services\Tenancy\StoreQuery;
  */
 class SalesDashboardService
 {
-    protected function resolveStoreId(array $filters, $user): ?int
-    {
-        $role = strtolower((string) ($user->role ?? ''));
-        $isSuperAdmin = in_array($role, ['super_admin', 'superadmin'], true);
-
-        if (! empty($filters['warehouse_id']) || ! empty($filters['store_id'])) {
-            $requestedStoreId = (int) ($filters['warehouse_id'] ?? $filters['store_id']);
-            if ($isSuperAdmin) {
-                return $requestedStoreId;
-            }
-
-            return (int) ($user?->store_id ?: $user?->company_id ?: $requestedStoreId);
-        }
-
-        if (! $isSuperAdmin) {
-            return (int) ($user?->store_id ?: $user?->company_id ?: 0) ?: null;
-        }
-
-        return null;
-    }
-
     protected function resolveDateRange(array $filters): array
     {
         $from = ! empty($filters['date_from']) ? Carbon::parse($filters['date_from'])->startOfDay() : null;
@@ -50,7 +29,7 @@ class SalesDashboardService
 
     public function getDashboardData(array $filters, $user): array
     {
-        $storeId = $this->resolveStoreId($filters, $user);
+        $storeId = DashboardFigures::storeId($filters);
         [$from, $to] = $this->resolveDateRange($filters);
 
         $summary = $this->getSummary($storeId, $from, $to);
@@ -65,7 +44,7 @@ class SalesDashboardService
         $cashRegisters = $this->getCashRegisterSummary($storeId);
         $performance = $this->getPerformanceMetrics($storeId, $from, $to);
         $trendChart = $this->getSalesTrendChart($storeId, $from, $to);
-        $stores = $this->getAvailableStores($user);
+        $stores = DashboardFigures::stores($user);
 
         return [
             'summary' => $summary,
@@ -196,21 +175,11 @@ class SalesDashboardService
             ->whereIn('status', ['pending', 'PENDING'])
             ->count();
 
-        $pendingReturns = StoreQuery::table('pos_returns')
-            ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
-            ->whereIn('status', ['pending', 'PENDING', 'draft', 'DRAFT'])
-            ->count();
-
         $overdueCredit = StoreQuery::table('pos_sales')
             ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
             ->where('is_credit', true)
             ->whereRaw('grand_total > paid_amount')
             ->where('sale_date', '<', BusinessDay::start(BusinessDay::today())->subDays(7))
-            ->count();
-
-        $pendingDealerInvoices = StoreQuery::table('dealer_invoices')
-            ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
-            ->whereIn('status', ['pending', 'PENDING', 'draft', 'DRAFT'])
             ->count();
 
         return [
@@ -248,24 +217,6 @@ class SalesDashboardService
                 'severity' => 'warning',
                 'color' => 'orange',
                 'route' => '/sales/sales-on-approval',
-                'filter_param' => 'status=pending',
-            ],
-            [
-                'key' => 'pending_returns',
-                'label' => 'Pending Returns',
-                'count' => $pendingReturns,
-                'severity' => 'info',
-                'color' => 'yellow',
-                'route' => '/sales/pos-sales-return',
-                'filter_param' => 'status=pending',
-            ],
-            [
-                'key' => 'pending_dealer_invoices',
-                'label' => 'Pending Dealer Invoices',
-                'count' => $pendingDealerInvoices,
-                'severity' => 'info',
-                'color' => 'yellow',
-                'route' => '/sales/dealer-invoice',
                 'filter_param' => 'status=pending',
             ],
         ];
@@ -321,24 +272,9 @@ class SalesDashboardService
      */
     public function getPaymentModeBreakdown(?int $storeId, ?Carbon $from, ?Carbon $to): array
     {
-        $rows = StoreQuery::table('pos_sales')
-            ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
-            ->when($from && $to, fn ($q) => $q->whereBetween('sale_date', BusinessDay::range($from, $to)))
-            ->selectRaw('
-                UPPER(COALESCE(payment_mode, "CASH")) as mode,
-                COUNT(*) as bills,
-                COALESCE(SUM(grand_total), 0) as amount
-            ')
-            ->groupBy(DB::raw('UPPER(COALESCE(payment_mode, "CASH"))'))
-            ->orderByDesc('amount')
-            ->get()
-            ->map(fn ($row) => [
-                'mode' => $row->mode,
-                'bills' => (int) $row->bills,
-                'amount' => (float) $row->amount,
-            ]);
-
-        return $rows->toArray();
+        return collect(app(DashboardFigures::class)->settlement($storeId ? [$storeId] : DashboardFigures::storeIds(), $from, $to)['rows'])
+            ->whereNotIn('key', ['return', 'discount'])->filter(fn ($row) => $row['total'] != 0)->sortByDesc('total')
+            ->map(fn ($row) => ['mode' => $row['label'], 'bills' => $row['bills'], 'amount' => $row['total']])->values()->all();
     }
 
     /**
@@ -577,22 +513,5 @@ class SalesDashboardService
         }
 
         return array_values($days);
-    }
-
-    public function getAvailableStores($user): array
-    {
-        $role = strtolower((string) ($user->role ?? ''));
-        $isSuperAdmin = in_array($role, ['super_admin', 'superadmin'], true);
-
-        if ($isSuperAdmin) {
-            return Store::select('id', 'name', 'code')->orderBy('name')->get()->toArray();
-        }
-
-        $storeId = (int) ($user?->store_id ?: $user?->company_id ?: 0);
-        if ($storeId) {
-            return Store::where('id', $storeId)->select('id', 'name', 'code')->get()->toArray();
-        }
-
-        return [];
     }
 }

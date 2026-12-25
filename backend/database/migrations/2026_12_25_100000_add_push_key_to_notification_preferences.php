@@ -9,7 +9,9 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('notification_preferences', fn (Blueprint $table) => $table->string('push_key', 64)->nullable());
+        if (! Schema::hasColumn('notification_preferences', 'push_key')) {
+            Schema::table('notification_preferences', fn (Blueprint $table) => $table->string('push_key', 64)->nullable());
+        }
     }
 
     public function down(): void

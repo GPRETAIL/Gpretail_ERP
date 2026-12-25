@@ -20,6 +20,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Stock;
 use App\Models\Store;
+use App\Models\SystemConfiguration;
 use App\Services\Approvals\ApprovalService;
 use App\Services\Crm\LoyaltyLedger;
 use App\Services\Crm\LoyaltyRedemption;
@@ -30,6 +31,7 @@ use App\Services\Inventory\StockService;
 use App\Services\Pos\PosCheckoutAttempt;
 use App\Services\Pos\PosCheckoutWriter;
 use App\Services\Pos\PosCounter;
+use App\Services\Pos\PosCustomer;
 use App\Services\Pos\PosOfflineBilling;
 use App\Services\Pos\PosReturnWriter;
 use App\Services\Reports\ReportBills;
@@ -40,7 +42,10 @@ use App\Services\Sales\Salespeople;
 use App\Services\Settings\ChangeLog;
 use App\Services\Tenancy\PagePermissions;
 use App\Support\BusinessDay;
+use App\Support\ConfigurationNames;
+use App\Support\CostFields;
 use App\Support\GroupAggregationService;
+use App\Support\Gst\GstStates;
 use App\Support\PaginationService;
 use App\Support\Sales\LineTax;
 use App\Support\WholeList;
@@ -53,11 +58,20 @@ use Illuminate\Validation\ValidationException;
 
 class PosSaleController extends Controller
 {
+    /** What a printed receipt needs beside the bill: each line's product and the label that was scanned, and the goods given back on it. */
+    private const RECEIPT = ['customer', 'items.product', 'items.barcode:id,barcode', 'payments', 'appliedReturn.items.product', 'appliedReturn.items.barcode:id,barcode'];
+
     public function __construct(
         private readonly StockService $stockService,
         private readonly PaginationService $paginationService,
         private readonly GroupAggregationService $groupAggregationService,
     ) {}
+
+    /** Every reply of these pages: without cost and margin when the role may not see them. */
+    public function callAction(string $method, array $parameters): mixed
+    {
+        return CostFields::hide($this->{$method}(...array_values($parameters)), request()->user());
+    }
 
     public function nextBillNo(Request $request)
     {
@@ -237,7 +251,7 @@ class PosSaleController extends Controller
         // The old counter screen says so when there are more products than it lists.
         $capped = ($request->boolean('all') || $request->has('limit')) && $stocks->count() >= $limit;
         // Services (stitching, alteration) are always sellable: shown with SERVICE_STOCK, never take stock out.
-        $services = Product::with(['tax'])->where('company_id', $storeId)->where('is_service', true)->where($matchSearch)
+        $services = Product::with(['brand', 'category', 'tax'])->where('company_id', $storeId)->where('is_service', true)->where($matchSearch)
             ->orderBy('name')->limit($limit)->get();
         foreach ($services as $service) {
             $stocks->push((new Stock(['product_id' => $service->id, 'quantity' => Product::SERVICE_STOCK]))
@@ -299,7 +313,7 @@ class PosSaleController extends Controller
 
     public function posOldSales(Request $request)
     {
-        $query = PosSale::with(['appliedReturn', 'settlement', 'customer', 'user', 'items.product', 'items.barcode']);
+        $query = $this->filteredSalesQuery($request);
 
         if ($request->boolean('all') || in_array($request->input('limit'), ['500', '1000', 500, 1000], true)) {
             [$sales, $whole] = WholeList::read($query, $request, ['id' => 'desc']);
@@ -324,7 +338,7 @@ class PosSaleController extends Controller
     {
         $storeId = $request->header('X-Company-Scope-Id');
 
-        return PosSale::with(['appliedReturn', 'settlement', 'customer', 'user', 'items.product', 'items.barcode', 'payments'])
+        return PosSale::with(['appliedReturn', 'settlement', 'customer', 'user:id,name', 'items.product', 'items.barcode', 'payments'])
             ->when($storeId && $storeId !== 'all', fn ($q) => $q->where('store_id', $storeId))
             // The mobile Sales screen's search box has always sent this param, but nothing here
             // ever read it - every keystroke silently no-opped and kept showing the same
@@ -333,6 +347,17 @@ class PosSaleController extends Controller
                 $q->whereBetween('sale_date', BusinessDay::range($request->input('from'), $request->input('to')));
             })
             ->when($request->filled('billNo'), fn ($query) => $query->billNumber((string) $request->input('billNo')))
+            // POS Sales and POS Old, "search in": Customer, Products or Barcode.
+            ->when($request->filled('customerName'), fn ($q) => $q->whereHas('customer', fn ($c) => $c->where(fn ($match) => $match
+                ->where('name', 'like', '%'.trim($request->input('customerName')).'%')->orWhere('phone', 'like', '%'.trim($request->input('customerName')).'%'))))
+            ->when($request->filled('product'), fn ($q) => $q->whereHas('items.product', fn ($p) => $p->where(fn ($match) => $match
+                ->where('name', 'like', '%'.trim($request->input('product')).'%')->orWhere('code', 'like', '%'.trim($request->input('product')).'%'))))
+            ->when($request->filled('barcode'), function ($q) use ($request) {
+                $code = '%'.trim($request->input('barcode')).'%';
+                $q->whereHas('items', fn ($line) => $line->where(fn ($match) => $match->whereHas('barcode', fn ($label) => $label->where('barcode', 'like', $code))
+                    ->orWhereHas('variant', fn ($variant) => $variant->where('barcode', 'like', $code))
+                    ->orWhereHas('product', fn ($product) => $product->where('barcode', 'like', $code))));
+            })
             // The customer's own page (mobile): only this customer's bills.
             ->when($request->filled('customer_id'), fn ($q) => $q->where('customer_id', (int) $request->input('customer_id')))
             ->when($request->filled('search'), function ($q) use ($request) {
@@ -395,7 +420,7 @@ class PosSaleController extends Controller
 
     public function show(int|string $id)
     {
-        $sale = PosSale::with(['appliedReturn', 'settlement', 'customer', 'user', 'items.product', 'payments'])->findOrFail($id);
+        $sale = PosSale::with(['settlement', 'customer', 'user:id,name', ...self::RECEIPT])->findOrFail($id);
 
         return response()->json([
             'success' => true,
@@ -436,7 +461,7 @@ class PosSaleController extends Controller
             'price' => $item['price'] ?? null,
             'mrp' => $item['mrp'] ?? null,
             'discount' => $item['discountAmt'] ?? 0,
-            'tax' => $item['tax'] ?? 0,
+            'tax' => $item['tax'] ?? null, // Missing: store() uses the product's own rate.
             'taxName' => $item['taxName'] ?? null,
             'taxType' => $item['taxType'] ?? null,
         ])->all();
@@ -507,6 +532,9 @@ class PosSaleController extends Controller
             'items.*.price' => 'required|numeric|min:0',
             'items.*.isGift' => 'nullable|boolean',
             'customerId' => 'nullable|exists:customers,id',
+            'customer.name' => 'nullable|string|max:255',
+            'customer.mobileNo' => 'nullable|string|max:50',
+            'remarks' => 'nullable|string|max:500',
             'cashAmount' => 'nullable|numeric|min:0',
             'cardAmount' => 'nullable|numeric|min:0',
             'upiAmount' => 'nullable|numeric|min:0',
@@ -538,7 +566,7 @@ class PosSaleController extends Controller
                 if ($attempt?->pos_sale_id) {
                     $existing = PosSale::where('store_id', $storeId)->findOrFail($attempt->pos_sale_id);
 
-                    return response()->json(['success' => true, 'message' => 'Sale already saved', 'data' => $this->withBillNo($existing->load(['items.product', 'payments']))], 201)->header('X-Pos-Checkout-Replayed', '1');
+                    return response()->json(['success' => true, 'message' => 'Sale already saved', 'data' => $this->withBillNo($existing->load(self::RECEIPT))], 201)->header('X-Pos-Checkout-Replayed', '1');
                 }
                 $counter = PosCounter::find($user?->counter_id, (int) $storeId);
                 if ($user?->counter_id && ! $counter) {
@@ -555,19 +583,10 @@ class PosSaleController extends Controller
                     }
                 }
 
-                // Resolve customer: an existing id, or a lightweight walk-in
-                // record from the ad-hoc {name, mobileNo} the UI collects for
-                // a "temporary" customer - mirrors
-                // CustomerOrderController::customerQuickCreate().
-                $customerId = $request->input('customerId');
+                // An existing customer, or the name and mobile number typed at the till.
                 $customerPayload = $request->input('customer');
-                if (! $customerId && is_array($customerPayload) && ! empty($customerPayload['name'])) {
-                    $customerId = Customer::create([
-                        'name' => $customerPayload['name'],
-                        'phone' => $customerPayload['mobileNo'] ?? null,
-                        'is_active' => true,
-                    ])->id;
-                }
+                $customerId = $request->input('customerId')
+                    ?: (is_array($customerPayload) ? PosCustomer::fromTyped($customerPayload['name'] ?? null, $customerPayload['mobileNo'] ?? null) : null);
 
                 // Applied-return-credit: re-fetch and lock server-side -
                 // never trust the client's refundAmount/receivedAmount math
@@ -587,6 +606,9 @@ class PosSaleController extends Controller
                     // A return issued as a credit note is used by its own number (it has a balance and an expiry), not by the return.
                     if (GiftCredit::where('store_id', $storeId)->where('source_pos_return_id', $appliedReturn->id)->exists()) {
                         throw ValidationException::withMessages(['appliedPosReturnId' => 'This return was issued as a credit note. Use the credit note number instead.']);
+                    }
+                    if ((float) $appliedReturn->due_adjusted > 0) {
+                        throw ValidationException::withMessages(['appliedPosReturnId' => PosReturnController::DUE_ADJUSTED_MESSAGE]);
                     }
                     $creditAmount = (float) $appliedReturn->total_refund;
                 }
@@ -615,12 +637,26 @@ class PosSaleController extends Controller
                                 // Sold elsewhere while this till was offline; both customers have the goods.
                                 $offline['issues'][] = ['type' => 'piece_resold', 'line' => $index, 'product' => $product->name, 'barcode' => $barcode->barcode,
                                     'message' => "Piece {$barcode->barcode} was already sold on another bill. Check which piece the customer took."];
-                            } elseif (! $barcode->is_active || isset($pieceBarcodes[$barcode->id]) || (float) $item['qty'] !== 1.0) {
+                            } elseif ((float) $item['qty'] !== 1.0) {
+                                throw ValidationException::withMessages(["items.$index.barcodeId" => 'One label is one piece. Set the quantity to 1.']);
+                            } elseif (! $barcode->is_active || isset($pieceBarcodes[$barcode->id])) {
                                 throw ValidationException::withMessages(["items.$index.barcodeId" => 'This piece barcode is already sold or appears more than once.']);
                             }
                             $pieceBarcodes[$barcode->id] = true;
                         }
                     }
+                }
+
+                // A line sent without a GST rate is charged the product's own sales tax. A rate that is sent stays, also 0.
+                // An offline bill is printed and paid already, so it is not changed.
+                if (! $offline && array_filter($itemsData, fn ($item) => ! isset($item['tax']))) {
+                    $products->loadMissing(['salesTax', 'tax']);
+                    $itemsData = array_map(function ($item) use ($products) {
+                        $tax = $products->get($item['productId'])->salesTax ?? $products->get($item['productId'])->tax;
+
+                        return isset($item['tax']) || ! $tax ? $item : [...$item, 'tax' => $tax->rateForPrice((float) $item['price']),
+                            'taxName' => $item['taxName'] ?? $tax->name, 'taxType' => $item['taxType'] ?? $tax->type];
+                    }, $itemsData);
                 }
 
                 // A gift item is given free: it has no price or discount, only the stock it takes. Its normal price is kept as the
@@ -731,6 +767,7 @@ class PosSaleController extends Controller
                     'payment_mode' => $paymentMode,
                     'status' => $isCredit ? 'CREDIT' : ($request->input('saleSaveAs') === 'unsettled' || round($paid, 2) < round($netPayable, 2) ? 'UNSETTLED' : 'PAID'),
                     'is_credit' => $isCredit,
+                    'remarks' => $request->input('remarks'),
                     'igst' => $request->boolean('igst'),
                     'place_of_supply_state_id' => $request->input('placeOfSupplyStateId'),
                     'applied_pos_return_id' => $appliedReturn?->id,
@@ -824,7 +861,7 @@ class PosSaleController extends Controller
                 return response()->json([
                     'success' => true,
                     'message' => 'Sale completed successfully',
-                    'data' => $this->withBillNo($sale->load(['items.product', 'payments'])),
+                    'data' => $this->withBillNo($sale->load(self::RECEIPT)),
                 ], 201);
             });
 
@@ -855,6 +892,11 @@ class PosSaleController extends Controller
             'earned' => (int) $rows->whereIn('type', ['EARN', 'BONUS'])->sum('points'),
             'balance' => (int) $rows->last()->balance_after,
         ];
+        // Who the bill is for and where it is supplied, for a GST invoice. The same rule as GSTR-1.
+        if ($data['customer'] ?? null) {
+            $data['customer'] = ConfigurationNames::fill([$data['customer']], ['city' => 'city'])[0];
+        }
+        $data['place_of_supply'] = $this->placeOfSupply($sale);
         // Gift vouchers, credit notes and coupons the bill used, for the receipt.
         $data['vouchers'] = app(GiftCreditService::class)->usedOnSale($sale->id);
         // Coupons the bill earned, printed at the foot of the receipt.
@@ -863,12 +905,24 @@ class PosSaleController extends Controller
         return $data;
     }
 
+    /** "33-Tamil Nadu": the state of the customer's GSTIN, on an inter-state bill the chosen or the customer's state, else the store's. */
+    private function placeOfSupply(PosSale $sale): ?string
+    {
+        $customer = $sale->customer;
+        $ofGstin = GstStates::isGstin($customer?->gstin) ? GstStates::fromGstin($customer->gstin) : null;
+        $store = Store::find($sale->store_id, ['id', 'gstin', 'state', 'state_code']);
+        $chosen = $sale->igst && $sale->place_of_supply_state_id ? GstStates::code(SystemConfiguration::whereKey($sale->place_of_supply_state_id)->value('value')) : null;
+
+        return GstStates::label($ofGstin ?? ($sale->igst ? ($chosen ?? GstStates::code($customer?->state)) : null)
+            ?? GstStates::fromGstin($store?->gstin) ?? GstStates::code($store?->state_code) ?? GstStates::code($store?->state));
+    }
+
     public function destroy(int|string $id)
     {
         DB::transaction(function () use ($id) {
             // The bill is locked before anything is checked: a second cancel, or a return of the same bill, waits
             // here and then sees what the first one did.
-            $sale = PosSale::whereKey($id)->lockForUpdate()->first();
+            $sale = PosSale::with(['appliedReturn', 'items'])->whereKey($id)->lockForUpdate()->first();
             abort_unless((bool) $sale, 404, 'This bill was not found. It may be cancelled already.');
             // Cancelling restores every sold unit, so a bill that already had items returned would put those
             // units back twice (and leave the refund on the books). Return the rest of the bill instead.
@@ -877,6 +931,7 @@ class PosSaleController extends Controller
 
             // Services (stitching, alteration) took nothing from stock, so nothing goes back.
             $services = Product::whereIn('id', $sale->items->pluck('product_id'))->where('is_service', true)->pluck('id');
+            $productCosts = Product::whereIn('id', $sale->items->pluck('product_id'))->pluck('cost_price', 'id');
             foreach ($sale->items->whereNotIn('product_id', $services)->groupBy(fn ($item) => $item->product_id.':'.($item->variant_id ?: 0)) as $items) {
                 $item = $items->first();
                 $quantity = (float) $items->sum('quantity');
@@ -889,7 +944,8 @@ class PosSaleController extends Controller
                     delta: $quantity,
                     referenceType: 'POS_SALE',
                     referenceId: $sale->id,
-                    costPrice: $quantity > 0 ? $items->sum(fn ($line) => (float) $line->selling_price * (float) $line->quantity) / $quantity : 0,
+                    // Back at what the goods cost, as on a return.
+                    costPrice: $quantity > 0 ? $items->sum(fn ($line) => ((float) $line->cost_price ?: (float) $productCosts->get($line->product_id)) * (float) $line->quantity) / $quantity : 0,
                 );
 
                 // Undo whatever the sale did to the scanned barcode - a
@@ -917,8 +973,16 @@ class PosSaleController extends Controller
 
                 $creditEntry = CreditLedger::where('reference_type', 'POS_SALE')->where('reference_id', $sale->id)->first();
                 if ($customer && $creditEntry) {
-                    $customer->update(['current_balance' => (float) $customer->current_balance - (float) $creditEntry->debit]);
-                    $creditEntry->delete();
+                    // Only what is still owed on the bill comes off the balance. What Settlement collected came off it then.
+                    $owed = round(min((float) $creditEntry->debit, $sale->remaining_amount), 2);
+                    $customer->update(['current_balance' => round((float) $customer->current_balance - $owed, 2)]);
+                    if ($owed >= (float) $creditEntry->debit) {
+                        $creditEntry->delete();
+                    } elseif ($owed > 0) {
+                        CreditLedger::create(['customer_id' => $customer->id, 'reference_type' => 'POS_SALE_CANCEL', 'reference_id' => $sale->id,
+                            'debit' => 0, 'credit' => $owed, 'balance' => $customer->current_balance,
+                            'description' => "POS sale {$sale->invoice_no} cancelled", 'created_by' => auth()->id()]);
+                    }
                 }
             }
 
@@ -1023,7 +1087,7 @@ class PosSaleController extends Controller
         $from = $request->input('from') ?: now(BusinessDay::tz())->subDays(30)->toDateString();
         $to = $request->input('to') ?: BusinessDay::today();
 
-        $query = PosSale::with(['appliedReturn', 'settlement', 'customer', 'store', 'items.product', 'payments'])
+        $query = PosSale::with(['appliedReturn', 'settlement', 'customer', 'store', 'user:id,name', 'items.product', 'items.barcode:id,barcode', 'payments'])
             ->where('sale_date', '>=', BusinessDay::start($from))
             ->where('sale_date', '<=', BusinessDay::end($to));
 
@@ -1034,6 +1098,8 @@ class PosSaleController extends Controller
         $sales = $query->orderBy('sale_date')->orderBy('id')->get();
 
         $rows = [];
+        // The India day: the times are saved in UTC, so a bill made at 1 at night has the day before in them.
+        $dayOf = fn (PosSale $sale) => Carbon::parse($sale->sale_date ?? $sale->created_at)->setTimezone(BusinessDay::tz())->toDateString();
 
         switch ($mode) {
             case 'location_summary':
@@ -1143,7 +1209,7 @@ class PosSaleController extends Controller
                 break;
 
             case 'date_summary':
-                $grouped = $sales->groupBy(fn ($s) => substr($s->sale_date ?? $s->created_at, 0, 10));
+                $grouped = $sales->groupBy($dayOf);
                 $sNo = 1;
                 $totQty = 0;
                 $totDisc = 0;
@@ -1273,7 +1339,7 @@ class PosSaleController extends Controller
                 $targetSale = $sales->first(function ($s) use ($billNo) {
                     $inv = str_replace('SB/', '', $billNo);
 
-                    return $s->invoice_no == $billNo || $s->invoice_no == $inv || $s->id == $inv;
+                    return $s->invoice_no == $billNo || $s->invoice_no == $inv || $s->id == $inv || $s->bill_no === $billNo;
                 });
                 if ($targetSale) {
                     foreach ($targetSale->items as $idx => $item) {
@@ -1281,7 +1347,7 @@ class PosSaleController extends Controller
                             'id' => 'item_'.($item->id ?? $idx),
                             'bill_no' => $targetSale->invoice_no ?: $targetSale->id,
                             'sale_at' => $targetSale->sale_date ?? $targetSale->created_at,
-                            'barcode' => $item->barcode ?: ($item->product?->barcode ?: '-'),
+                            'barcode' => $item->barcode?->barcode ?: ($item->product?->barcode ?: '-'),
                             'product_name' => $item->product?->name ?: ($item->getAttribute('product_name') ?: '-'),
                             'qty' => (float) ($item->quantity ?? 1),
                             'price' => (float) ($item->selling_price ?? 0),
@@ -1296,15 +1362,15 @@ class PosSaleController extends Controller
 
             case 'day_metrics':
                 $day = $request->input('day') ?: $from;
-                $daySales = $sales->filter(fn ($s) => substr($s->sale_date ?? $s->created_at, 0, 10) === $day);
+                $daySales = $sales->filter(fn ($s) => $dayOf($s) === $day);
                 $billsCount = $daySales->count();
                 $qtySum = $daySales->sum(fn ($s) => $s->items->sum('quantity'));
-                $grossSum = $daySales->sum('sub_total');
+                $grossSum = $daySales->sum(fn ($s) => $s->subtotal + $s->discount_amount);
                 $discSum = $daySales->sum('discount_amount');
                 $taxSum = $daySales->sum('tax_amount');
                 $netSum = $daySales->sum('grand_total');
 
-                $cashColl = $daySales->sum(fn ($s) => $s->payments->where('payment_mode', 'CASH')->sum('amount'));
+                $cashColl = $daySales->sum(fn ($s) => $s->payments->where('payment_mode', 'CASH')->sum('amount') - $s->change_amount);
                 $cardColl = $daySales->sum(fn ($s) => $s->payments->where('payment_mode', 'CARD')->sum('amount'));
                 $upiColl = $daySales->sum(fn ($s) => $s->payments->where('payment_mode', 'UPI')->sum('amount'));
 
@@ -1338,7 +1404,7 @@ class PosSaleController extends Controller
     public function lastReceipt(Request $request)
     {
         $storeId = $this->resolveStoreId($request, 1);
-        $sale = PosSale::with(['appliedReturn', 'settlement', 'customer', 'items.product', 'payments'])
+        $sale = PosSale::with(['settlement', 'customer', 'user:id,name', ...self::RECEIPT])
             ->where('store_id', $storeId)
             ->latest('id')
             ->first();
@@ -1352,7 +1418,7 @@ class PosSaleController extends Controller
     public function lookupSale(Request $request)
     {
         $billNo = $request->input('bill_no') ?? $request->input('invoice_no');
-        $sale = PosSale::with(['appliedReturn', 'settlement', 'customer', 'items.product', 'payments'])
+        $sale = PosSale::with(['settlement', 'customer', 'user:id,name', ...self::RECEIPT])
             ->billNumber((string) $billNo)
             ->get();
         abort_if($sale->count() > 1, 422, 'Select a store before looking up this bill number.');

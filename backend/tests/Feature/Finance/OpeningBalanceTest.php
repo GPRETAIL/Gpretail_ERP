@@ -24,6 +24,7 @@ class OpeningBalanceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        ChartOfAccounts::flushCache(); // It remembers ledger ids, and the last test's ledgers are gone.
         $fixture = PosPerformanceFixture::create(1);
         $this->store = $fixture['store']->id;
         Sanctum::actingAs($fixture['user']);
@@ -90,10 +91,30 @@ class OpeningBalanceTest extends TestCase
         ])->assertOk()->json('data');
 
         $this->assertSame(2, $result['added']);
-        $this->assertSame(['Row 4: party not found'], $result['skipped']);
+        $this->assertSame(['Row 4: no customer, or more than one, has this name, phone or code'], $result['skipped']);
         $this->assertSame(-1200.0, $this->partyOpening('supplier', $this->supplier));
         $bills = $this->getJson('/api/opening-balances/bills?party_type=customer')->assertOk()->json('data');
         $this->assertSame('2026-04-15', $bills[0]['due_date']);
+    }
+
+    public function test_an_upload_reads_typed_amounts_and_skips_rows_it_cannot_be_sure_of(): void
+    {
+        $row = fn (array $change) => ['party_type' => 'Supplier', 'party' => 'TEMP Mill', 'bill_date' => '15-03-2026', 'amount' => 100, ...$change];
+        $result = $this->postJson('/api/opening-balances/bills/import', [
+            $row(['bill_no' => 'Y-1', 'amount' => '1,25,000.50']),
+            $row(['bill_no' => 'Y-2', 'party_type' => 'Vendor', 'amount' => 200]),
+            $row(['bill_no' => 'Y-3', 'party_type' => '']),
+            $row(['bill_no' => 'Y-4', 'party_type' => 'Suplier', 'party' => 'TEMP Ravi']),
+            $row(['bill_no' => 'Y-5', 'amount' => 'twelve']),
+            $row(['bill_no' => 'Y-6', 'due_date' => '01-01-2026']),
+            $row(['bill_no' => 'Y-7', 'due_date' => '31-02-2026']),
+        ])->assertOk()->json('data');
+
+        $this->assertSame(['Row 4: the party type must be Customer or Supplier', 'Row 5: the party type must be Customer or Supplier', 'Row 6: the amount "twelve" is not a number',
+            'Row 7: the due date is before the bill date', 'Row 8: the due date "31-02-2026" is not a valid date'], $result['skipped']);
+        $this->assertSame(2, $result['added']);
+        $this->assertSame(-125200.5, $this->partyOpening('supplier', $this->supplier));
+        $this->assertSame(0.0, $this->partyOpening('customer', $this->customer));
     }
 
     public function test_one_supplier_payment_settles_an_invoice_a_direct_purchase_and_an_opening_bill(): void

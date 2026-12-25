@@ -24,7 +24,7 @@ class WarehouseInventoryForm
         'fit_id', 'sleeve_id', 'type_id', 'material_id', 'color_id', 'tax_id'];
 
     private const DETAILS = 'company_name supplier_name product_name brand_name hsn_code buying_price p_tax discount item_value total
-        purchase_order serial_no batch_expiry invoice_workflow_status item_name colour_option multiple_price upload_barcode weight wastage working_charge';
+        purchase_order serial_no batch_expiry invoice_workflow_status item_name colour_option multiple_price upload_barcode weight wastage working_charge exp_margin s_tax';
 
     private const ROW_DETAILS = ['qty', 'cost', 'p_dis', 'margin_perc', 'margin', 'mrp', 'price', 'amount', 'selling_price', 'discount_perc', 'final_price'];
 

@@ -18,7 +18,7 @@ return [
             'tie_breaker' => 'id',
             'allowed_sorts' => ['id', 'name', 'code', 'barcode', 'sku', 'selling_price', 'created_at'],
             'groupable_columns' => [
-                'active' => ['column' => 'is_active'],
+                'active' => ['column' => 'is_active', 'labels' => ['No', 'Yes']],
                 'brand' => ['column' => 'brand_id', 'join' => ['table' => 'brands', 'foreign' => 'brand_id', 'local' => 'id'], 'label_from' => 'brands.name'],
                 'productGroup' => ['column' => 'category_id', 'join' => ['table' => 'categories', 'foreign' => 'category_id', 'local' => 'id'], 'label_from' => 'categories.name'],
                 'name' => ['column' => 'name'],
@@ -33,12 +33,12 @@ return [
                 'discountMode' => ['column' => 'discount_mode'],
                 'purchasePlanMode' => ['column' => 'purchase_plan_mode'],
                 'expectedGender' => ['column' => 'expected_gender'],
-                'dumping' => ['column' => 'dumping'],
-                'cess' => ['column' => 'cess'],
-                'dailyPrice' => ['column' => 'daily_price'],
-                'isCore' => ['column' => 'is_core'],
-                'excludeReward' => ['column' => 'exclude_reward'],
-                'autoPo' => ['column' => 'auto_po'],
+                'dumping' => ['column' => 'dumping', 'labels' => ['No', 'Yes']],
+                'cess' => ['column' => 'cess', 'labels' => ['No', 'Yes']],
+                'dailyPrice' => ['column' => 'daily_price', 'labels' => ['No', 'Yes']],
+                'isCore' => ['column' => 'is_core', 'labels' => ['No', 'Yes']],
+                'excludeReward' => ['column' => 'exclude_reward', 'labels' => ['No', 'Yes']],
+                'autoPo' => ['column' => 'auto_po', 'labels' => ['No', 'Yes']],
                 'createdBy' => ['column' => 'created_by'],
                 'updatedBy' => ['column' => 'updated_by'],
             ],
@@ -53,9 +53,14 @@ return [
                 'customerType' => ['column' => 'customer_type'],
                 'gender' => ['column' => 'gender'],
                 'supplyType' => ['column' => 'supply_type'],
-                'city' => ['column' => 'city'],
-                'state' => ['column' => 'state'],
-                'active' => ['column' => 'is_active'],
+                // Kept as the number of a Configuration entry; a typed city is its own name.
+                'customerCategory' => ['column' => 'customer_category_id', 'join' => ['table' => 'system_configurations', 'foreign' => 'customer_category_id', 'local' => 'id'], 'label_from' => 'system_configurations.value'],
+                'city' => ['column' => 'city', 'join' => ['table' => 'system_configurations', 'foreign' => 'city', 'local' => 'id'], 'label_from' => 'system_configurations.value'],
+                'district' => ['column' => 'district_id', 'join' => ['table' => 'system_configurations', 'foreign' => 'district_id', 'local' => 'id'], 'label_from' => 'system_configurations.value'],
+                'state' => ['column' => 'state_id', 'join' => ['table' => 'system_configurations', 'foreign' => 'state_id', 'local' => 'id'], 'label_from' => 'system_configurations.value'],
+                'country' => ['column' => 'country_id', 'join' => ['table' => 'system_configurations', 'foreign' => 'country_id', 'local' => 'id'], 'label_from' => 'system_configurations.value'],
+                'registeringAt' => ['column' => 'registering_at_id', 'join' => ['table' => 'system_configurations', 'foreign' => 'registering_at_id', 'local' => 'id'], 'label_from' => 'system_configurations.value'],
+                'active' => ['column' => 'is_active', 'labels' => ['No', 'Yes']],
             ],
         ],
         'suppliers' => [
@@ -68,8 +73,8 @@ return [
             // active suppliers (hardcoded where('is_active', true)), so grouping by it would
             // always resolve to a single all-true bucket.
             'groupable_columns' => [
-                'city_id' => ['column' => 'city'],
-                'state_id' => ['column' => 'state'],
+                'city_id' => ['column' => 'city', 'join' => ['table' => 'system_configurations', 'foreign' => 'city', 'local' => 'id'], 'label_from' => 'system_configurations.value'],
+                'state_id' => ['column' => 'state', 'join' => ['table' => 'system_configurations', 'foreign' => 'state', 'local' => 'id'], 'label_from' => 'system_configurations.value'],
                 'name' => ['column' => 'name'],
                 'code' => ['column' => 'code'],
             ],
@@ -81,9 +86,9 @@ return [
             'tie_breaker' => 'id',
             'allowed_sorts' => ['id', 'name', 'code', 'phone', 'created_at'],
             'groupable_columns' => [
-                'is_active' => ['column' => 'is_active'],
+                'is_active' => ['column' => 'is_active', 'labels' => ['No', 'Yes']],
                 'name' => ['column' => 'name'],
-                'department_id' => ['column' => 'department_id'],
+                'department_id' => ['column' => 'department_id', 'join' => ['table' => 'hr_departments', 'foreign' => 'department_id', 'local' => 'id'], 'label_from' => 'hr_departments.name'],
             ],
         ],
         'brands' => [
@@ -93,7 +98,7 @@ return [
             'tie_breaker' => 'id',
             'allowed_sorts' => ['id', 'name', 'created_at'],
             'groupable_columns' => [
-                'is_active' => ['column' => 'is_active'],
+                'is_active' => ['column' => 'is_active', 'labels' => ['No', 'Yes']],
                 'name' => ['column' => 'name'],
                 'code' => ['column' => 'code'],
             ],
@@ -124,7 +129,7 @@ return [
             'tie_breaker' => 'id',
             'allowed_sorts' => ['id', 'name', 'code', 'phone', 'email', 'created_at'],
             'groupable_columns' => [
-                'is_active' => ['column' => 'is_active'],
+                'is_active' => ['column' => 'is_active', 'labels' => ['No', 'Yes']],
                 'name' => ['column' => 'name'],
             ],
         ],
@@ -135,7 +140,7 @@ return [
             'tie_breaker' => 'id',
             'allowed_sorts' => ['id', 'name', 'code', 'phone', 'vehicle_no', 'created_at'],
             'groupable_columns' => [
-                'is_active' => ['column' => 'is_active'],
+                'is_active' => ['column' => 'is_active', 'labels' => ['No', 'Yes']],
                 'name' => ['column' => 'name'],
                 'contact_person' => ['column' => 'contact_person'],
             ],
@@ -145,7 +150,7 @@ return [
             'groupable_columns' => [
                 'name' => ['column' => 'value'],
                 'code' => ['column' => 'code'],
-                'is_active' => ['column' => 'is_active'],
+                'is_active' => ['column' => 'is_active', 'labels' => ['No', 'Yes']],
             ],
         ],
         'size_groups' => [
@@ -158,7 +163,7 @@ return [
             'groupable_columns' => [
                 'name' => ['column' => 'name'],
                 'code' => ['column' => 'code'],
-                'is_active' => ['column' => 'is_active'],
+                'is_active' => ['column' => 'is_active', 'labels' => ['No', 'Yes']],
             ],
         ],
         'sizes' => [
@@ -191,7 +196,7 @@ return [
             'allowed_sorts' => ['id', 'name', 'username', 'email', 'created_at'],
             'groupable_columns' => [
                 'name' => ['column' => 'name'],
-                'mobile_access' => ['column' => 'mobile_access'],
+                'mobile_access' => ['column' => 'mobile_access', 'labels' => ['No', 'Yes']],
                 'company' => ['column' => 'store_id', 'join' => ['table' => 'stores', 'foreign' => 'store_id', 'local' => 'id'], 'label_from' => 'stores.name'],
             ],
         ],
@@ -231,7 +236,7 @@ return [
             ],
             'pivotable_columns' => [
                 'store' => ['column' => 'store_id', 'join' => ['table' => 'stores', 'foreign' => 'store_id', 'local' => 'id'], 'label_from' => 'stores.name'],
-                'month' => ['column' => "DATE_FORMAT(pos_sales.sale_date, '%Y-%m')", 'raw' => true],
+                'month' => ['column' => 'sale_date', 'business_month' => true],
                 'payment_mode' => ['column' => 'payment_mode'],
             ],
         ],
@@ -270,7 +275,8 @@ return [
             'groupable_columns' => [
                 'company' => ['column' => 'company_name'],
                 'supplier' => ['column' => 'supplier_name'],
-                'status' => ['column' => 'status'],
+                // The status the list shows. `status` itself is COMPLETED on every purchase.
+                'status' => ['column' => 'invoice_workflow_status', 'labels' => ['invoice_completed' => 'Invoice Completed', 'temporary' => 'Temporary', 'invoice_progress' => 'Invoice Progress']],
                 'transport' => ['column' => 'transport_name'],
             ],
         ],
@@ -331,9 +337,8 @@ return [
             'default_order' => 'desc',
             'tie_breaker' => 'id',
             'allowed_sorts' => ['id', 'order_date', 'order_no', 'total_amount', 'created_at'],
-            // No 'supplier' groupable entry: customer_orders has no supplier_id column
-            // (never migrated -- leftover from the CI4 port; see CustomerOrder model).
             'groupable_columns' => [
+                'supplier' => ['column' => 'supplier_id', 'join' => ['table' => 'suppliers', 'foreign' => 'supplier_id', 'local' => 'id'], 'label_from' => 'suppliers.name'],
                 'status' => ['column' => 'status'],
                 'customerName' => ['column' => 'customer_id', 'join' => ['table' => 'customers', 'foreign' => 'customer_id', 'local' => 'id'], 'label_from' => 'customers.name'],
             ],

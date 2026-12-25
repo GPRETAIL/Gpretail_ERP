@@ -116,4 +116,23 @@ class ErrorAlertsTest extends TestCase
         $this->assertStringContainsString('1× Server: Scheduled task platform:notifications-sync failed (exit 1)',
             (string) Notification::withoutGlobalScopes()->where('type', 'SYSTEM_ERRORS')->latest('id')->value('message'));
     }
+
+    public function test_a_log_that_was_quiet_for_days_brings_only_its_new_errors(): void
+    {
+        $store = Store::create(['name' => 'Ops3', 'code' => 'OP3-'.Str::random(5), 'is_active' => true]);
+        User::factory()->create(['username' => 'admin-'.Str::random(6), 'role' => 'admin', 'store_id' => $store->id]);
+        $this->log('laravel.log', '[2026-11-12 09:00:00] production.ERROR: Old failure');
+        $this->artisan('ops:error-alerts')->assertSuccessful();
+
+        touch($this->logs.'/laravel.log', now()->subDays(3)->timestamp);
+        clearstatcache();
+        $this->artisan('ops:error-alerts')->assertSuccessful();
+        $this->log('laravel.log', '[2026-11-15 09:00:00] production.ERROR: New failure');
+        clearstatcache();
+        $this->artisan('ops:error-alerts')->assertSuccessful();
+
+        $message = (string) Notification::withoutGlobalScopes()->where('type', 'SYSTEM_ERRORS')->value('message');
+        $this->assertStringContainsString('New failure', $message);
+        $this->assertStringNotContainsString('Old failure', $message);
+    }
 }

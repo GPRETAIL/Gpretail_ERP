@@ -15,17 +15,18 @@ use App\Models\Size;
  */
 class VariantResolverService
 {
-    public function resolve(
+    /** The variant of these goods, if there is one yet. */
+    public function find(
         int $productId,
         ?int $brandId,
         ?string $sizeName,
         ?int $colorId,
         ?string $designNo,
-    ): ProductVariant {
+    ): ?ProductVariant {
         $sizeId = $this->resolveSizeId($sizeName);
         $designNo = $this->normalize($designNo);
 
-        $match = ProductVariant::where('product_id', $productId)
+        return ProductVariant::where('product_id', $productId)
             ->where(fn ($q) => $brandId ? $q->where('brand_id', $brandId) : $q->whereNull('brand_id'))
             ->where(fn ($q) => $sizeId ? $q->where('size_id', $sizeId) : $q->whereNull('size_id'))
             ->where(fn ($q) => $colorId ? $q->where('color_id', $colorId) : $q->whereNull('color_id'))
@@ -33,10 +34,21 @@ class VariantResolverService
                 ? $q->whereRaw('LOWER(TRIM(design_no)) = ?', [strtolower($designNo)])
                 : $q->whereNull('design_no'))
             ->first();
+    }
 
+    public function resolve(
+        int $productId,
+        ?int $brandId,
+        ?string $sizeName,
+        ?int $colorId,
+        ?string $designNo,
+    ): ProductVariant {
+        $match = $this->find($productId, $brandId, $sizeName, $colorId, $designNo);
         if ($match) {
             return $match;
         }
+        $sizeId = $this->resolveSizeId($sizeName);
+        $designNo = $this->normalize($designNo);
 
         // Saved with a placeholder, then named from its record number, which is the same on the cloud and on-prem.
         $placeholder = 'VAR-PENDING-'.str_replace('.', '', uniqid('', true));

@@ -14,6 +14,7 @@ use App\Services\Hr\StaffAppAccess;
 use App\Services\Platform\CounterClient;
 use App\Services\Platform\FailoverIdentity;
 use App\Services\Platform\LocalNodeRegistration;
+use App\Services\Platform\ManualSync;
 use App\Services\Platform\PlatformBootstrap;
 use App\Services\Platform\PlatformClient;
 use App\Services\Platform\RegisteredServerProbe;
@@ -43,18 +44,20 @@ class AuthController extends Controller
         $loginId = trim($request->input('email') ?? $request->input('username') ?? '');
         $password = (string) $request->input('password');
 
+        $user = User::where('username', $loginId)
+            ->orWhereRaw('LOWER(email) = ?', [strtolower($loginId)])
+            ->first();
+
         // Per account and address, plus an hourly cap per account: a guessing run spread over many
         // addresses still stops, while someone mistyping elsewhere can't lock the owner out for long.
-        $account = strtolower($loginId);
-        $limits = [["login:$account|{$request->ip()}", 8, 900], ["login:$account", 30, 3600]];
+        $limits = [];
+        foreach (FailedAttempts::names($user, $loginId) as $account) {
+            array_push($limits, ["login:$account|{$request->ip()}", 8, 900], ["login:$account", 30, 3600]);
+        }
         if ($wait = FailedAttempts::lockedFor($limits)) {
             return response()->json(['success' => false, 'message' => FailedAttempts::message('sign-in attempts for this account', $wait)], 429)
                 ->header('Retry-After', (string) $wait);
         }
-
-        $user = User::where('username', $loginId)
-            ->orWhereRaw('LOWER(email) = ?', [strtolower($loginId)])
-            ->first();
 
         if (! $user && ! PlatformActivation::current()?->activated) {
             $setup = app(PlatformBootstrap::class)->issue(strtolower($loginId), $password);
@@ -445,7 +448,7 @@ class AuthController extends Controller
     private function startManualSync(Request $request, string $kind)
     {
         $node = $this->onPremNodeForAdmin($request);
-        $manual = app(\App\Services\Platform\ManualSync::class);
+        $manual = app(ManualSync::class);
         if (config('sync.manual_inline')) {
             $result = $manual->run($kind, $node);
             if (! $result['ok'] && ($result['busy'] ?? false)) {
@@ -610,7 +613,7 @@ class AuthController extends Controller
             'users_synced' => (int) $node->users_synced,
             'id_slot' => $node->id_slot,
             'sync_paused' => (bool) $node->sync_paused,
-            'manual_sync' => \App\Services\Platform\ManualSync::lastResult(),
+            'manual_sync' => ManualSync::lastResult(),
             'id_drift_count' => (int) $node->id_drift_count,
             'last_heartbeat_at' => optional($node->last_heartbeat_at)->toIso8601String(),
             'handshake' => $onPrem && $node->enabled ? app(LocalNodeRegistration::class)->handshakeState($node) : null,

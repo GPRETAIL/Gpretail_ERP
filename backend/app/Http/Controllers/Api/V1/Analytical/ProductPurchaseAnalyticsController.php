@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Analytical;
 
 use App\Http\Controllers\Controller;
 use App\Services\Tenancy\StoreQuery;
+use App\Support\GroupAggregationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -108,46 +109,11 @@ class ProductPurchaseAnalyticsController extends Controller
             ->groupBy("u.{$rowDim}", "u.{$colDim}")
             ->get();
 
-        $cells = [];
-        foreach ($cellRows as $cell) {
-            $cells[(string) $cell->row_value][(string) $cell->col_value] = (float) $cell->measure_value;
-        }
+        $whole = DB::query()->fromSub($buildUnified(), 'u')
+            ->selectRaw("{$measureExpr} as measure_value, ".GroupAggregationService::distinctSql("u.{$rowDim}").' as row_count, '.GroupAggregationService::distinctSql("u.{$colDim}").' as col_count')
+            ->first();
 
-        $entry = fn ($row) => [
-            'key' => (string) $row->dim_value,
-            'value' => $row->dim_value,
-            'label' => $row->dim_label !== null ? (string) $row->dim_label : (string) $row->dim_value,
-        ];
-        $rows = $topRows->map($entry)->values();
-        $columns = $topCols->map($entry)->values();
-
-        $rowTotals = [];
-        $colTotals = [];
-        $grandTotal = 0.0;
-        foreach ($rows as $r) {
-            $sum = 0.0;
-            foreach ($columns as $c) {
-                $v = $cells[$r['key']][$c['key']] ?? 0.0;
-                $sum += $v;
-                $colTotals[$c['key']] = ($colTotals[$c['key']] ?? 0.0) + $v;
-            }
-            $rowTotals[$r['key']] = round($sum, 2);
-            $grandTotal += $sum;
-        }
-        foreach ($colTotals as $key => $value) {
-            $colTotals[$key] = round($value, 2);
-        }
-
-        return response()->json([
-            'success' => true,
-            'rows' => $rows,
-            'columns' => $columns,
-            'cells' => $cells,
-            'rowTotals' => $rowTotals,
-            'colTotals' => $colTotals,
-            'grandTotal' => round($grandTotal, 2),
-            'meta' => $meta,
-        ]);
+        return response()->json(['success' => true, ...GroupAggregationService::pivot($topRows, $topCols, $cellRows, $whole), 'meta' => $meta]);
     }
 
     /**
@@ -223,8 +189,8 @@ class ProductPurchaseAnalyticsController extends Controller
             ->selectRaw("
                 dpi.product_id as product_id,
                 p1.name as product_label,
-                COALESCE(CAST(dp.supplier_id AS CHAR), CONCAT('legacy:', dp.supplier_name)) as supplier_key,
-                COALESCE(s1.name, CONCAT(dp.supplier_name, ' (unmatched)')) as supplier_label,
+                COALESCE(CAST(dp.supplier_id AS CHAR), CONCAT('legacy:', COALESCE(dp.supplier_name, ''))) as supplier_key,
+                COALESCE(s1.name, CONCAT(dp.supplier_name, ' (unmatched)'), '(No supplier)') as supplier_label,
                 dpi.quantity as qty,
                 COALESCE(dpi.cost, dpi.cost_price, 0) * COALESCE(dpi.qty, dpi.quantity, 0) - COALESCE(dpi.discount, 0) + COALESCE(dpi.tax_amount, 0) as line_total
             ");

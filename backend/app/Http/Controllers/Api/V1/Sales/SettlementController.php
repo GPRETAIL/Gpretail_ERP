@@ -9,6 +9,7 @@ use App\Models\PosPayment;
 use App\Models\PosSale;
 use App\Models\Settlement;
 use App\Services\Documents\DocumentNumberService;
+use App\Services\Pos\PosCounter;
 use App\Services\Sales\BusinessDate;
 use App\Support\PaginationService;
 use App\Support\WholeList;
@@ -24,7 +25,7 @@ class SettlementController extends Controller
     public function index(Request $request)
     {
         $storeId = $request->header('X-Company-Scope-Id');
-        $query = Settlement::with('settler')
+        $query = Settlement::with('settler:id,name')
             ->when($storeId && $storeId !== 'all', fn ($q) => $q->where('store_id', $storeId));
 
         if ($request->filled('search')) {
@@ -88,7 +89,7 @@ class SettlementController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Daily settlement recorded successfully',
-            'data' => $settlement->load('settler'),
+            'data' => $settlement->load('settler:id,name'),
         ], 201);
     }
 
@@ -109,7 +110,7 @@ class SettlementController extends Controller
         $request->validate(['status' => 'sometimes|in:open,unsettled,credit,canceled,cancelled,all']);
         $status = $request->input('status', 'open');
 
-        $query = PosSale::with(['customer', 'payments', 'appliedReturn', 'settlement', 'user'])
+        $query = PosSale::with(['customer', 'payments', 'appliedReturn', 'settlement', 'user:id,name'])
             ->whereIn('store_id', $request->attributes->get('store_context_ids', []));
 
         if (in_array($status, ['canceled', 'cancelled'], true)) {
@@ -154,7 +155,7 @@ class SettlementController extends Controller
 
     public function getBill(Request $request, $billNo)
     {
-        $sale = PosSale::with(['customer', 'payments', 'items.product', 'appliedReturn', 'settlement', 'user'])
+        $sale = PosSale::with(['customer', 'payments', 'items.product', 'appliedReturn', 'settlement', 'user:id,name'])
             ->billNumber((string) $billNo)
             ->whereIn('store_id', $request->attributes->get('store_context_ids', []))
             ->get();
@@ -223,11 +224,13 @@ class SettlementController extends Controller
                 throw ValidationException::withMessages(['payment' => 'Select the card type or UPI provider.']);
             }
             $change = round($cash + $card + $upi - $due, 2);
+            // Kept on the settlement: the cash belongs to this counter's drawer even if its user moves to another counter later.
+            $counter = PosCounter::find($request->user()->counter_id, $storeId);
             $settlement = Settlement::create([
                 'store_id' => $storeId, 'batch_no' => DocumentNumberService::resolve($request, $storeId, 'SETTLE'),
                 'settlement_date' => BusinessDate::today()->toDateString(), 'total_sales' => $due,
                 'cash_total' => $cash - $change, 'card_total' => $card, 'upi_total' => $upi,
-                'credit_total' => 0, 'settled_by' => $request->user()->id,
+                'credit_total' => 0, 'settled_by' => $request->user()->id, 'counter_id' => $counter?->id,
             ]);
             $remaining = ['CARD' => $card, 'UPI' => $upi, 'CASH' => $cash - $change];
             foreach ($bills as $bill) {
@@ -255,7 +258,7 @@ class SettlementController extends Controller
             }
 
             return response()->json(['success' => true, 'data' => [
-                ...$settlement->toArray(), 'settlement_no' => $settlement->batch_no, 'settled_at' => now()->toIso8601String(),
+                ...$settlement->toArray(), 'settlement_no' => $settlement->batch_no, 'counter_name' => $counter->value ?? $counter?->config_value, 'settled_at' => now()->toIso8601String(),
                 'net_amount' => $due, 'received_amount' => $cash + $card + $upi, 'return_amount' => $change,
                 'cash_amount' => $cash - $change, 'card_amount' => $card, 'upi_amount' => $upi,
             ]], 201);

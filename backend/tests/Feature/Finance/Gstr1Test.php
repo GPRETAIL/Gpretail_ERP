@@ -134,6 +134,51 @@ class Gstr1Test extends TestCase
         $this->assertSame(['Invoices for outward supply', 'Credit note'], array_column($data['docs'], 'nature'));
     }
 
+    /** A dealer bill's tax line, discount and charge are in the return as they are in the books. */
+    public function test_a_dealer_bill_is_reported_with_its_own_tax_line_discount_and_charge(): void
+    {
+        $dealer = $this->customer('Karnataka Dealer', '29AAACK1234M1Z2');
+        DB::table('customers')->where('id', $dealer)->update(['store_id' => $this->store]);
+        $gst18 = DB::table('taxes')->insertGetId(['name' => 'GST 18', 'code' => 'G18X', 'store_id' => $this->store, 'rate' => 18, 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+        $line = fn (int $index, float $price, float $tax) => ['barcodeId' => $this->fixture['items'][$index]['barcodeId'], 'qty' => 1, 'price' => $price, 'tax' => $tax, 'discount' => 0];
+        $bill = ['customerId' => $dealer, 'addlDiscount' => 50, 'addlCharge' => 30, 'taxLines' => [['taxTypeId' => $gst18, 'taxValue' => 100, 'taxDiscount' => 0]]];
+        $first = $this->postJson('/api/dealer-invoices', $bill + ['items' => [$line(0, 600, 18), $line(1, 400, 18)]])->assertCreated()->json('data.id');
+
+        $report = $this->gstr1();
+        $this->assertCount(1, $report['b2b']);
+        $this->assertEquals([1178, 980, 198], [$report['b2b'][0]['doc_value'], $report['b2b'][0]['taxable'], $report['b2b'][0]['igst']]);
+        $this->assertEqualsCanonicalizing([588, 392], collect($report['hsn_b2b'])->pluck('taxable')->all());
+        $number = DB::table('dealer_invoices')->where('id', $first)->value('invoice_no');
+        $this->assertSame(preg_replace('/^.*-20(\d{6}-)/', 'D$1', $number), $report['b2b'][0]['doc_no']);
+        $this->assertNotEmpty(collect($report['warnings'])->filter(fn ($text) => str_contains($text, $report['b2b'][0]['doc_no'])));
+        $threeB = $this->getJson('/api/gst/gstr3b?month=2026-11')->assertOk()->json('data');
+        $this->assertEquals([980, 198], [$threeB['outward']['taxable']['taxable'], $threeB['outward']['taxable']['igst']]);
+
+        // GST only on the bill, not on its items: the bill's rate is reported, and there is nothing to warn about.
+        $this->postJson('/api/dealer-invoices', ['customerId' => $dealer, 'taxLines' => [['taxTypeId' => $gst18, 'taxValue' => 1000, 'taxDiscount' => 0]],
+            'items' => [$line(0, 600, 0), $line(1, 400, 0)]])->assertCreated();
+        $second = collect($this->gstr1()['b2b'])->firstWhere('doc_value', 1180);
+        $this->assertEquals([18, 1000, 180], [$second['rate'], $second['taxable'], $second['igst']]);
+        $books = DB::table('voucher_lines as l')->join('vouchers as v', 'v.id', '=', 'l.voucher_id')->join('ledger_accounts as a', 'a.id', '=', 'l.ledger_account_id')
+            ->where('v.source_type', 'dealer_invoice')->where('a.name', 'like', 'Output%')->sum('l.credit');
+        $this->assertEquals($books, $this->gstr1()['summary']['total']['tax']);
+    }
+
+    /** The month is the India month, like in the books, and bills carry the number the customer has. */
+    public function test_a_bill_just_after_midnight_belongs_to_the_new_month_and_shows_its_printed_number(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-30 18:30:00')); // 1 December 00:00 in India.
+        $sale = $this->sale(0, 1, 5, ['customerId' => $this->customer('Karnataka Traders', '29AAACK1234M1Z2'), 'igst' => true]);
+
+        $this->assertSame([], $this->gstr1()['b2b']);
+        $december = $this->getJson('/api/gst/gstr1?month=2026-12')->assertOk()->json('data');
+        $bill = DB::table('pos_sales')->where('id', $sale['id'])->value('invoice_no');
+        $this->assertSame(['2026-12-01', preg_replace('/^.*-20(\d{6}-)/', '$1', $bill)], [$december['b2b'][0]['doc_date'], $december['b2b'][0]['doc_no']]);
+        $this->assertLessThanOrEqual(16, strlen($december['b2b'][0]['doc_no']));
+        $this->assertSame([1, $december['b2b'][0]['doc_no']], [$december['docs'][0]['total'], $december['docs'][0]['from']]);
+        $this->assertEquals(100, $this->getJson('/api/gst/gstr3b?month=2026-12')->assertOk()->json('data.outward.taxable.taxable'));
+    }
+
     public function test_cancelled_bills_are_left_out_but_counted_in_documents_issued(): void
     {
         $this->sale(0, 1, 5);

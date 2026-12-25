@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\HasMasterDetails;
+use App\Services\Forms\TransportPapers;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -91,7 +92,20 @@ class TransportEntry extends Model
             }
         }
 
+        // The issue and receipt pages read their fields from the entry itself.
+        foreach (['issues', 'receipts'] as $relation) {
+            if ($this->relationLoaded($relation) && $paper = $this->$relation->last()) {
+                $data = [...$data, ...TransportPapers::flat($paper)];
+            }
+        }
+
         return $data;
+    }
+
+    /** @return HasMany<TransportEntryAttachment, $this> */
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(TransportEntryAttachment::class);
     }
 
     /** @return HasMany<TransportIssue, $this> */

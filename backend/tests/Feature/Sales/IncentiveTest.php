@@ -184,4 +184,14 @@ class IncentiveTest extends TestCase
         $this->getJson('/api/incentives/report?month='.now()->format('Y-m'))->assertForbidden();
         $this->postJson('/api/incentives/rules', ['type' => 'item', 'name' => 'x', 'basis' => 'percent', 'value' => 1, 'scope_type' => 'all'])->assertForbidden();
     }
+
+    public function test_the_form_offers_departments_and_not_shifts_or_floors(): void
+    {
+        $department = $this->department('Sarees');
+        DB::table('hr_departments')->where('id', $department)->update(['configuration_type' => 'department']);
+        $this->department('Old department'); // saved before the type was kept
+        DB::table('hr_departments')->where('id', $this->department('Day shift'))->update(['configuration_type' => 'shift']);
+
+        $this->assertSame(['Old department', 'Sarees'], array_column($this->getJson('/api/incentives/options')->assertOk()->json('data.departments'), 'name'));
+    }
 }

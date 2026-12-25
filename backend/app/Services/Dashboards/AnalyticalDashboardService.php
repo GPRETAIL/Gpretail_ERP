@@ -2,10 +2,10 @@
 
 namespace App\Services\Dashboards;
 
+use App\Services\Tenancy\StoreQuery;
 use App\Support\BusinessDay;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
-use App\Services\Tenancy\StoreQuery;
 
 /**
  * Analytical tab of the main Dashboard. Deliberately lighter-weight than
@@ -20,27 +20,6 @@ use App\Services\Tenancy\StoreQuery;
  */
 class AnalyticalDashboardService
 {
-    protected function resolveStoreId(array $filters, $user): ?int
-    {
-        $role = strtolower((string) ($user->role ?? ''));
-        $isSuperAdmin = in_array($role, ['super_admin', 'superadmin'], true);
-
-        if (! empty($filters['warehouse_id']) || ! empty($filters['store_id'])) {
-            $requestedStoreId = (int) ($filters['warehouse_id'] ?? $filters['store_id']);
-            if ($isSuperAdmin) {
-                return $requestedStoreId;
-            }
-
-            return (int) ($user?->store_id ?: $user?->company_id ?: $requestedStoreId);
-        }
-
-        if (! $isSuperAdmin) {
-            return (int) ($user?->store_id ?: $user?->company_id ?: 0) ?: null;
-        }
-
-        return null;
-    }
-
     protected function resolveDateRange(array $filters): array
     {
         $from = ! empty($filters['date_from']) ? Carbon::parse($filters['date_from'])->startOfDay() : null;
@@ -51,7 +30,7 @@ class AnalyticalDashboardService
 
     public function getDashboardData(array $filters, $user): array
     {
-        $storeId = $this->resolveStoreId($filters, $user);
+        $storeId = DashboardFigures::storeId($filters);
         [$from, $to] = $this->resolveDateRange($filters);
 
         $summary = $this->getSummary($storeId);

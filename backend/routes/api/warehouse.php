@@ -17,9 +17,11 @@ use Illuminate\Support\Facades\Route;
 Route::get('transport-entries/next-lr-number', [TransportEntryController::class, 'nextLrNumber']);
 Route::get('transport-entries/duplicates', [TransportEntryController::class, 'duplicates']);
 Route::post('transport-entries/{id}/attachments', [TransportEntryController::class, 'storeAttachment']);
+Route::get('transport-entries/attachments/{attId}', [TransportEntryController::class, 'downloadAttachment']);
 Route::delete('transport-entries/attachments/{attId}', [TransportEntryController::class, 'destroyAttachment']);
 Route::get('transport-entries/next-issue-number', [TransportEntryController::class, 'nextIssueNumber']);
 Route::get('transport-entries/next-receipt-number', [TransportEntryController::class, 'nextReceiptNumber']);
+Route::get('transport-entries/issues', [TransportEntryController::class, 'issues']);
 Route::get('transport-entries/grouped', [TransportEntryController::class, 'groupedSummary']);
 Route::apiResource('transport-entries', TransportEntryController::class);
 

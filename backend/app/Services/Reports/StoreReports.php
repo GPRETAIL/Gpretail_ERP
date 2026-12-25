@@ -25,6 +25,9 @@ class StoreReports
 {
     public const REPORTS = ['stock_aging', 'shelf_period', 'stock_audit', 'loyalty_redemptions', 'incentives', 'gift_credit_issues', 'gift_credit_uses', 'coupon_issues', 'coupon_uses', 'gift_issues'];
 
+    /** Tabs of Sales Reports only, not offered in the Scheduler. */
+    public const PAGE_REPORTS = ['cancelled_bills', 'credit_collections'];
+
     /**
      * Reports for people who may export reports, and not offered in the Scheduler: the Scheduler's own delivery history
      * (it lists recipients' email addresses, and a log of the log would only repeat itself).
@@ -47,7 +50,23 @@ class StoreReports
             'stock_audit' => $this->stockAudit(),
             'loyalty_redemptions' => $this->loyaltyRedemptions(),
             'incentives' => $this->incentives(),
+            'cancelled_bills' => CancelledDocuments::bills(request()->attributes->get('store_context_ids', [])),
+            'credit_collections' => $this->creditCollections(),
         };
+    }
+
+    /** Money received on credit bills, payment by payment: at billing, or later when the customer paid. */
+    private function creditCollections(): Collection
+    {
+        return StoreQuery::table('pos_sales as s')->where('s.is_credit', true)
+            ->where(fn ($q) => $q->whereNull('s.status')->orWhereNotIn('s.status', ['CANCELLED', 'CANCELED']))
+            ->join('pos_payments as p', 'p.pos_sale_id', '=', 's.id')->where('p.amount', '>', 0)->where('p.payment_mode', '!=', 'CREDIT')
+            ->leftJoin('customers as c', 'c.id', '=', 's.customer_id')
+            ->select('p.id', 'p.created_at', 'p.payment_mode', 'p.amount', 'p.reference_no', 's.invoice_no', 's.sale_date', 's.grand_total', 's.paid_amount', 'c.name', 'c.phone')
+            ->orderByDesc('p.id')->pipe(fn ($q) => WholeList::capped($q, 10000))
+            ->map(fn ($row) => ['id' => $row->id, 'received_at' => CarbonImmutable::parse($row->created_at)->toIso8601String(), 'bill_no' => (new PosSale)->forceFill(['invoice_no' => $row->invoice_no])->bill_no,
+                'sale_date' => CarbonImmutable::parse($row->sale_date)->toIso8601String(), 'customer_name' => $row->name ?? '-', 'customer_mobile' => $row->phone ?? '-', 'payment_mode' => $row->payment_mode,
+                'reference_no' => $row->reference_no ?: '-', 'received' => (float) $row->amount, 'bill_amount' => (float) $row->grand_total, 'balance' => max(0, round($row->grand_total - $row->paid_amount, 2))]);
     }
 
     /** Stock still on the shelf, batch by batch (FIFO receipts), with how long each has been there. */

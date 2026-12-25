@@ -6,7 +6,9 @@ use App\Models\PosSale;
 use App\Models\PosSaleItem;
 use App\Models\Product;
 use App\Models\Store;
+use App\Models\Supplier;
 use App\Models\User;
+use App\Services\Accounting\LedgerPoster;
 use App\Services\Dashboards\SettingsDashboardService;
 use App\Services\Dashboards\StoreDashboardService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -61,10 +63,11 @@ class DashboardControllerTest extends TestCase
             'selling_price' => 500, 'is_active' => true,
         ]);
 
-        // Stock: one low-stock row (qty 3, <= 5) and one healthy row (qty 100).
+        // Stock: one row under its reorder level of 5 (qty 3) and one healthy row (qty 100).
+        $widgetA->update(['min_stock' => 5]);
         DB::table('stocks')->insert([
-            ['store_id' => $this->store->id, 'product_id' => $widgetA->id, 'quantity' => 3, 'created_at' => now(), 'updated_at' => now()],
-            ['store_id' => $this->store->id, 'product_id' => $widgetB->id, 'quantity' => 100, 'created_at' => now(), 'updated_at' => now()],
+            ['store_id' => $this->store->id, 'product_id' => $widgetA->id, 'quantity' => 3, 'available_quantity' => 3, 'created_at' => now(), 'updated_at' => now()],
+            ['store_id' => $this->store->id, 'product_id' => $widgetB->id, 'quantity' => 100, 'available_quantity' => 100, 'created_at' => now(), 'updated_at' => now()],
         ]);
 
         // Four sales inside the date range, one of each settlement bucket the endpoint reports.
@@ -260,7 +263,7 @@ class DashboardControllerTest extends TestCase
         $res = $this->fetchOverview();
         $res->assertOk();
 
-        // 3 + 100 total quantity; only the qty=3 row is <= 5.
+        // 3 + 100 total quantity; only the qty=3 row is at or under its reorder level.
         $res->assertJsonPath('data.overview.total_stock_qty', 103);
         $res->assertJsonPath('data.overview.low_stock_alerts', 1);
     }
@@ -290,13 +293,77 @@ class DashboardControllerTest extends TestCase
         $this->assertEquals(500.0, $rows['card']['values'][$colKey]);
         $this->assertEquals(300.0, $rows['upi']['values'][$colKey]);
         $this->assertEquals(200.0, $rows['credit']['values'][$colKey]);
-        // Returns and discounts are reported as negative adjustments.
         $this->assertEquals(-100.0, $rows['return']['values'][$colKey]);
-        // 50 + 0 + 10 + 0 = 60
+        // 50 + 0 + 10 + 0 = 60. Shown, but not taken off again: a bill's amount is already after discount.
         $this->assertEquals(-60.0, $rows['discount']['values'][$colKey]);
 
-        // Grand total across every row = 1000+500+300+200-100-60 = 1840
-        $this->assertEquals(1840.0, $res->json('data.tables.settlementDetails.grandTotal'));
+        // Bills less returns = 1000+500+300+200-100 = 1900
+        $this->assertEquals(1900.0, $res->json('data.tables.settlementDetails.grandTotal'));
+        $this->assertEquals(1900.0, $res->json('data.tables.settlementDetails.columnTotals.'.$colKey));
+    }
+
+    public function test_settlement_details_count_a_split_bill_under_each_payment(): void
+    {
+        $bill = fn (string $no, float $total, array $payments, array $extra = []) => tap(PosSale::create(['store_id' => $this->store->id, 'user_id' => $this->user->id,
+            'invoice_no' => $no, 'sale_date' => $this->from, 'grand_total' => $total, 'total_qty' => 1, 'payment_mode' => 'CASH', 'status' => 'PAID', ...$extra]),
+            fn ($sale) => DB::table('pos_payments')->insert(array_map(fn ($mode, $amount) => ['pos_sale_id' => $sale->id, 'payment_mode' => $mode, 'amount' => $amount], array_keys($payments), $payments)));
+        $bill('SPLIT', 1000, ['CASH' => 300, 'UPI' => 500, 'GIFT_VOUCHER' => 200]);
+        $bill('CHANGE', 420, ['CASH' => 500], ['change_amount' => 80]);
+        $bill('PART-PAID', 600, ['CARD' => 250], ['is_credit' => true, 'status' => 'CREDIT', 'payment_mode' => 'CREDIT']);
+
+        $table = $this->fetchOverview()->assertOk()->json('data.tables.settlementDetails');
+        $totals = collect($table['rows'])->pluck('total', 'key')->map(fn ($total) => (float) $total);
+        $this->assertSame([1720.0, 750.0, 800.0, 200.0, 550.0], [$totals['cash'], $totals['card'], $totals['upi'], $totals['gift_voucher'], $totals['credit']]);
+        $this->assertEquals(2000 + 1000 + 420 + 600 - 100, $table['grandTotal']);
+
+        $modes = collect($this->getJson('/api/v1/sales/dashboard?date_from='.$this->from->toDateString().'&date_to='.$this->to->toDateString())->assertOk()->json('data.payment_breakdown'))->keyBy('mode');
+        $this->assertEquals([800, 2], [$modes['UPI']['amount'], $modes['UPI']['bills']]);
+    }
+
+    public function test_every_tab_shows_the_chosen_store_and_all_the_users_stores_otherwise(): void
+    {
+        $second = Store::create(['name' => 'Second branch', 'code' => 'SECOND']);
+        PosSale::create(['store_id' => $second->id, 'user_id' => $this->user->id, 'invoice_no' => 'BRANCH-1', 'sale_date' => $this->from,
+            'grand_total' => 700, 'total_qty' => 1, 'payment_mode' => 'CASH', 'status' => 'COMPLETED']);
+        $this->user->update(['store_id' => null]);
+        Sanctum::actingAs($this->user->fresh());
+        $dates = 'date_from='.$this->from->toDateString().'&date_to='.$this->to->toDateString();
+        $sales = fn (array $header) => $this->getJson("/api/v1/sales/dashboard?{$dates}", $header)->assertOk();
+        $sales([])->assertJsonPath('data.summary.range_sales_amount', 2700)->assertJsonCount(2, 'data.stores');
+        $sales(['X-Company-Scope-Id' => (string) $second->id])->assertJsonPath('data.summary.range_sales_amount', 700);
+        $this->getJson("/api/v1/store/dashboard?{$dates}")->assertOk()
+            ->assertJsonPath('data.summary.total_stores', 2)->assertJsonPath('data.summary.consolidated_sales_range', 2700);
+    }
+
+    public function test_the_hourly_chart_uses_india_time(): void
+    {
+        PosSale::query()->delete();
+        $this->travelTo(Carbon::parse('2026-01-12 12:39', 'Asia/Kolkata'));
+        PosSale::create(['store_id' => $this->store->id, 'user_id' => $this->user->id, 'invoice_no' => 'NOON', 'sale_date' => now(),
+            'grand_total' => 250, 'total_qty' => 1, 'payment_mode' => 'CASH', 'status' => 'PAID']);
+        $points = collect($this->fetchOverview()->assertOk()->json('data.charts.hourlySales.points'))->where('bills', '>', 0)->values();
+        $this->assertSame('12 PM', $points[0]['label']);
+    }
+
+    public function test_the_finance_tab_shows_what_the_accounts_say_is_owed(): void
+    {
+        $supplier = Supplier::create(['company_id' => $this->store->id, 'name' => 'Surat Fabrics', 'code' => 'SUR']);
+        DB::table('purchase_invoices')->insert(['store_id' => $this->store->id, 'supplier_id' => $supplier->id, 'invoice_no' => 'SF-1', 'invoice_date' => '2026-01-10',
+            'grand_total' => 6300, 'paid_amount' => 0, 'payment_status' => 'UNPAID', 'status' => 'COMPLETED', 'created_at' => now(), 'updated_at' => now()]);
+        LedgerPoster::post('purchase_invoice', (int) DB::table('purchase_invoices')->value('id'));
+        $data = $this->withHeader('X-Company-Scope-Id', (string) $this->store->id)->getJson('/api/v1/finance/dashboard?date_from=2026-01-10&date_to=2026-01-12')->assertOk()->json('data');
+        $this->assertEquals([6300, 6300], [$data['summary']['payables_outstanding'], $data['summary']['purchase_value_range']]);
+        $this->assertEquals(['Surat Fabrics', 6300], [$data['top_payables'][0]['supplier_name'], $data['top_payables'][0]['outstanding']]);
+        $this->assertNull(collect($data['action_required'])->firstWhere('key', 'pending_returns'));
+    }
+
+    public function test_the_warehouse_tab_shows_no_figure_that_was_not_measured(): void
+    {
+        DB::table('stock_transactions')->insert(['store_id' => $this->store->id, 'product_id' => Product::first()->id, 'type' => 'OUT', 'quantity' => 4, 'reference_type' => 'POS_SALE',
+            'before_qty' => 10, 'after_qty' => 6, 'created_at' => '2026-01-11 08:00:00', 'updated_at' => '2026-01-11 08:00:00']);
+        $data = $this->withHeader('X-Company-Scope-Id', (string) $this->store->id)->getJson('/api/v1/warehouse/dashboard?date_from=2026-01-10&date_to=2026-01-12')->assertOk()->json('data');
+        $this->assertSame(['stock_accuracy' => null], $data['performance']);
+        $this->assertEquals(4, collect($data['charts']['stock_movement'])->sum('outgoing'));
     }
 
     public function test_overview_query_count_does_not_scale_with_store_count(): void

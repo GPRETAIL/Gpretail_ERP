@@ -12,6 +12,7 @@ use App\Services\Hr\StaffAppAccess;
 use App\Services\Masters\SafeDelete;
 use App\Services\Tenancy\BusinessPermissions;
 use App\Services\Tenancy\StoreContext;
+use App\Support\ColumnFilters;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use App\Support\WholeList;
@@ -59,27 +60,7 @@ class EmployeeController extends Controller
             });
         }
 
-        if ($request->filled('column_filters')) {
-            $filters = json_decode($request->input('column_filters'), true) ?? [];
-            $allowed = ['code', 'name', 'phone', 'email', 'is_active', 'department_id'];
-            foreach ($filters as $filter) {
-                $col = $filter['field'] ?? null;
-                $op = $filter['operator'] ?? 'contains';
-                $val = $filter['value'] ?? '';
-                if (! $col || ! in_array($col, $allowed)) {
-                    continue;
-                }
-                match ($op) {
-                    'equals' => $query->where($col, $val),
-                    'not_equals' => $query->where($col, '!=', $val),
-                    'starts' => $query->where($col, 'like', "{$val}%"),
-                    'ends' => $query->where($col, 'like', "%{$val}"),
-                    'blank' => $query->where(fn ($q) => $q->whereNull($col)->orWhere($col, '')),
-                    'not_blank' => $query->whereNotNull($col)->where($col, '!=', ''),
-                    default => $query->where($col, 'like', "%{$val}%"),
-                };
-            }
-        }
+        ColumnFilters::apply($query, $request->input('column_filters'), ['code', 'name', 'phone', 'email', 'is_active', 'department_id']);
 
         return $query;
     }

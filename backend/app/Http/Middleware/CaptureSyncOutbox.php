@@ -4,7 +4,9 @@ namespace App\Http\Middleware;
 
 use App\Models\StoreLocalNode;
 use App\Models\SyncOutboxEvent;
+use App\Services\Platform\SyncApprovals;
 use App\Services\Platform\SyncIds;
+use App\Services\Platform\SyncSecrets;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -42,6 +44,9 @@ class CaptureSyncOutbox
         'connector/',
     ];
 
+    /** Never replayed either: they send a message, which must go out once. A bill paid with points carries the customer's OTP approval (SyncApprovals). */
+    private const SENDS_MESSAGE = ['/loyalty-redeem/*', '/messaging-settings/*/test', '/report-schedules/*/send-now'];
+
     /** A write that belongs to one server and is never replayed on the other (also applied to writes queued before it was excluded). */
     public static function neverSynced(string $path): bool
     {
@@ -51,7 +56,12 @@ class CaptureSyncOutbox
             }
         }
 
-        return false;
+        return self::sendsMessage($path);
+    }
+
+    public static function sendsMessage(string $path): bool
+    {
+        return Str::is(self::SENDS_MESSAGE, $path);
     }
 
     /** Whether the store works on two servers (on-premises and cloud). Without a store: whether any store here does. */
@@ -105,7 +115,7 @@ class CaptureSyncOutbox
             return;
         }
 
-        $payload = $request->except(['password', 'password_confirmation', 'einvoicePassword', 'gstAccessKey', '_syncIds']);
+        $payload = SyncSecrets::forQueue($path, $request->except(['_syncIds', SyncApprovals::FIELD]), $request->user()?->approval_pin_hash);
         if ($ids = app(SyncIds::class)->recorded()) {
             $payload['_syncIds'] = $ids;
         }

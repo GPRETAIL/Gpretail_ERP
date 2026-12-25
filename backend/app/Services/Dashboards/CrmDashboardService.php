@@ -13,30 +13,6 @@ class CrmDashboardService
     public function __construct(private readonly CustomerAnalyser $analyser) {}
 
     /**
-     * Resolve store / company filtering for the authenticated user.
-     */
-    protected function resolveStoreId(array $filters, $user): ?int
-    {
-        $role = strtolower((string) ($user->role ?? ''));
-        $isSuperAdmin = in_array($role, ['super_admin', 'superadmin'], true);
-
-        if (! empty($filters['warehouse_id']) || ! empty($filters['store_id'])) {
-            $requestedStoreId = (int) ($filters['warehouse_id'] ?? $filters['store_id']);
-            if ($isSuperAdmin) {
-                return $requestedStoreId;
-            }
-
-            return (int) ($user?->store_id ?: $user?->company_id ?: $requestedStoreId);
-        }
-
-        if (! $isSuperAdmin) {
-            return (int) ($user?->store_id ?: $user?->company_id ?: 0) ?: null;
-        }
-
-        return null;
-    }
-
-    /**
      * Resolve date range bounds.
      */
     protected function resolveDateRange(array $filters): array
@@ -52,7 +28,7 @@ class CrmDashboardService
      */
     public function getDashboardData(array $filters, $user): array
     {
-        $storeId = $this->resolveStoreId($filters, $user);
+        $storeId = DashboardFigures::storeId($filters);
         [$from, $to] = $this->resolveDateRange($filters);
 
         $summary = $this->getSummary($storeId, $from, $to);
@@ -116,7 +92,7 @@ class CrmDashboardService
         ')->first();
 
         // 3. Customer Receivables / Outstanding balance
-        $totalReceivables = (float) StoreQuery::table('customers')->sum('current_balance');
+        $totalReceivables = app(DashboardFigures::class)->owed('receivable', $storeId);
         $customersWithDues = StoreQuery::table('customers')->where('current_balance', '>', 0)->count();
 
         // 4. Loyalty Program
@@ -392,19 +368,6 @@ class CrmDashboardService
      */
     public function getPerformanceMetrics(?int $storeId, ?Carbon $from, ?Carbon $to): array
     {
-        $totalDelivered = StoreQuery::table('customer_orders')
-            ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
-            ->where('status', 'delivered')
-            ->count();
-
-        $onTimeDelivered = StoreQuery::table('customer_orders')
-            ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
-            ->where('status', 'delivered')
-            ->whereRaw('updated_at <= delivery_date')
-            ->count();
-
-        $deliveryRate = $totalDelivered > 0 ? round(($onTimeDelivered / $totalDelivered) * 100, 1) : 0;
-
         $totalOrders = StoreQuery::table('customer_orders')
             ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
             ->count();
@@ -451,7 +414,6 @@ class CrmDashboardService
         $retentionRate = $prevCustomerIds->isNotEmpty() ? round(($retainedCount / $prevCustomerIds->count()) * 100, 1) : 0;
 
         return [
-            'on_time_delivery_rate' => "{$deliveryRate}%",
             'loyalty_redemption_rate' => "{$redemptionRate}%",
             'customer_retention_rate' => "{$retentionRate}%",
             'order_conversion_rate' => "{$conversionRate}%",

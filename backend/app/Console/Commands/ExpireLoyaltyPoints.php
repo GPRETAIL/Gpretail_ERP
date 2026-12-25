@@ -35,7 +35,7 @@ class ExpireLoyaltyPoints extends Command
             }
             $result = $hasOnPrem ? $this->throughApi((int) $id) : $expiry->run((int) $id);
             $this->line($result === null ? "{$name}: could not run (no active admin for this store)"
-                : "{$name}: {$result['points']} point(s) expired for {$result['customers']} customer(s), {$result['reminded']} reminder(s) sent");
+                : "{$name}: {$result['points']} point(s) expired for {$result['customers']} customer(s), {$result['reminded']} reminder(s) sent, ".($result['not_reminded'] ?? 0).' not sent');
         }
 
         return self::SUCCESS;

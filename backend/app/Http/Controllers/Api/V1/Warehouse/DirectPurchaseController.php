@@ -7,17 +7,19 @@ use App\Http\Controllers\Controller;
 use App\Models\DirectPurchase;
 use App\Models\DirectPurchaseItem;
 use App\Models\Product;
-use App\Models\StockBatch;
 use App\Models\Store;
 use App\Models\Supplier;
 use App\Services\Accounting\SupplierPaymentWriter;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Inventory\DirectPurchaseStock;
 use App\Services\Inventory\PurchaseOrderReceipts;
-use App\Services\Inventory\StockService;
 use App\Services\Inventory\VariantResolverService;
 use App\Services\Settings\ChangeLog;
+use App\Support\BusinessDay;
 use App\Support\GroupAggregationService;
+use App\Support\ImportDate;
+use App\Support\ImportNumber;
+use App\Support\ListSearch;
 use App\Support\PaginationService;
 use App\Support\WholeList;
 use Illuminate\Http\Request;
@@ -28,7 +30,7 @@ use Illuminate\Support\Facades\Validator;
 class DirectPurchaseController extends Controller
 {
     public function __construct(
-        private readonly StockService $stockService,
+        private readonly DirectPurchaseStock $purchaseStock,
         private readonly VariantResolverService $variantResolver,
         private readonly PaginationService $paginationService,
         private readonly GroupAggregationService $groupAggregationService,
@@ -80,19 +82,14 @@ class DirectPurchaseController extends Controller
             });
         }
 
-        if ($request->filled('search')) {
-            $search = $request->input('search');
-            $query->where(function ($q) use ($search) {
-                $q->where('invoice_no', 'like', "%{$search}%")
-                    ->orWhere('purchase_no', 'like', "%{$search}%")
-                    ->orWhere('supplier_name', 'like', "%{$search}%")
-                    ->orWhere('company_name', 'like', "%{$search}%")
-                    ->orWhere('lr_no', 'like', "%{$search}%")
-                    ->orWhereHas('supplier', function ($sq) use ($search) {
-                        $sq->where('name', 'like', "%{$search}%");
-                    });
-            });
-        }
+        ListSearch::apply($query, $request, [
+            'id' => 'id', 'invoice_no' => 'invoice_no', 'purchase_no' => 'purchase_no', 'lr_no' => 'lr_no', 'bundles' => 'bundles',
+            'company' => ['company_name', 'company.name'], 'supplier' => ['supplier_name', 'supplier.name'], 'transport' => ['transport_name', 'transport.name'],
+            // The page shows "Invoice Completed" for invoice_completed.
+            'status' => fn ($q, string $text) => $q->where('invoice_workflow_status', 'like', '%'.str_replace(' ', '_', $text).'%'),
+            'gross' => 'bill_value', 'tax' => 'tax_amount', 'total' => 'total',
+            'invoice_date' => ListSearch::day('invoice_date'), 'lr_date' => ListSearch::day('lr_date'), 'created_at' => ListSearch::savedOn('created_at'),
+        ], ['invoice_no', 'purchase_no', 'supplier', 'company', 'lr_no', 'transport']);
 
         if ($request->filled('company_id')) {
             $query->where('company_id', (int) $request->input('company_id'));
@@ -153,7 +150,9 @@ class DirectPurchaseController extends Controller
             'store',
             'supplier',
             'transport',
-            'items.product',
+            // The form works out each line's tax again on an edit, so it needs the product's purchase tax.
+            'items.product.purchaseTax:id,name,rate',
+            'items.product.tax:id,name,rate',
             'items.brand',
             'items.color',
         ])->withCount('barcodes')->find($id);
@@ -181,11 +180,7 @@ class DirectPurchaseController extends Controller
      */
     private function attachSellThrough(DirectPurchase $purchase): void
     {
-        $sellThrough = StockBatch::sellThroughByVariant(
-            'DIRECT_PURCHASE',
-            $purchase->id,
-            $purchase->items->pluck('variant_id'),
-        );
+        $sellThrough = $this->purchaseStock->sellThrough($purchase);
 
         $purchase->items->each(function ($item) use ($sellThrough) {
             $item->setAttribute('sell_through', $item->variant_id ? ($sellThrough->get((int) $item->variant_id) ?? null) : null);
@@ -450,94 +445,75 @@ class DirectPurchaseController extends Controller
             $updates['total_qty'] = $data['total_qty'];
         }
 
-        $purchase = ChangeLog::edit($purchase, function () use ($purchase, $data, $updates, $itemsProvided, $request, $receipts, $previousOrderId) {
-            // Read again under a lock: its goods may have gone into stock, or it may be deleted, since it was read above.
-            $purchase = DirectPurchase::whereKey($purchase->id)->lockForUpdate()->first();
-            abort_unless((bool) $purchase, 404, 'Direct purchase not found');
-            if ($itemsProvided) {
-                // Reverse whatever stock this purchase's OLD items already
-                // contributed (only real if stock_applied - i.e. this is a
-                // post-completion edit), before replacing the items.
-                if ($purchase->stock_applied) {
-                    foreach ($purchase->items as $oldItem) {
-                        $this->stockService->adjust(
-                            storeId: $purchase->store_id,
-                            productId: (int) $oldItem->product_id,
-                            variantId: $oldItem->variant_id ? (int) $oldItem->variant_id : null,
-                            delta: -(float) $oldItem->qty,
-                            referenceType: 'DIRECT_PURCHASE',
-                            referenceId: $purchase->id,
-                            costPrice: (float) $oldItem->cost,
+        try {
+            $purchase = ChangeLog::edit($purchase, function () use ($purchase, $data, $updates, $itemsProvided, $request, $receipts, $previousOrderId) {
+                // Read again under a lock: its goods may have gone into stock, or it may be deleted, since it was read above.
+                $purchase = DirectPurchase::whereKey($purchase->id)->lockForUpdate()->first();
+                abort_unless((bool) $purchase, 404, 'Direct purchase not found');
+                if ($itemsProvided) {
+                    $booked = $this->purchaseStock->booked($purchase);
+                    $purchase->items()->delete();
+
+                    foreach ($data['items'] as $index => $itemData) {
+                        $variantId = $this->resolveVariantId($itemData);
+
+                        DirectPurchaseItem::create([
+                            'direct_purchase_id' => $purchase->id,
+                            's_no' => $itemData['s_no'] ?: ($index + 1),
+                            'product_id' => $itemData['product_id'],
+                            'product_name' => $itemData['product_name'],
+                            'brand_id' => $itemData['brand_id'],
+                            'brand_name' => $itemData['brand_name'],
+                            'size' => $itemData['size'],
+                            'color_id' => $itemData['color_id'],
+                            'color_name' => $itemData['color_name'],
+                            'design_no' => $itemData['design_no'],
+                            'hsn_code' => $itemData['hsn_code'],
+                            'variant_id' => $variantId,
+                            'quantity' => $itemData['qty'],
+                            'qty' => $itemData['qty'],
+                            'cost_price' => $itemData['cost'],
+                            'cost' => $itemData['cost'],
+                            'tax_id' => $itemData['tax_id'] ?? null,
+                            'tax_amount' => $itemData['tax_amount'] ?? 0,
+                            'discount' => $itemData['discount'] ?? 0,
+                            'margin_perc' => $itemData['margin_perc'] ?? 0,
+                            'price' => $itemData['price'] ?? 0,
+                            'amount' => $itemData['amount'] ?? 0,
+                            'total_price' => $itemData['amount'] ?? 0,
+                            'jump_change_price' => $itemData['jump_change_price'] ?? false,
+                            'jump_details' => $itemData['jump_details'] ?? null,
+                        ]);
+
+                        $this->propagatePricingToProduct(
+                            (int) $itemData['product_id'],
+                            (float) $itemData['cost'],
+                            (float) $itemData['price'],
                         );
                     }
-                }
-
-                $purchase->items()->delete();
-
-                foreach ($data['items'] as $index => $itemData) {
-                    $variantId = $this->resolveVariantId($itemData);
-
-                    DirectPurchaseItem::create([
-                        'direct_purchase_id' => $purchase->id,
-                        's_no' => $itemData['s_no'] ?: ($index + 1),
-                        'product_id' => $itemData['product_id'],
-                        'product_name' => $itemData['product_name'],
-                        'brand_id' => $itemData['brand_id'],
-                        'brand_name' => $itemData['brand_name'],
-                        'size' => $itemData['size'],
-                        'color_id' => $itemData['color_id'],
-                        'color_name' => $itemData['color_name'],
-                        'design_no' => $itemData['design_no'],
-                        'hsn_code' => $itemData['hsn_code'],
-                        'variant_id' => $variantId,
-                        'quantity' => $itemData['qty'],
-                        'qty' => $itemData['qty'],
-                        'cost_price' => $itemData['cost'],
-                        'cost' => $itemData['cost'],
-                        'tax_id' => $itemData['tax_id'] ?? null,
-                        'tax_amount' => $itemData['tax_amount'] ?? 0,
-                        'discount' => $itemData['discount'] ?? 0,
-                        'margin_perc' => $itemData['margin_perc'] ?? 0,
-                        'price' => $itemData['price'] ?? 0,
-                        'amount' => $itemData['amount'] ?? 0,
-                        'total_price' => $itemData['amount'] ?? 0,
-                        'jump_change_price' => $itemData['jump_change_price'] ?? false,
-                        'jump_details' => $itemData['jump_details'] ?? null,
-                    ]);
-
-                    $this->propagatePricingToProduct(
-                        (int) $itemData['product_id'],
-                        (float) $itemData['cost'],
-                        (float) $itemData['price'],
-                    );
-
                     if ($purchase->stock_applied) {
-                        $this->stockService->adjust(
-                            storeId: $purchase->store_id,
-                            productId: (int) $itemData['product_id'],
-                            variantId: $variantId,
-                            delta: (float) $itemData['qty'],
-                            referenceType: 'DIRECT_PURCHASE',
-                            referenceId: $purchase->id,
-                            costPrice: (float) $itemData['cost'],
-                            userId: $request->user()?->id,
-                        );
+                        $this->purchaseStock->rebook($purchase, $booked, $request->user()?->id);
                     }
                 }
-            }
 
-            $purchase->update($updates);
+                $purchase->update($updates);
 
-            // Labelled and not a Temporary draft: the goods go into stock (once). The barcode screen's
-            // Save sends invoice_progress, so this must not wait for invoice_completed.
-            app(DirectPurchaseStock::class)->applyIfReady($purchase, $request->user()?->id);
+                // Labelled and not a Temporary draft: the goods go into stock (once). The barcode screen's
+                // Save sends invoice_progress, so this must not wait for invoice_completed.
+                $this->purchaseStock->applyIfReady($purchase, $request->user()?->id);
 
-            foreach (array_unique([$previousOrderId, $purchase->purchase_order_id]) as $orderId) {
-                $receipts->sync($orderId);
-            }
+                foreach (array_unique([$previousOrderId, $purchase->purchase_order_id]) as $orderId) {
+                    $receipts->sync($orderId);
+                }
 
-            return $purchase;
-        });
+                return $purchase;
+            });
+        } catch (InsufficientStockException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This purchase was not changed: some of the goods you took off it are already sold or moved. '.$e->getMessage(),
+            ], 422);
+        }
 
         return response()->json([
             'success' => true,
@@ -553,22 +529,8 @@ class DirectPurchaseController extends Controller
                 // Locked first, so a second delete or an edit waits and then sees this one.
                 $purchase = DirectPurchase::whereKey($id)->lockForUpdate()->first();
                 abort_unless((bool) $purchase, 404, 'Direct purchase not found');
-                // Only reverse stock if it was actually applied (i.e. this
-                // purchase reached "Completed") - otherwise nothing was ever
-                // added to inventory for it.
-                if ($purchase->stock_applied) {
-                    foreach ($purchase->items as $item) {
-                        $this->stockService->adjust(
-                            storeId: $purchase->store_id,
-                            productId: (int) $item->product_id,
-                            variantId: $item->variant_id ? (int) $item->variant_id : null,
-                            delta: -(float) $item->qty,
-                            referenceType: 'DIRECT_PURCHASE',
-                            referenceId: $purchase->id,
-                            costPrice: (float) $item->cost,
-                        );
-                    }
-                }
+                // Nothing was added to stock for a purchase whose goods were never labelled.
+                $this->purchaseStock->takeBack($purchase, request()->user()?->id);
 
                 ChangeLog::keep($purchase);
                 $purchase->items()->delete();
@@ -618,75 +580,151 @@ class DirectPurchaseController extends Controller
         }
     }
 
+    /**
+     * Uploaded bills (Direct Purchase Search > Upload): the header of each bill, without its items, so no stock moves.
+     * A row that cannot be read is left out and named with its row in the sheet.
+     */
     public function bulk(Request $request)
     {
-        $rows = $request->input('rows', []);
+        // UploadImportButton posts the plain list of rows; numbers saved offline travel beside them under a text key.
+        $rows = array_filter($request->input('rows') ?? $request->all(), fn ($row, $key) => is_int($key) && is_array($row), ARRAY_FILTER_USE_BOTH);
+        $storeId = (int) $this->resolveStoreId($request, 1);
+        $store = Store::findOrFail($storeId);
 
-        // Fetch every supplier this batch needs in one query instead of one
-        // query (plus a possible create()) per row, and reuse a single
-        // "Imported Supplier" record for blank names rather than creating a
-        // fresh duplicate for every such row.
-        $names = collect($rows)
-            ->map(fn ($row) => $row['supplier_name'] ?? $row['supplier'] ?? null)
-            ->filter()
-            ->unique()
-            ->values();
-        $suppliersByName = Supplier::whereIn('name', $names)->get()->keyBy('name');
+        // One query for every supplier in the file, found whatever capitals the file uses.
+        $names = collect($rows)->map(fn ($row) => mb_strtolower($this->cell($row, 'supplier_name', 'supplier')))->filter()->unique()->values();
+        $suppliers = Supplier::whereIn(DB::raw('LOWER(name)'), $names)->orderByDesc('id')->get()->keyBy(fn (Supplier $supplier) => mb_strtolower($supplier->name));
 
-        $created = DB::transaction(function () use ($rows, $request, $suppliersByName) {
-            $count = 0;
-            foreach ($rows as $row) {
-                $supplierName = $row['supplier_name'] ?? $row['supplier'] ?? null;
-                $supplier = $supplierName ? $suppliersByName->get($supplierName) : null;
+        [$created, $skipped] = DB::transaction(function () use ($rows, $request, $store, $suppliers) {
+            $created = 0;
+            $skipped = [];
+            foreach ($rows as $index => $row) {
+                $bill = $this->importedBill($row, $store);
+                if (is_string($bill)) {
+                    $skipped[] = ['row' => $index + 2, 'message' => $bill]; // Row 1 of the sheet is the header.
+
+                    continue;
+                }
+                $name = mb_strtolower($bill['supplier_name']);
+                $supplier = $suppliers->get($name);
+                if ($supplier && $bill['invoice_no'] !== null && DirectPurchase::where('supplier_id', $supplier->id)->where('invoice_no', $bill['invoice_no'])->whereDate('invoice_date', $bill['invoice_date'])->exists()) {
+                    $skipped[] = ['row' => $index + 2, 'message' => "Bill {$bill['invoice_no']} of {$supplier->name} is already entered for this date."];
+
+                    continue;
+                }
                 if (! $supplier) {
-                    $supplier = Supplier::create([
-                        'name' => $supplierName ?: 'Imported Supplier',
-                        'active' => true,
-                    ]);
-                    if ($supplierName) {
-                        $suppliersByName->put($supplierName, $supplier);
-                    }
+                    $supplier = Supplier::create(['name' => $bill['supplier_name'], 'is_active' => true]);
+                    $suppliers->put($name, $supplier);
                 }
 
-                $purchaseNo = DocumentNumberService::resolve($request, (int) $this->resolveStoreId($request, 1), 'PUR');
+                $purchaseNo = DocumentNumberService::resolve($request, $store->id, 'PUR');
                 DirectPurchase::create([
-                    'store_id' => $this->resolveStoreId($request, 1),
-                    'company_id' => $row['company_id'] ?? 1,
-                    'company_name' => $row['company'] ?? 'SBT Store',
+                    ...$bill,
+                    'store_id' => $store->id,
+                    'company_id' => $store->id,
+                    'company_name' => $store->name,
                     'supplier_id' => $supplier->id,
                     'supplier_name' => $supplier->name,
                     'purchase_no' => $purchaseNo,
-                    'purchase_type' => $row['purchase_type'] ?? 'textile',
-                    'po_no' => $row['po_no'] ?? null,
-                    'transport_name' => $row['transport_name'] ?? null,
-                    'lr_no' => $row['lr_no'] ?? null,
-                    'lr_date' => $row['lr_date'] ?? null,
-                    'bundles' => (int) ($row['bundles'] ?? 0),
-                    'retail_location' => $row['retail_location'] ?? null,
-                    'invoice_no' => $row['invoice_no'] ?? $purchaseNo,
-                    'invoice_date' => $row['invoice_date'] ?? now()->toDateString(),
-                    'purchase_date' => $row['invoice_date'] ?? now()->toDateString(),
-                    'bill_value' => (float) ($row['bill_value'] ?? 0),
-                    'other_charges' => (float) ($row['other_charges'] ?? 0),
-                    'bill_tax' => (float) ($row['bill_tax'] ?? 0),
-                    'pur_discount_perc' => (float) ($row['pur_discount_perc'] ?? 0),
-                    'pur_discount' => (float) ($row['pur_discount'] ?? 0),
-                    'total' => (float) ($row['total'] ?? 0),
-                    'total_amount' => (float) ($row['total'] ?? 0),
+                    'invoice_no' => $bill['invoice_no'] ?? $purchaseNo,
+                    'paid_amount' => 0,
+                    'payment_status' => 'UNPAID',
+                    'payment_type' => 'CREDIT',
+                    'status' => 'COMPLETED',
                     'invoice_workflow_status' => 'invoice_completed',
                     'created_by' => $request->user()->id ?? 1,
                 ]);
-
-                $count++;
+                $created++;
             }
 
-            return $count;
+            return [$created, $skipped];
         });
 
         return response()->json([
             'success' => true,
-            'message' => "{$created} direct purchase records imported successfully",
-        ]);
+            'message' => $created === 1 ? '1 purchase bill added.' : "{$created} purchase bills added.",
+            'created' => $created,
+            'data' => ['imported' => $created, 'skipped' => $skipped],
+        ], $created ? 201 : 200);
+    }
+
+    /** The text of the first of these columns that is filled in. */
+    private function cell(array $row, string ...$columns): string
+    {
+        foreach ($columns as $column) {
+            $text = is_scalar($row[$column] ?? null) ? trim((string) $row[$column]) : '';
+            if ($text !== '') {
+                return $text;
+            }
+        }
+
+        return '';
+    }
+
+    /** @return array<string, mixed>|string the bill of one uploaded row, or why it cannot be added */
+    private function importedBill(array $row, Store $store): array|string
+    {
+        $supplier = $this->cell($row, 'supplier_name', 'supplier');
+        if ($supplier === '') {
+            return 'Fill in the supplier name.';
+        }
+        // The bills go into the store that is open: a bill marked for another store must not land here.
+        $company = $this->cell($row, 'company', 'company_id');
+        if ($company !== '' && ! in_array(mb_strtolower($company), [(string) $store->id, mb_strtolower((string) $store->name), mb_strtolower((string) $store->code)], true)) {
+            return "This bill is for \"{$company}\", but the open store is {$store->name}. Open that store and upload it there.";
+        }
+
+        $amounts = [];
+        foreach (['bill_value' => 'Bill value', 'other_charges' => 'Other charges', 'bill_tax' => 'Bill tax', 'pur_discount_perc' => 'Discount %',
+            'pur_discount' => 'Discount', 'total' => 'Total', 'bundles' => 'Bundles'] as $column => $label) {
+            $typed = $this->cell($row, $column);
+            $amounts[$column] = $typed === '' ? null : ImportNumber::from($typed);
+            if ($typed !== '' && ($amounts[$column] === null || $amounts[$column] < 0)) {
+                return "{$label}: \"{$typed}\" is not an amount.";
+            }
+        }
+        $dates = [];
+        foreach (['invoice_date' => 'Invoice date', 'lr_date' => 'LR date'] as $column => $label) {
+            $typed = $this->cell($row, $column);
+            $dates[$column] = ImportDate::from($typed);
+            if ($typed !== '' && $dates[$column] === null) {
+                return "{$label}: \"{$typed}\" is not a date. Type it like 31-03-2026.";
+            }
+        }
+
+        // The total follows the form's rule when the file leaves it blank: value, charges and tax, less the discount.
+        $value = $amounts['bill_value'] ?? 0.0;
+        $tax = $amounts['bill_tax'] ?? 0.0;
+        $discount = $amounts['pur_discount'] ?? round($value * ($amounts['pur_discount_perc'] ?? 0) / 100, 2);
+        $total = $amounts['total'] ?? round($value + ($amounts['other_charges'] ?? 0) + $tax - $discount, 2);
+        if ($total <= 0) {
+            return 'Fill in the bill total.';
+        }
+        $date = $dates['invoice_date'] ?? BusinessDay::today();
+
+        return [
+            'supplier_name' => $supplier,
+            'purchase_type' => strtolower((string) preg_replace('/[^A-Za-z0-9]+/', '_', $this->cell($row, 'purchase_type'))) ?: 'textile',
+            'po_no' => $this->cell($row, 'po_no') ?: null,
+            'transport_name' => $this->cell($row, 'transport_name') ?: null,
+            'lr_no' => $this->cell($row, 'lr_no') ?: null,
+            'lr_date' => $dates['lr_date'],
+            'bundles' => (int) ($amounts['bundles'] ?? 0),
+            'retail_location' => $this->cell($row, 'retail_location') ?: null,
+            'invoice_no' => $this->cell($row, 'invoice_no') ?: null,
+            'invoice_date' => $date,
+            'purchase_date' => $date,
+            'bill_value' => $value,
+            'subtotal' => $value,
+            'other_charges' => $amounts['other_charges'] ?? 0,
+            'bill_tax' => $tax,
+            'tax_amount' => $tax,
+            'pur_discount_perc' => $amounts['pur_discount_perc'] ?? ($value > 0 ? round($discount / $value * 100, 2) : 0),
+            'pur_discount' => $discount,
+            'discount_amount' => $discount,
+            'total' => $total,
+            'total_amount' => $total,
+        ];
     }
 
     private const PAYMENT_TYPES = ['CREDIT', 'CASH', 'CHEQUE', 'UPI', 'BANK_TRANSFER', 'PART'];

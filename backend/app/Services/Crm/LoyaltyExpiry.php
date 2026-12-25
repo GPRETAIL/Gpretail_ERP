@@ -5,13 +5,16 @@ namespace App\Services\Crm;
 use App\Models\Customer;
 use App\Models\Store;
 use App\Services\Messaging\MessageGateway;
+use App\Services\Notifications\StoreAlerts;
+use App\Services\Platform\SyncApprovals;
 use App\Services\Sales\BusinessDate;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Nightly, per store: points past their expiry date leave customers' balances (EXPIRE rows), and customers whose
- * points expire in 7 days get a reminder on the first channel that reaches them (Settings > Messaging).
+ * points expire within 7 days get one reminder on the first channel that reaches them (Settings > Messaging).
  */
 class LoyaltyExpiry
 {
@@ -19,7 +22,7 @@ class LoyaltyExpiry
 
     public function __construct(private LoyaltyLedger $ledger, private MessageGateway $gateway) {}
 
-    /** @return array{customers: int, points: int, reminded: int} */
+    /** @return array{customers: int, points: int, reminded: int, not_reminded: int} */
     public function run(int $storeId): array
     {
         $today = BusinessDate::today()->toDateString();
@@ -34,7 +37,7 @@ class LoyaltyExpiry
             });
         }
 
-        return ['customers' => $customers->count(), 'points' => $points, 'reminded' => $this->remind($storeId)];
+        return ['customers' => $customers->count(), 'points' => $points, ...$this->remind($storeId)];
     }
 
     /** Customers with points expiring in the next $days days, soonest first (at most 500). */
@@ -49,36 +52,73 @@ class LoyaltyExpiry
                 'expires_at' => substr((string) $r->expires_at, 0, 10), 'points' => (int) $r->points]);
     }
 
-    /** Customers whose points expire exactly REMIND_DAYS from today (so each expiry date is reminded once). */
-    private function remind(int $storeId): int
+    /**
+     * Reminds each customer once per expiry date, as soon as it is REMIND_DAYS away or less: a night this did not run, or a
+     * message that was refused, is made up on the next one. The admins hear who could not be told, and why.
+     *
+     * @return array{reminded: int, not_reminded: int}
+     */
+    private function remind(int $storeId): array
     {
-        $channels = $this->gateway->available($storeId);
-        if (! $channels) {
-            return 0;
+        $today = BusinessDate::today();
+        $due = DB::table('loyalty_transactions as t')->where('t.store_id', $storeId)->whereIn('t.type', LoyaltyLedger::IN)->where('t.remaining', '>', 0)
+            ->whereDate('t.expires_at', '>=', $today->toDateString())->whereDate('t.expires_at', '<=', $today->copy()->addDays(self::REMIND_DAYS)->toDateString())
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('loyalty_transactions as r')->whereColumn('r.customer_id', 't.customer_id')
+                ->whereColumn('r.expires_at', 't.expires_at')->whereNotNull('r.reminded_at'))
+            ->groupBy('t.customer_id', 't.expires_at')->orderBy('t.expires_at')->selectRaw('t.customer_id, t.expires_at, SUM(t.remaining) as points')->get();
+        $lots = fn (object $row) => DB::table('loyalty_transactions')->where('customer_id', $row->customer_id)->where('expires_at', $row->expires_at);
+        if (SyncApprovals::replaying()) {
+            // A copy of the run on the shop's own server, which sends the reminders. Noted here, so none goes out again if this server takes over.
+            $due->each(fn (object $row) => $lots($row)->update(['reminded_at' => now()]));
+
+            return ['reminded' => 0, 'not_reminded' => 0];
         }
-        $day = BusinessDate::today()->addDays(self::REMIND_DAYS);
-        $due = DB::table('loyalty_transactions')->where('store_id', $storeId)->whereIn('type', LoyaltyLedger::IN)->where('remaining', '>', 0)
-            ->whereDate('expires_at', $day->toDateString())->selectRaw('customer_id, SUM(remaining) as points')->groupBy('customer_id')->pluck('points', 'customer_id');
-        if ($due->isEmpty()) {
-            return 0;
+        $channels = $due->isEmpty() ? [] : $this->gateway->available($storeId);
+        if (! $channels) {
+            return ['reminded' => 0, 'not_reminded' => 0];
         }
         $store = (string) Store::query()->withoutGlobalScopes()->whereKey($storeId)->value('name');
+        $customers = Customer::query()->withoutGlobalScopes()->whereIn('id', $due->pluck('customer_id')->unique())->where('disable_loyalty', false)
+            ->get(['id', 'name', 'phone', 'email'])->keyBy('id');
         $sent = 0;
-        foreach (Customer::query()->withoutGlobalScopes()->whereIn('id', $due->keys())->where('disable_loyalty', false)->get(['id', 'name', 'phone', 'email']) as $customer) {
+        $missed = [];
+        foreach ($due as $row) {
+            $customer = $customers->get($row->customer_id);
+            // Noted before it is sent: two runs at the same time never send the same reminder.
+            if (! $customer || ! $lots($row)->whereNull('reminded_at')->update(['reminded_at' => now()])) {
+                continue;
+            }
+            $reached = false;
+            $reason = null;
             foreach ($channels as $channel) {
                 $to = $channel === 'email' ? (string) $customer->email : (string) $customer->phone;
                 if ($to === '') {
                     continue;
                 }
-                $result = $this->gateway->sendReminder($storeId, $channel, $to, ['name' => $customer->name, 'points' => (int) $due[$customer->id],
-                    'date' => $day->format('d M Y'), 'store' => $store]);
+                $result = $this->gateway->sendReminder($storeId, $channel, $to, ['name' => $customer->name, 'points' => (int) $row->points,
+                    'date' => Carbon::parse($row->expires_at)->format('d M Y'), 'store' => $store]);
                 if ($result['ok']) {
-                    $sent++;
+                    $reached = true;
                     break;
                 }
+                $reason ??= empty($result['skipped']) ? $result['message'] : null;
+            }
+            if ($reached) {
+                $sent++;
+
+                continue;
+            }
+            $lots($row)->update(['reminded_at' => null]);
+            if ($reason !== null) {
+                $missed[$customer->id] = $reason;
             }
         }
+        if ($missed) {
+            StoreAlerts::toAdmins($storeId, ['type' => 'LOYALTY_REMINDER_FAILED', 'title' => 'Points reminders not sent',
+                'message' => count($missed).' customer(s) could not be told that their points expire soon. '.rtrim((string) reset($missed), '. ')
+                    .'. Check Settings > Messaging. It is tried again every day until the points expire.', 'link' => '/settings/messaging']);
+        }
 
-        return $sent;
+        return ['reminded' => $sent, 'not_reminded' => count($missed)];
     }
 }

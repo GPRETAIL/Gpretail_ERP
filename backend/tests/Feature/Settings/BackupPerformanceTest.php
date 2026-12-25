@@ -90,6 +90,17 @@ class BackupPerformanceTest extends TestCase
         $this->assertDatabaseHas('brands', ['id' => 1100, 'name' => 'Newer local brand']);
     }
 
+    public function test_an_old_copy_keeps_the_credit_limit_it_has_in_credit_amount(): void
+    {
+        $customer = fn (int $id, array $more) => ['id' => $id, 'store_id' => $this->store->id, 'name' => "Customer {$id}", 'code' => "C-{$id}", 'phone' => "900000000{$id}",
+            'credit_limit' => 0, 'credit_amount' => 25000.50, 'created_at' => now()->toDateTimeString(), 'updated_at' => now()->toDateTimeString(), ...$more];
+
+        $this->backupService->mergeTablesFromExport(['customers' => [$customer(1, [])]]);
+        $this->backupService->mergeTablesFromExport(['customers' => [$customer(2, ['other_number' => null])]]); // A new copy: the limit was taken off on purpose.
+
+        $this->assertSame([25000.5, 0.0], DB::table('customers')->orderBy('id')->pluck('credit_limit')->map(fn ($v) => (float) $v)->all());
+    }
+
     public function test_restore_tables_from_archive_detects_cross_store_id_conflict_in_batch(): void
     {
         $otherStore = Store::create([

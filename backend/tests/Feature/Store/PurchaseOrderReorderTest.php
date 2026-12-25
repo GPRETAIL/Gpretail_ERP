@@ -5,9 +5,12 @@ namespace Tests\Feature\Store;
 use App\Models\Product;
 use App\Models\PurchaseOrder;
 use App\Models\Store;
+use App\Models\StoreLocalNode;
+use App\Models\SyncOutboxEvent;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Laravel\Sanctum\PersonalAccessToken;
 use Laravel\Sanctum\Sanctum;
 use Tests\Support\PosPerformanceFixture;
 use Tests\TestCase;
@@ -100,6 +103,21 @@ class PurchaseOrderReorderTest extends TestCase
         $this->assertEquals(1000, collect($this->getJson('/api/purchase-orders/suggestions')->json('data'))->firstWhere('product_id', $item['productId'])['suggested']);
     }
 
+    public function test_saving_a_reorder_keeps_the_stock_it_was_made_with(): void
+    {
+        $this->as('manager');
+        $order = $this->postJson('/api/purchase-orders/generate')->assertOk()->json('data.0');
+        $line = $this->getJson("/api/purchase-orders/{$order['id']}")->assertOk()->json('data.items.0');
+        $this->assertNotNull($line['stock_at_order']);
+
+        $saved = $this->putJson("/api/purchase-orders/{$order['id']}", ['supplier_id' => $order['supplier_id'], 'items' => [
+            ['product_id' => $line['product_id'], 'variant_id' => $line['variant_id'], 'quantity' => 5, 'unit_cost' => 50],
+            ['product_id' => $this->fixture['items'][2]['productId'], 'quantity' => 1],
+        ]])->assertOk()->json('data.items');
+        $this->assertSame([$line['stock_at_order'], $line['reorder_min'], $line['reorder_max']], [$saved[0]['stock_at_order'], $saved[0]['reorder_min'], $saved[0]['reorder_max']]);
+        $this->assertNull($saved[1]['stock_at_order']); // Added by hand.
+    }
+
     public function test_other_stores_cannot_see_orders_or_use_foreign_records_and_cashiers_cannot_order(): void
     {
         $this->as('manager');
@@ -127,7 +145,7 @@ class PurchaseOrderReorderTest extends TestCase
 
     public function test_the_cloud_leaves_a_store_with_an_on_prem_server_to_that_server(): void
     {
-        \App\Models\StoreLocalNode::create(['store_id' => $this->fixture['store']->id, 'tenant_key' => 't', 'sync_token' => 's', 'enabled' => true]);
+        StoreLocalNode::create(['store_id' => $this->fixture['store']->id, 'tenant_key' => 't', 'sync_token' => 's', 'enabled' => true]);
 
         $this->artisan('purchase-orders:generate')->expectsOutputToContain('drafted by its on-prem server')->assertSuccessful();
         $this->assertSame(0, PurchaseOrder::withoutGlobalScopes()->count());
@@ -136,15 +154,15 @@ class PurchaseOrderReorderTest extends TestCase
     public function test_the_on_prem_server_drafts_through_the_api_so_the_cloud_gets_the_same_orders(): void
     {
         config(['sync.node_role' => 'local']);
-        \App\Models\StoreLocalNode::create(['store_id' => $this->fixture['store']->id, 'tenant_key' => 't', 'sync_token' => 's', 'enabled' => true]);
+        StoreLocalNode::create(['store_id' => $this->fixture['store']->id, 'tenant_key' => 't', 'sync_token' => 's', 'enabled' => true]);
 
         $this->artisan('purchase-orders:generate')->assertSuccessful();
 
         $drafts = PurchaseOrder::withoutGlobalScopes()->orderBy('id')->pluck('po_no')->all();
         $this->assertCount(2, $drafts);
-        $event = \App\Models\SyncOutboxEvent::sole();
+        $event = SyncOutboxEvent::sole();
         $this->assertStringContainsString('purchase-orders/generate', $event->path);
         $this->assertSame($drafts, (array) $event->payload['_syncDocumentNumbers']['PO'], 'the replay reuses these PO numbers');
-        $this->assertSame(0, \Laravel\Sanctum\PersonalAccessToken::where('name', 'reorder-job')->count(), 'the job leaves no sign-in behind');
+        $this->assertSame(0, PersonalAccessToken::where('name', 'reorder-job')->count(), 'the job leaves no sign-in behind');
     }
 }

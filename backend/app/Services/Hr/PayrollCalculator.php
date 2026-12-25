@@ -4,6 +4,7 @@ namespace App\Services\Hr;
 
 use App\Models\Employee;
 use App\Models\HrAdditionalPay;
+use App\Models\HrEmployeeMovement;
 use App\Models\HrExpenseClaim;
 use App\Models\HrLeaveEncashment;
 use App\Models\HrSalaryComponent;
@@ -14,7 +15,7 @@ use Illuminate\Support\Collection;
 
 /**
  * One employee's pay for a month. Gross is earned for payable days (monthly salary ÷ days in the month, or a
- * day rate for daily-wage staff), split by the salary structure; OT, sales incentive, batta and one-off pay are
+ * day rate for daily-wage staff) at the salary of each day, so a rise counts from its effective date; split by the salary structure; OT, sales incentive, batta and one-off pay are
  * added; PF, ESI and professional tax are deducted by the store's settings.
  */
 class PayrollCalculator
@@ -42,21 +43,42 @@ class PayrollCalculator
     {
         $settings ??= $this->setup->settings($employee->store_id);
         $details = $employee->master_details ?? [];
-        $summary = $this->attendance->monthSummary($employee, $month);
+        $byDay = [];
+        $summary = $this->attendance->monthSummary($employee, $month, byDay: $byDay);
         $days = $summary['days_in_month'];
         $daily = strcasecmp((string) ($details['salary_mode'] ?? 'Monthly'), 'Daily') === 0;
-        $rate = self::grossOf($employee);
-        $fixed = $daily ? $rate * $days : $rate; // A day rate's full month, for the ESI limit and the PT half-year.
-        $earned = round($daily ? $rate * $summary['payable_days'] : $rate * $summary['payable_days'] / $days, 2);
+        $current = self::grossOf($employee);
+        $moves = $this->salaryMoves($employee);
+        $monthEnd = Carbon::parse("{$month}-01")->endOfMonth()->toDateString();
+        $rateOn = fn (string $date) => (float) $this->valueOn($moves, 'gross_pay', $date, $current);
+        $full = 0;
+        for ($day = 1; $day <= $days; $day++) {
+            $full += $rateOn($month.'-'.str_pad((string) $day, 2, '0', STR_PAD_LEFT));
+        }
+        $fixed = round($daily ? $full : $full / $days, 2); // The full month's salary (all days of a day rate), for the ESI limit and the PT half-year.
+        // Payable days and overtime at each salary of the month: one, or two when it changed inside the month.
+        $atRate = [];
+        foreach ($byDay as $date => $day) {
+            $key = (string) $rateOn($date);
+            $atRate[$key]['payable'] = ($atRate[$key]['payable'] ?? 0) + $day['payable'];
+            $atRate[$key]['ot_minutes'] = ($atRate[$key]['ot_minutes'] ?? 0) + $day['ot_minutes'];
+        }
+        $earned = $overtime = 0;
+        foreach ($atRate as $rate => $part) {
+            $earned += $daily ? (float) $rate * $part['payable'] : (float) $rate * $part['payable'] / $days;
+            $hourly = ($daily ? (float) $rate : (float) $rate / $days) / max(1, (float) $settings['ot']['hours_per_day']);
+            $overtime += $part['ot_minutes'] / 60 * $hourly * (float) $settings['ot']['multiplier'];
+        }
+        $earned = round($earned, 2);
 
         $components = HrSalaryComponent::withoutGlobalScopes()->where('store_id', $employee->store_id)->get()->keyBy('id');
         $byCode = $components->keyBy('code');
-        $earnings = $this->split($employee, $details, $earned, $components);
+        $structure = $this->valueOn($moves, 'salary_structure_id', $monthEnd, $details['salary_structure_id'] ?? null);
+        $earnings = $this->split($employee, ['salary_structure_id' => $structure] + $details, $earned, $components);
 
         // OT: hours beyond the shift, at the hourly rate × the multiplier.
         if ($this->flag($details, 'e_ot') || $this->flag($details, 'm_ot')) {
-            $hourly = ($daily ? $rate : $rate / $days) / max(1, (float) $settings['ot']['hours_per_day']);
-            $this->add($earnings, $byCode->get('OT'), round($summary['ot_minutes'] / 60 * $hourly * (float) $settings['ot']['multiplier'], 2), 'OT', 'Overtime');
+            $this->add($earnings, $byCode->get('OT'), round($overtime, 2), 'OT', 'Overtime');
         }
         $this->add($earnings, $byCode->get('INCENTIVE'), $this->incentive($employee, $details, $month), 'INCENTIVE', 'Sales Incentive');
         if ($this->flag($details, 'beta')) {
@@ -74,7 +96,6 @@ class PayrollCalculator
             }
         }
         $gross = round(array_sum(array_column($earnings, 'amount')), 2);
-        $monthEnd = Carbon::parse("{$month}-01")->endOfMonth()->toDateString();
 
         // PF on Basic (capped at the wage ceiling when set), once the employee is in PF.
         $employerPf = 0;
@@ -100,7 +121,7 @@ class PayrollCalculator
             $this->add($earnings, $byCode->get('REIMBURSE'), (float) $claims->sum('amount'), 'REIMBURSE', 'Expense Reimbursement');
             $links['claims'] = $claims->pluck('id')->all();
         }
-        $dayRate = $daily ? $rate : $rate / $days;
+        $dayRate = $rateOn($monthEnd) / ($daily ? 1 : $days);
         foreach (HrLeaveEncashment::withoutGlobalScopes()->where('employee_id', $employee->id)->where('status', 'APPROVED')->whereNull('payslip_id')->whereNull('settlement_id')
             ->where('month', '<=', $month)->get() as $encashment) {
             $amount = round($encashment->days * $dayRate, 2);
@@ -138,7 +159,7 @@ class PayrollCalculator
 
         // Income tax: the year's tax spread over the months left (all of it on exit), within what is left to pay.
         $tax = $this->tds->projection($employee, $month, ['earnings' => array_values($earnings), 'deductions' => array_values($deductions)],
-            array_values($this->split($employee, $details, $daily ? $earned : $rate, $components)), (bool) $exit);
+            array_values($this->split($employee, $details, $daily ? $earned : $current, $components)), (bool) $exit);
         $tax['tds_now'] = round(min($tax['tds_month'], max(0, $room)), 2);
         $this->add($deductions, $byCode->get('TDS'), $tax['tds_now'], 'TDS', 'Income Tax (TDS)');
 
@@ -161,6 +182,31 @@ class PayrollCalculator
             'links' => $links,
             'tax' => $tax,
         ];
+    }
+
+    /** The employee's dated changes that may touch the pay, in the order they were applied. */
+    private function salaryMoves(Employee $employee): Collection
+    {
+        return HrEmployeeMovement::withoutGlobalScopes()->where('employee_id', $employee->id)->where('status', 'APPLIED')
+            ->whereIn('type', ['PROMOTION', 'SALARY_REVISION'])->orderBy('applied_at')->orderBy('id')->get();
+    }
+
+    /**
+     * What a field (gross_pay, salary_structure_id) was on a day. After the last dated change it is what the employee
+     * record says now; before a change it is what that change replaced, unless a change entered later was dated back
+     * to cover the day.
+     */
+    private function valueOn(Collection $moves, string $field, string $date, mixed $now): mixed
+    {
+        [$after, $until] = $moves->filter(fn ($move) => isset($move->changes[$field]))
+            ->partition(fn ($move) => $move->effective_date->toDateString() > $date);
+        $next = $after->keys()->first();
+        if ($next === null) {
+            return $now;
+        }
+        $backdated = $until->filter(fn ($move, $order) => $order > $next)->sortBy(fn ($move) => $move->effective_date->toDateString())->last();
+
+        return $backdated ? $backdated->changes[$field]['to'] : $moves[$next]->changes[$field]['from'];
     }
 
     /** A full month's salary lines at the current pay (a full month of days for daily-wage staff): the income tax estimate's base. */

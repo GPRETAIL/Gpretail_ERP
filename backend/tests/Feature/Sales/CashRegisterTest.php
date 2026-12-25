@@ -12,6 +12,7 @@ use App\Models\Store;
 use App\Models\SystemConfiguration;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -109,6 +110,49 @@ class CashRegisterTest extends TestCase
             ->assertJsonPath('data.0.counter.name', 'Till One')->assertJsonPath('data.0.counter_expenses', '10.00');
         $this->getJson('/api/cash-closings/next-bill-no')->assertJsonPath('data.billNo', 2);
         $this->getJson('/api/cash-closings/opening-amount?counterId='.$this->counter->id)->assertJsonPath('data.sessionId', null);
+    }
+
+    /** Cash collected in Settlement goes into the drawer that is open then, once, not back to the day of the bill. */
+    public function test_cash_collected_in_settlement_belongs_to_the_drawer_it_was_taken_in(): void
+    {
+        $expected = fn (int $counter) => $this->getJson("/api/cash-closings/opening-amount?counterId=$counter")->assertOk()->json('data.expectedBeforeExpenses');
+        $settle = fn (int $sale) => $this->postJson('/api/settlements', ['action' => 'settle', 'billIds' => [$sale], 'cashAmount' => 500])->assertCreated();
+        $unsettled = fn () => $this->sale(['saleSaveAs' => 'unsettled', 'cashAmount' => 0])->json('data.id');
+
+        $this->open();                                                   // 1,500 on Till One
+        $yesterday = $unsettled();
+        $this->travel(10)->minutes();
+        $this->postJson('/api/cash-closings', ['counterId' => $this->counter->id, 'closing_cash' => 1500])->assertOk()->assertJsonPath('data.difference', '0.00');
+
+        $this->travel(10)->minutes();
+        $this->open(['count_500' => 2])->assertCreated();                // 1,000
+        $settle($yesterday);                                             // a bill of the earlier session: 100 net of change
+        $this->assertEquals(1100, $expected($this->counter->id));
+        $settle($unsettled());                                           // made and collected in this session: once
+        $this->sale(['cashAmount' => 100]);
+        $this->assertEquals(1300, $expected($this->counter->id));
+
+        // Billed here, collected at another counter: that drawer has the money, not this one.
+        $bill = $unsettled();
+        $other = SystemConfiguration::create(['store_id' => $this->store->id, 'key' => 'counter', 'value' => 'Till Two', 'is_active' => true]);
+        $this->user->forceFill(['counter_id' => $other->id])->save();
+        $this->postJson('/api/cash-openings', ['counterId' => $other->id, 'opening_cash' => 200])->assertCreated();
+        $settle($bill);
+        $this->assertEquals([1300, 300], [$expected($this->counter->id), $expected($other->id)]);
+        // The counter saved on the settlement counts, also when the cashier has moved to another counter since.
+        DB::table('settlements')->update(['counter_id' => $this->counter->id]);
+        $this->assertEquals([1400, 200], [$expected($this->counter->id), $expected($other->id)]);
+    }
+
+    public function test_a_return_that_cleared_an_unpaid_bill_takes_only_the_rest_out_of_the_drawer(): void
+    {
+        $this->open();
+        $this->sale(['cashAmount' => 100]);
+        PosReturn::create(['store_id' => $this->store->id, 'counter_id' => $this->counter->id, 'pos_sale_id' => PosSale::firstOrFail()->id, 'return_no' => 'RET-2',
+            'return_date' => now(), 'total_refund' => 100, 'due_adjusted' => 70, 'refund_mode' => 'CASH', 'status' => 'COMPLETED']);
+
+        $this->getJson('/api/cash-closings/opening-amount?counterId='.$this->counter->id)->assertOk()
+            ->assertJsonPath('data.cashRefunds', 30)->assertJsonPath('data.expectedBeforeExpenses', 1570);
     }
 
     public function test_closing_a_counter_that_is_not_open_is_refused(): void

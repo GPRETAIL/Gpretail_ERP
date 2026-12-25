@@ -4,8 +4,10 @@ namespace App\Services\Reports;
 
 use App\Enums\PurchaseOrderStatus;
 use App\Enums\TransferStatus;
+use App\Models\PosSale;
 use App\Support\BusinessDay;
 use App\Support\WholeList;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -19,6 +21,9 @@ class WarehouseReports
     public const REPORTS = ['po_lines', 'po_summary', 'purchase_tax', 'purchase_tax_summary', 'section_purchase', 'section_returns',
         'cancelled_returns', 'outwards', 'outward_lines', 'stock_movement', 'pending_inward', 'pending_outward', 'retail_stock'];
 
+    /** Tabs of Warehouse Reports only, not offered in the Scheduler. */
+    public const PAGE_REPORTS = ['stock_transactions'];
+
     /** @param list<int> $storeIds */
     public function rows(string $report, array $storeIds): Collection
     {
@@ -31,13 +36,14 @@ class WarehouseReports
             'purchase_tax_summary' => $this->purchaseTaxSummary($storeIds),
             'section_purchase' => $this->sectionPurchase($storeIds),
             'section_returns' => $this->sectionReturns($storeIds),
-            'cancelled_returns' => $this->returns($storeIds)->where('status', 'CANCELLED')->values(),
+            'cancelled_returns' => CancelledDocuments::purchaseReturns($storeIds),
             'outwards' => $this->outwards($storeIds),
             'outward_lines' => $this->outwardLines($storeIds),
             'stock_movement' => $this->stockMovement($storeIds),
             'pending_inward' => $this->outwards($storeIds, TransferStatus::InTransit->value, 'h.target_store_id'),
             'pending_outward' => $this->outwards($storeIds, TransferStatus::InTransit->value, 'h.source_store_id'),
             'retail_stock' => $this->retailStock($storeIds),
+            'stock_transactions' => $this->stockTransactions($storeIds),
         };
     }
 
@@ -162,16 +168,6 @@ class WarehouseReports
                 'last_received' => $row->last_received ? substr((string) $row->last_received, 0, 10) : '-']);
     }
 
-    private function returns(array $storeIds): Collection
-    {
-        return DB::table('purchase_returns as h')->whereIn('h.store_id', $storeIds)
-            ->leftJoin('suppliers as s', 's.id', '=', 'h.supplier_id')
-            ->select('h.return_no', 'h.return_date', 'h.status', 'h.reason', 'h.total_amount', 's.name as supplier')
-            ->orderByDesc('h.return_date')->pipe(fn ($q) => WholeList::capped($q, 10000))
-            ->map(fn ($row) => ['return_no' => $row->return_no, 'return_date' => substr((string) $row->return_date, 0, 10), 'supplier' => $row->supplier ?? '-',
-                'reason' => $row->reason ?? '-', 'status' => $row->status, 'amount' => (float) $row->total_amount]);
-    }
-
     private function sectionReturns(array $storeIds): Collection
     {
         return DB::table('purchase_returns as h')->whereIn('h.store_id', $storeIds)
@@ -202,7 +198,7 @@ class WarehouseReports
             ->map(fn ($row) => ['outward_no' => $row->outward_no, 'outward_date' => substr((string) $row->outward_date, 0, 10), 'from_store' => $row->from_store ?? '-',
                 'to_store' => $row->to_store ?? '-', 'status' => $this->transferStatus($row->status), 'lines' => (int) $row->line_count, 'qty' => (float) $row->qty,
                 'received' => (float) $row->received, 'value' => round((float) $row->value, 2),
-                'dispatched_at' => $row->dispatched_at ? substr((string) $row->dispatched_at, 0, 16) : '-', 'received_at' => $row->received_at ? substr((string) $row->received_at, 0, 16) : '-']);
+                'dispatched_at' => $row->dispatched_at ? self::time($row->dispatched_at) : '-', 'received_at' => $row->received_at ? self::time($row->received_at) : '-']);
     }
 
     private function outwardLines(array $storeIds): Collection
@@ -260,10 +256,52 @@ class WarehouseReports
                 return ['product' => $row->product, 'code' => $row->code, 'section' => $row->section ?? '-', 'stock' => (float) $row->stock, 'sold_30_days' => $qty,
                     'per_day' => round($perDay, 2), 'days_of_cover' => $perDay > 0 ? (int) floor((float) $row->stock / $perDay) : null,
                     'stock_value' => round((float) $row->stock * (float) $row->price, 2),
-                    'last_sale' => isset($sold[$row->product_id]) ? substr((string) $sold[$row->product_id]->last_sale, 0, 10) : '-',
+                    'last_sale' => isset($sold[$row->product_id]) ? substr(self::time($sold[$row->product_id]->last_sale), 0, 10) : '-',
                     'status' => match (true) {
                         (float) $row->stock <= 0 => 'Out of stock', $perDay <= 0 => 'No sales in 30 days', (float) $row->stock / $perDay < 7 => 'Under a week', default => 'OK',
                     }];
             })->sortBy(fn ($row) => $row['days_of_cover'] ?? PHP_INT_MAX)->values();
+    }
+
+    /** A stored time (UTC) as the shop's clock showed it. */
+    private static function time(string $stored): string
+    {
+        return CarbonImmutable::parse($stored)->setTimezone(BusinessDay::tz())->format('Y-m-d H:i');
+    }
+
+    /** What each kind of stock movement is called, and where its document's number is. */
+    private const MOVEMENTS = [
+        'POS_SALE' => ['POS bill', 'pos_sales', 'invoice_no'], 'POS_RETURN' => ['POS return', 'pos_returns', 'return_no'],
+        'DEALER_INVOICE' => ['Dealer invoice', 'dealer_invoices', 'invoice_no'], 'DEALER_RETURN' => ['Dealer return', 'dealer_invoice_returns', 'return_no'],
+        'DIRECT_PURCHASE' => ['Direct purchase', 'direct_purchases', 'purchase_no'], 'PURCHASE_INVOICE' => ['Purchase invoice', 'purchase_invoices', 'invoice_no'],
+        'PURCHASE_RETURN' => ['Purchase return', 'purchase_returns', 'return_no'], 'INVENTORY_ENTRY' => ['Inventory entry', 'inventory_entries', 'entry_no'],
+        'STOCK_OUTWARD' => ['Stock transfer', 'stock_outwards', 'outward_no'], 'PHYSICAL_STOCK' => ['Stock audit', 'physical_stocks', 'audit_no'],
+    ];
+
+    /** Every movement of stock, newest first: what came in or went out, by which document, and the stock before and after. */
+    private function stockTransactions(array $storeIds): Collection
+    {
+        $rows = DB::table('stock_transactions as h')->whereIn('h.store_id', $storeIds)
+            ->leftJoin('products as p', 'p.id', '=', 'h.product_id')->leftJoin('stores as st', 'st.id', '=', 'h.store_id')
+            ->leftJoin('product_variants as v', 'v.id', '=', 'h.variant_id')->leftJoin('sizes as z', 'z.id', '=', 'v.size_id')
+            ->select('h.id', 'h.created_at', 'h.type', 'h.reference_type', 'h.reference_id', 'h.quantity', 'h.before_qty', 'h.after_qty', 'h.cost_price',
+                'p.name as product', 'p.code', 'z.name as size', 'st.name as location')
+            ->orderByDesc('h.id')->pipe(fn ($q) => WholeList::capped($q, 10000));
+        $numbers = $rows->groupBy('reference_type')->map(function (Collection $same, string $type) {
+            [, $table, $number] = self::MOVEMENTS[$type] ?? [null, null, null];
+
+            return $table ? $same->pluck('reference_id')->filter()->unique()->chunk(1000)
+                ->reduce(fn (array $found, Collection $ids) => $found + DB::table($table)->whereIn('id', $ids)->pluck($number, 'id')->all(), []) : [];
+        });
+
+        return $rows->map(function ($row) use ($numbers) {
+            $number = $numbers[$row->reference_type][$row->reference_id] ?? null;
+
+            return ['id' => $row->id, 'moved_at' => self::time($row->created_at), 'movement' => $row->type === 'IN' ? 'Stock in' : 'Stock out',
+                'document' => self::MOVEMENTS[$row->reference_type][0] ?? ucfirst(strtolower(str_replace('_', ' ', (string) $row->reference_type))),
+                'document_no' => $number && $row->reference_type === 'POS_SALE' ? (new PosSale)->forceFill(['invoice_no' => $number])->bill_no : $number ?? '-',
+                'product' => $row->product ?? '-', 'code' => $row->code ?? '-', 'size' => $row->size ?? '-', 'location' => $row->location ?? '-', 'qty' => (float) $row->quantity,
+                'before_qty' => (float) $row->before_qty, 'after_qty' => (float) $row->after_qty, 'cost_price' => (float) $row->cost_price];
+        });
     }
 }

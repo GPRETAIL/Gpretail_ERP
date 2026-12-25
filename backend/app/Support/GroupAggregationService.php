@@ -40,21 +40,23 @@ class GroupAggregationService
         $column = $config['column'];
         $baseTable = method_exists($query, 'getModel') ? $query->getModel()->getTable() : $query->from;
 
+        app(PaginationService::class)->applyGroupRowFilters($query, config("pagination.resources.{$resource}", []), $request);
+
         // Cheap indexed COUNT(*) on the already-filtered query, before groupBy() reshapes it.
         $totalMatchingRows = (clone $query)->count();
 
-        $selectColumn = "{$baseTable}.{$column} as group_value";
+        // '' and NULL are one "(Blank)" group, because a "blank" filter lists both. As text, so that 0 is not taken for ''.
+        // A joined id stays a number, and 0 is no id; some (a customer's city) are in text columns that can hold ''.
+        $value = empty($config['join']) ? "NULLIF(CAST({$baseTable}.{$column} AS CHAR), '')" : "NULLIF({$baseTable}.{$column}, '')";
 
         $limit = max(1, min((int) ($request->input('limit') ?? 20), 200));
         $page = max(1, (int) $request->input('page', 1));
         $sort = $request->input('group_sort') === 'label' ? 'group_value' : 'row_count';
         $direction = $sort === 'row_count' ? 'desc' : 'asc';
 
-        $selects = [$selectColumn, 'COUNT(*) as row_count'];
-
         $paginator = $query
-            ->selectRaw(implode(', ', $selects))
-            ->groupBy("{$baseTable}.{$column}")
+            ->selectRaw("{$value} as group_value, COUNT(*) as row_count")
+            ->groupBy('group_value')
             ->orderBy($sort, $direction)
             ->paginate($limit, ['*'], 'page', $page);
 
@@ -181,6 +183,14 @@ class GroupAggregationService
             ];
         }
 
+        // Of everything, not only the rows and columns shown: the values left out are put together as "Others".
+        $wholeQuery = clone $query;
+        $wholeJoins = [];
+        foreach ([$rowConfig, $colConfig, $measureConfig] as $config) {
+            $this->applyJoinOnce($wholeQuery, $config, $baseTable, $wholeJoins);
+        }
+        $whole = $wholeQuery->toBase()->selectRaw("{$measureExpr} as measure_value, ".self::distinctSql($rowExpr).' as row_count, '.self::distinctSql($colExpr).' as col_count')->first();
+
         $rowValues = $topRows->pluck('dim_value')->all();
         $colValues = $topCols->pluck('dim_value')->all();
 
@@ -197,46 +207,58 @@ class GroupAggregationService
             ->groupBy(DB::raw($rowExpr), DB::raw($colExpr))
             ->get();
 
-        $cells = [];
-        foreach ($cellRows as $cell) {
-            $rk = $cell->row_value === null ? '__null__' : (string) $cell->row_value;
-            $ck = $cell->col_value === null ? '__null__' : (string) $cell->col_value;
-            $cells[$rk][$ck] = (float) $cell->measure_value;
-        }
-
-        $rows = $topRows->map(fn ($r) => $this->dimensionEntry($r))->values();
-        $columns = $topCols->map(fn ($c) => $this->dimensionEntry($c))->values();
-
-        $rowTotals = [];
-        $colTotals = [];
-        $grandTotal = 0.0;
-        foreach ($rows as $r) {
-            $sum = 0.0;
-            foreach ($columns as $c) {
-                $v = $cells[$r['key']][$c['key']] ?? 0.0;
-                $sum += $v;
-                $colTotals[$c['key']] = ($colTotals[$c['key']] ?? 0.0) + $v;
-            }
-            $rowTotals[$r['key']] = round($sum, 2);
-            $grandTotal += $sum;
-        }
-        foreach ($colTotals as $key => $value) {
-            $colTotals[$key] = round($value, 2);
-        }
-
-        return [
-            'success' => true,
-            'rows' => $rows,
-            'columns' => $columns,
-            'cells' => $cells,
-            'rowTotals' => $rowTotals,
-            'colTotals' => $colTotals,
-            'grandTotal' => round($grandTotal, 2),
-            'meta' => $meta,
-        ];
+        return ['success' => true, ...self::pivot($topRows, $topCols, $cellRows, $whole), 'meta' => $meta];
     }
 
-    private function dimensionEntry($row): array
+    /** SQL for how many different values an expression has, an empty one included. */
+    public static function distinctSql(string $expr): string
+    {
+        return "COUNT(DISTINCT {$expr}) + MAX(CASE WHEN {$expr} IS NULL THEN 1 ELSE 0 END)";
+    }
+
+    /**
+     * The table of a cross-tab. The totals are of everything: what is not among the rows and columns shown stands in one
+     * "Others" row and one "Others" column. Only for measures that add up (SUM, COUNT).
+     *
+     * @param  Collection  $topRows  dim_value, dim_label, agg_value (the total over every column)
+     * @param  Collection  $topCols  dim_value, dim_label, agg_value (the total over every row)
+     * @param  Collection  $cellRows  row_value, col_value, measure_value
+     * @param  object  $whole  measure_value, row_count, col_count of the whole query
+     */
+    public static function pivot(Collection $topRows, Collection $topCols, Collection $cellRows, object $whole): array
+    {
+        $others = '__others__';
+        $cells = [];
+        foreach ($cellRows as $cell) {
+            $cells[$cell->row_value ?? '__null__'][$cell->col_value ?? '__null__'] = (float) $cell->measure_value;
+        }
+        $rows = $topRows->map(self::dimensionEntry(...))->values();
+        $columns = $topCols->map(self::dimensionEntry(...))->values();
+        $rowTotals = $rows->pluck('key')->combine($topRows->map(fn ($row) => round((float) $row->agg_value, 2)))->all();
+        $colTotals = $columns->pluck('key')->combine($topCols->map(fn ($col) => round((float) $col->agg_value, 2)))->all();
+        $grandTotal = (float) $whole->measure_value;
+
+        $moreColumns = (int) $whole->col_count - $columns->count();
+        if ($moreColumns > 0) {
+            foreach ($rowTotals as $key => $total) {
+                $cells[$key][$others] = round($total - array_sum($cells[$key] ?? []), 2);
+            }
+            $colTotals[$others] = round($grandTotal - array_sum($colTotals), 2);
+            $columns->push(['key' => $others, 'value' => null, 'label' => "Others ({$moreColumns} more)", 'count' => $moreColumns]);
+        }
+        $moreRows = (int) $whole->row_count - $rows->count();
+        if ($moreRows > 0) {
+            foreach ($colTotals as $key => $total) {
+                $cells[$others][$key] = round($total - array_sum(array_column($cells, $key)), 2);
+            }
+            $rowTotals[$others] = round($grandTotal - array_sum($rowTotals), 2);
+            $rows->push(['key' => $others, 'value' => null, 'label' => "Others ({$moreRows} more)", 'count' => $moreRows]);
+        }
+
+        return ['rows' => $rows, 'columns' => $columns, 'cells' => $cells, 'rowTotals' => $rowTotals, 'colTotals' => $colTotals, 'grandTotal' => round($grandTotal, 2)];
+    }
+
+    private static function dimensionEntry($row): array
     {
         $key = $row->dim_value === null ? '__null__' : (string) $row->dim_value;
         $label = $row->dim_label ?? ($row->dim_value === null ? '(Blank)' : (string) $row->dim_value);
@@ -247,6 +269,10 @@ class GroupAggregationService
     private function dimensionExpr(array $config, string $baseTable): string
     {
         $column = $config['column'];
+        if (! empty($config['business_month'])) {
+            // The month in India of a time that is stored in UTC.
+            return 'SUBSTR('.BusinessDay::dateSql("{$baseTable}.{$column}").', 1, 7)';
+        }
         if (! empty($config['raw'])) {
             // Month dimensions are written for MariaDB; SQLite (the test database) spells DATE_FORMAT as strftime.
             return DB::connection()->getDriverName() === 'sqlite'

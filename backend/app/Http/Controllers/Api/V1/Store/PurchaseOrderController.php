@@ -161,12 +161,15 @@ class PurchaseOrderController extends Controller
 
     private function replaceLines(PurchaseOrder $order, array $lines): void
     {
+        // The reorder wrote the stock and limits it saw on each line: a line that stays keeps them.
+        $seen = $order->items()->get()->keyBy(fn (PurchaseOrderItem $item) => $item->product_id.'-'.$item->variant_id);
         $order->items()->delete();
         foreach ($lines as $line) {
             $cost = (float) ($line['unit_cost'] ?? 0);
             PurchaseOrderItem::create([
                 'purchase_order_id' => $order->id, 'product_id' => $line['product_id'], 'variant_id' => $line['variant_id'] ?? null,
                 'quantity' => $line['quantity'], 'unit_cost' => $cost, 'amount' => round((float) $line['quantity'] * $cost, 2), 'notes' => $line['notes'] ?? null,
+                ...($seen->get($line['product_id'].'-'.($line['variant_id'] ?? ''))?->only(['stock_at_order', 'reorder_min', 'reorder_max']) ?? []),
             ]);
         }
         $order->refreshTotals();

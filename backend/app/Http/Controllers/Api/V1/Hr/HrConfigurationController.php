@@ -6,8 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\HrDepartment;
 use App\Models\HrDesignation;
 use App\Services\Forms\MasterFormData;
-use App\Support\PaginationService;
+use App\Services\Masters\SafeDelete;
 use App\Services\Tenancy\StoreQuery;
+use App\Support\PaginationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -111,12 +112,8 @@ class HrConfigurationController extends Controller
     public function designationsDestroy($id)
     {
         $designation = HrDesignation::findOrFail($id);
-        $designation->delete();
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Designation deleted successfully',
-        ]);
+        return response()->json(['success' => true, ...app(SafeDelete::class)->delete($designation)]);
     }
 
     // Departments / Sections
@@ -207,12 +204,8 @@ class HrConfigurationController extends Controller
     public function departmentsDestroy($id)
     {
         $dept = $this->departmentQuery(request())->findOrFail($id);
-        $dept->delete();
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Department deleted successfully',
-        ]);
+        return response()->json(['success' => true, ...app(SafeDelete::class)->delete($dept)]);
     }
 
     private function configurationType(Request $request): string

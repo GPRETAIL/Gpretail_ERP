@@ -6,7 +6,9 @@ use App\Http\Controllers\Concerns\ImportsMasterRows;
 use App\Http\Controllers\Controller;
 use App\Models\Brand;
 use App\Services\Forms\MasterFormData;
+use App\Services\Masters\SafeDelete;
 use App\Services\Tenancy\StoreQuery;
+use App\Support\ColumnFilters;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use App\Support\WholeList;
@@ -53,29 +55,11 @@ class BrandController extends Controller
         }
 
         // Column-level filters
-        if ($request->filled('column_filters')) {
-            $filters = json_decode($request->input('column_filters'), true) ?? [];
-            $allowed = ['code', 'name', 'is_active', 'printing_name', 'brand_type', 'discount_type', 'min_margin', 'max_margin'];
-            foreach ($filters as $filter) {
-                $col = $filter['field'] ?? null;
-                $op = $filter['operator'] ?? 'contains';
-                $val = $filter['value'] ?? '';
-                if (! $col || ! in_array($col, $allowed)) {
-                    continue;
-                }
-
-                $col = in_array($col, ['code', 'name', 'is_active'], true) ? $col : 'master_details->'.$col;
-                match ($op) {
-                    'equals' => $query->where($col, $val),
-                    'not_equals' => $query->where($col, '!=', $val),
-                    'starts' => $query->where($col, 'like', "{$val}%"),
-                    'ends' => $query->where($col, 'like', "%{$val}"),
-                    'blank' => $query->where(fn ($q) => $q->whereNull($col)->orWhere($col, '')),
-                    'not_blank' => $query->whereNotNull($col)->where($col, '!=', ''),
-                    default => $query->where($col, 'like', "%{$val}%"),
-                };
-            }
-        }
+        ColumnFilters::apply($query, $request->input('column_filters'), [
+            'code', 'name', 'is_active',
+            'printing_name' => 'master_details->printing_name', 'brand_type' => 'master_details->brand_type', 'discount_type' => 'master_details->discount_type',
+            'min_margin' => 'master_details->min_margin', 'max_margin' => 'master_details->max_margin',
+        ]);
 
         return $query;
     }
@@ -169,12 +153,9 @@ class BrandController extends Controller
     public function destroy($id)
     {
         $brand = Brand::findOrFail($id);
-        $brand->delete();
+        $result = app(SafeDelete::class)->delete($brand);
         Cache::forget(StoreQuery::cacheKey('brands_total_unfiltered_count'));
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Brand deleted successfully',
-        ]);
+        return response()->json(['success' => true, ...$result]);
     }
 }

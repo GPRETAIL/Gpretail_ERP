@@ -17,6 +17,8 @@ class QuickCreateCustomerRequest extends ApiFormRequest
         return [
             'name' => 'required|string|max:255',
             'phone' => 'nullable|string|max:50',
+            'contactNo' => 'nullable|string|max:50',
+            'area' => 'nullable|string|max:1000',
         ];
     }
 }

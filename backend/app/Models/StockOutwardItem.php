@@ -45,6 +45,7 @@ class StockOutwardItem extends Model
         return [
             'quantity' => 'decimal:3',
             'unit_price' => 'decimal:2',
+            'cost_price' => 'decimal:2',
             'received_qty' => 'decimal:3',
             'damaged_qty' => 'decimal:3',
         ];

@@ -2,10 +2,11 @@
 
 namespace App\Services\Dashboards;
 
-use App\Support\BusinessDay;
 use App\Models\Store;
+use App\Services\Accounting\SupplierDues;
 use App\Services\Sales\DealerBalances;
 use App\Services\Tenancy\StoreQuery;
+use App\Support\BusinessDay;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -21,27 +22,6 @@ use Illuminate\Support\Facades\DB;
  */
 class FinanceDashboardService
 {
-    protected function resolveStoreId(array $filters, $user): ?int
-    {
-        $role = strtolower((string) ($user->role ?? ''));
-        $isSuperAdmin = in_array($role, ['super_admin', 'superadmin'], true);
-
-        if (! empty($filters['warehouse_id']) || ! empty($filters['store_id'])) {
-            $requestedStoreId = (int) ($filters['warehouse_id'] ?? $filters['store_id']);
-            if ($isSuperAdmin) {
-                return $requestedStoreId;
-            }
-
-            return (int) ($user?->store_id ?: $user?->company_id ?: $requestedStoreId);
-        }
-
-        if (! $isSuperAdmin) {
-            return (int) ($user?->store_id ?: $user?->company_id ?: 0) ?: null;
-        }
-
-        return null;
-    }
-
     protected function resolveDateRange(array $filters): array
     {
         $from = ! empty($filters['date_from']) ? Carbon::parse($filters['date_from'])->startOfDay() : null;
@@ -52,7 +32,7 @@ class FinanceDashboardService
 
     public function getDashboardData(array $filters, $user): array
     {
-        $storeId = $this->resolveStoreId($filters, $user);
+        $storeId = DashboardFigures::storeId($filters);
         [$from, $to] = $this->resolveDateRange($filters);
 
         $summary = $this->getSummary($storeId, $from, $to);
@@ -62,7 +42,7 @@ class FinanceDashboardService
         $dealerOutstanding = $this->getDealerOutstanding($storeId);
         $recentPayments = $this->getRecentSupplierPayments($storeId, 10);
         $trendChart = $this->getPurchasePaymentTrendChart($storeId, $from, $to);
-        $stores = $this->getAvailableStores($user);
+        $stores = DashboardFigures::stores($user);
 
         return [
             'summary' => $summary,
@@ -85,54 +65,31 @@ class FinanceDashboardService
      */
     public function getSummary(?int $storeId, ?Carbon $from, ?Carbon $to): array
     {
-        // whereRaw('total > paid') before summing -- NOT a bare
-        // SUM(total - paid) across every row. A plain sum lets a handful of
-        // overpaid documents (paid_amount > total_amount, a real artifact in
-        // this data: ~half of direct_purchases) net against genuinely unpaid
-        // ones, understating real exposure by two orders of magnitude (a
-        // ₹12.4 Cr true payable read as ₹3.8L once overpayments cancelled it
-        // out). Outstanding balances are never negative in practice --
-        // an overpayment on one document isn't credit against a different
-        // document without an explicit reconciliation step this app doesn't
-        // have yet.
-        $dpOutstanding = StoreQuery::table('direct_purchases')
-            ->when($storeId, fn ($q) => $q->where(fn ($sq) => $sq->where('store_id', $storeId)->orWhere('company_id', $storeId)))
-            ->whereRaw('total_amount > paid_amount')
-            ->sum(DB::raw('total_amount - paid_amount'));
-
-        $piOutstanding = StoreQuery::table('purchase_invoices')
-            ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
-            ->whereRaw('grand_total > paid_amount')
-            ->sum(DB::raw('grand_total - paid_amount'));
-
-        $receivablesOutstanding = StoreQuery::table('pos_sales')
-            ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
-            ->where('is_credit', true)
-            ->whereRaw('grand_total > paid_amount')
-            ->sum(DB::raw('grand_total - paid_amount'));
+        // The figures of Finance > Payable and Receivable: every bill, opening balance, return and payment is in the accounts.
+        $figures = app(DashboardFigures::class);
+        $payable = $figures->owed('payable', $storeId);
+        $receivable = $figures->owed('receivable', $storeId);
 
         $paymentsRange = StoreQuery::table('supplier_payments')
             ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
             ->when($from && $to, fn ($q) => $q->whereBetween('payment_date', [$from, $to]))
             ->sum('amount');
 
-        $purchaseValueRange = StoreQuery::table('direct_purchases')
+        $purchaseValueRange = (float) StoreQuery::table('direct_purchases')
             ->when($storeId, fn ($q) => $q->where(fn ($sq) => $sq->where('store_id', $storeId)->orWhere('company_id', $storeId)))
-            ->when($from && $to, fn ($q) => $q->whereBetween('purchase_date', [$from, $to]))
-            ->sum('total_amount');
-
-        $refundsDue = StoreQuery::table('purchase_returns')
-            ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
-            ->whereIn('status', ['pending', 'PENDING', 'draft', 'DRAFT', 'pending_approval'])
-            ->sum('total_amount');
+            ->when($from && $to, fn ($q) => $q->whereBetween('purchase_date', [$from->toDateString(), $to->toDateString().' 23:59:59']))
+            ->sum('total_amount')
+            + (float) StoreQuery::table('purchase_invoices')
+                ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
+                ->when($from && $to, fn ($q) => $q->whereBetween('invoice_date', [$from->toDateString(), $to->toDateString().' 23:59:59']))
+                ->sum('grand_total');
 
         return [
-            'payables_outstanding' => (float) $dpOutstanding + (float) $piOutstanding,
-            'receivables_outstanding' => (float) $receivablesOutstanding,
+            'payables_outstanding' => $payable,
+            'receivables_outstanding' => $receivable,
             'payments_made_range' => (float) $paymentsRange,
-            'purchase_value_range' => (float) $purchaseValueRange,
-            'refunds_due' => (float) $refundsDue,
-            'net_position' => (float) $receivablesOutstanding - ((float) $dpOutstanding + (float) $piOutstanding),
+            'purchase_value_range' => $purchaseValueRange,
+            'net_position' => round($receivable - $payable, 2),
         ];
     }
 
@@ -143,25 +100,14 @@ class FinanceDashboardService
     {
         $overdueThreshold = Carbon::today(BusinessDay::tz())->subDays(30);
 
-        $overduePayables = StoreQuery::table('direct_purchases')
-            ->when($storeId, fn ($q) => $q->where(fn ($sq) => $sq->where('store_id', $storeId)->orWhere('company_id', $storeId)))
-            ->whereRaw('total_amount > paid_amount')
-            ->whereDate('purchase_date', '<', $overdueThreshold)
-            ->count();
-
-        $unpaidInvoices = StoreQuery::table('purchase_invoices')
-            ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
-            ->whereRaw('grand_total > paid_amount')
-            ->count();
+        // Purchase invoices, direct purchases and opening bills, less payments and returns, by the due date saved on them.
+        $bills = app(SupplierDues::class)->open($storeId);
+        $overduePayables = $bills->filter(fn ($bill) => SupplierDues::overdue($bill->due_date, $bill->bill_date))->count();
+        $unpaidInvoices = $bills->count();
 
         $customersOverLimit = StoreQuery::table('customers')
             ->where('credit_limit', '>', 0)
             ->whereRaw('current_balance > credit_limit')
-            ->count();
-
-        $pendingReturns = StoreQuery::table('purchase_returns')
-            ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
-            ->whereIn('status', ['pending', 'PENDING', 'draft', 'DRAFT', 'pending_approval'])
             ->count();
 
         // Dealer invoices with money still due (they are never "pending": the old count was always 0).
@@ -177,7 +123,7 @@ class FinanceDashboardService
         return [
             [
                 'key' => 'overdue_payables',
-                'label' => 'Overdue Supplier Payables (30+ days)',
+                'label' => 'Overdue Supplier Bills',
                 'count' => $overduePayables,
                 'severity' => 'critical',
                 'color' => 'red',
@@ -195,7 +141,7 @@ class FinanceDashboardService
             ],
             [
                 'key' => 'unpaid_invoices',
-                'label' => 'Unpaid Purchase Invoices',
+                'label' => 'Unpaid Supplier Bills',
                 'count' => $unpaidInvoices,
                 'severity' => 'warning',
                 'color' => 'orange',
@@ -212,15 +158,6 @@ class FinanceDashboardService
                 'filter_param' => 'filter=overdue_credit',
             ],
             [
-                'key' => 'pending_returns',
-                'label' => 'Refunds Due (Purchase Returns)',
-                'count' => $pendingReturns,
-                'severity' => 'info',
-                'color' => 'yellow',
-                'route' => '/warehouse/purchase-return',
-                'filter_param' => 'status=pending',
-            ],
-            [
                 'key' => 'unpaid_dealer_invoices',
                 'label' => 'Dealer Invoices with Dues',
                 'count' => $unpaidDealerInvoices,
@@ -233,7 +170,7 @@ class FinanceDashboardService
     }
 
     /**
-     * Finance Overview tiles: Payables / Receivables / Payments / Purchases / Credit Sales / Refunds Due
+     * Finance Overview tiles: Payables / Receivables / Payments / Purchases / Credit Sales
      */
     public function getFinanceBreakdown(?int $storeId, ?Carbon $from, ?Carbon $to): array
     {
@@ -252,7 +189,6 @@ class FinanceDashboardService
             'payments_made' => ['amount' => $summary['payments_made_range'], 'label' => 'Payments Made'],
             'purchases' => ['amount' => $summary['purchase_value_range'], 'label' => 'Purchase Value'],
             'credit_sales' => ['amount' => (float) ($creditSales->amount ?? 0), 'count' => (int) ($creditSales->count ?? 0), 'label' => 'Credit Sales'],
-            'refunds_due' => ['amount' => $summary['refunds_due'], 'label' => 'Refunds Due'],
         ];
     }
 
@@ -261,28 +197,13 @@ class FinanceDashboardService
      */
     public function getTopOutstandingSuppliers(?int $storeId, int $limit = 10): array
     {
-        $rows = StoreQuery::table('direct_purchases as dp')
-            ->leftJoin('suppliers as s', 's.id', '=', 'dp.supplier_id')
-            ->when($storeId, fn ($q) => $q->where(fn ($sq) => $sq->where('dp.store_id', $storeId)->orWhere('dp.company_id', $storeId)))
-            ->whereRaw('dp.total_amount > dp.paid_amount')
-            ->selectRaw('
-                COALESCE(dp.supplier_id, 0) as supplier_id,
-                COALESCE(s.name, dp.supplier_name, "Unknown") as supplier_name,
-                COUNT(*) as bills,
-                COALESCE(SUM(dp.total_amount - dp.paid_amount), 0) as outstanding
-            ')
-            ->groupBy('dp.supplier_id', 's.name', 'dp.supplier_name')
-            ->orderByDesc('outstanding')
-            ->limit($limit)
-            ->get()
-            ->map(fn ($row) => [
-                'supplier_id' => $row->supplier_id,
-                'supplier_name' => $row->supplier_name,
-                'bills' => (int) $row->bills,
-                'outstanding' => (float) $row->outstanding,
-            ]);
-
-        return $rows->toArray();
+        return app(SupplierDues::class)->open($storeId)->groupBy(fn ($bill) => $bill->supplier_id ?: $bill->supplier_name)
+            ->map(fn ($bills) => [
+                'supplier_id' => (int) $bills->first()->supplier_id,
+                'supplier_name' => $bills->first()->supplier_name ?: 'Unknown',
+                'bills' => $bills->count(),
+                'outstanding' => round($bills->sum('balance'), 2),
+            ])->sortByDesc('outstanding')->take($limit)->values()->all();
     }
 
     /**
@@ -394,22 +315,5 @@ class FinanceDashboardService
         }
 
         return array_values($days);
-    }
-
-    public function getAvailableStores($user): array
-    {
-        $role = strtolower((string) ($user->role ?? ''));
-        $isSuperAdmin = in_array($role, ['super_admin', 'superadmin'], true);
-
-        if ($isSuperAdmin) {
-            return Store::select('id', 'name', 'code')->orderBy('name')->get()->toArray();
-        }
-
-        $storeId = (int) ($user?->store_id ?: $user?->company_id ?: 0);
-        if ($storeId) {
-            return Store::where('id', $storeId)->select('id', 'name', 'code')->get()->toArray();
-        }
-
-        return [];
     }
 }

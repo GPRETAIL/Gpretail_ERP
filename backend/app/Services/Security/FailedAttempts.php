@@ -2,7 +2,9 @@
 
 namespace App\Services\Security;
 
+use App\Models\User;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 
 /**
  * Locks out repeated wrong guesses (passwords, approval PINs) per account rather than only per
@@ -36,6 +38,17 @@ class FailedAttempts
         foreach ($limits as [$key]) {
             RateLimiter::clear(self::key($key));
         }
+    }
+
+    /**
+     * Whom a wrong guess counts for: the person, however the name was typed (user name, e-mail, with an accent).
+     * The typed text counts too, so an unknown name locks after as many tries as a real one.
+     *
+     * @return list<string>
+     */
+    public static function names(?User $user, string $typed): array
+    {
+        return [Str::ascii(Str::lower(trim($typed))), ...($user ? ['user#'.$user->getKey()] : [])];
     }
 
     public static function message(string $what, int $seconds): string

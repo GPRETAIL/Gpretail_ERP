@@ -9,7 +9,9 @@ use App\Models\Barcode;
 use App\Models\CustomerPrice;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\Platform\SyncApprovals;
 use App\Services\Tenancy\StoreContext;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -108,14 +110,11 @@ class ApprovalService
         if ($limit === null || $basket['max_percent'] <= $limit + 0.001) {
             return null;
         }
-        $approval = $this->consumable($token, $storeId, 'pos_discount', $user);
-        if (! $approval || (float) $approval->approved_percent + 0.001 < $basket['max_percent']) {
-            throw new ApprovalRequiredException('pos_discount', [
-                'requested_percent' => $basket['max_percent'], 'your_limit_percent' => $limit, 'lines' => $basket['lines'],
-            ], $approval ? 'The approved discount is lower than this bill. Request approval again.' : null);
-        }
 
-        return $approval;
+        return $this->approved($token, $storeId, 'pos_discount', $user, [
+            'requested_percent' => $basket['max_percent'], 'your_limit_percent' => $limit, 'lines' => $basket['lines'],
+        ], fn (ApprovalRequest $approval) => (float) $approval->approved_percent + 0.001 >= $basket['max_percent'],
+            'The approved discount is lower than this bill. Request approval again.');
     }
 
     public function authorizeRefund(User $user, int $storeId, float $amount, bool $withoutReceipt, ?string $token): ?ApprovalRequest
@@ -129,14 +128,11 @@ class ApprovalService
         if (! $overAmount && ! $receiptRule) {
             return null;
         }
-        $approval = $this->consumable($token, $storeId, 'pos_refund', $user);
-        if (! $approval || (float) $approval->amount + 0.001 < $amount) {
-            throw new ApprovalRequiredException('pos_refund', [
-                'amount' => round($amount, 2), 'your_limit_amount' => $limit['max_refund_amount'], 'without_receipt' => $withoutReceipt,
-            ], $approval ? 'The approved refund is lower than this return. Request approval again.' : null);
-        }
 
-        return $approval;
+        return $this->approved($token, $storeId, 'pos_refund', $user, [
+            'amount' => round($amount, 2), 'your_limit_amount' => $limit['max_refund_amount'], 'without_receipt' => $withoutReceipt,
+        ], fn (ApprovalRequest $approval) => (float) $approval->amount + 0.001 >= $amount,
+            'The approved refund is lower than this return. Request approval again.');
     }
 
     /** A credit sale puts $amount on the customer's account; above the user's credit limit it needs an approval. */
@@ -149,13 +145,10 @@ class ApprovalService
         if ($limit === null || $amount <= $limit + 0.001) {
             return null;
         }
-        $approval = $this->consumable($token, $storeId, 'pos_credit', $user);
-        if (! $approval || (float) $approval->amount + 0.001 < $amount) {
-            throw new ApprovalRequiredException('pos_credit', ['amount' => round($amount, 2), 'your_limit_amount' => $limit],
-                $approval ? 'The approved credit is lower than this bill. Request approval again.' : null);
-        }
 
-        return $approval;
+        return $this->approved($token, $storeId, 'pos_credit', $user, ['amount' => round($amount, 2), 'your_limit_amount' => $limit],
+            fn (ApprovalRequest $approval) => (float) $approval->amount + 0.001 >= $amount,
+            'The approved credit is lower than this bill. Request approval again.');
     }
 
     /**
@@ -167,12 +160,8 @@ class ApprovalService
         if ($shortUnits <= 0 || in_array($user->role, self::APPROVER_ROLES, true)) {
             return null;
         }
-        $approval = $this->consumable($token, $storeId, 'delivery_short', $user);
-        if (! $approval) {
-            throw new ApprovalRequiredException('delivery_short', ['short_units' => round($shortUnits, 3), ...$details]);
-        }
 
-        return $approval;
+        return $this->approved($token, $storeId, 'delivery_short', $user, ['short_units' => round($shortUnits, 3), ...$details]);
     }
 
     /**
@@ -184,12 +173,8 @@ class ApprovalService
         if (in_array($user->role, self::APPROVER_ROLES, true)) {
             return null;
         }
-        $approval = $this->consumable($token, $storeId, 'bill_reprint', $user);
-        if (! $approval) {
-            throw new ApprovalRequiredException('bill_reprint', $details);
-        }
 
-        return $approval;
+        return $this->approved($token, $storeId, 'bill_reprint', $user, $details);
     }
 
     /**
@@ -201,12 +186,8 @@ class ApprovalService
         if (in_array($user->role, self::APPROVER_ROLES, true)) {
             return null;
         }
-        $approval = $this->consumable($token, $storeId, 'loyalty_redeem', $user);
-        if (! $approval) {
-            throw new ApprovalRequiredException('loyalty_redeem', $details);
-        }
 
-        return $approval;
+        return $this->approved($token, $storeId, 'loyalty_redeem', $user, $details);
     }
 
     /** Whether $approver may approve this request on their own authority. */
@@ -264,13 +245,53 @@ class ApprovalService
     public function verifyPin(string $login, string $pin, int $storeId): ?User
     {
         $approver = User::withoutGlobalScopes()->where(fn ($q) => $q->where('username', $login)->orWhereRaw('LOWER(email) = ?', [strtolower($login)]))->first();
-        if (! $approver?->approval_pin_hash || ! Hash::check($pin, $approver->approval_pin_hash)) {
+        // A copied approval: the PIN was checked on the server it was typed on, and is not sent along.
+        if (! $approver || (! SyncApprovals::replaying() && (! $approver->approval_pin_hash || ! Hash::check($pin, $approver->approval_pin_hash)))) {
             return null;
         }
         // The approver must be able to work in this store.
         $stores = app(StoreContext::class)->available($approver)->pluck('id')->map(fn ($id) => (int) $id)->all();
 
         return in_array($storeId, $stores, true) ? $approver : null;
+    }
+
+    /**
+     * The approval this write needs: the one its token stands for, and it must cover the amount ($covers). A copy of a
+     * write the store's other server took skips only the token: it was checked and used up there (SyncApprovals).
+     */
+    private function approved(?string $token, int $storeId, string $action, User $user, array $details, ?\Closure $covers = null, ?string $tooLow = null): ?ApprovalRequest
+    {
+        $replay = SyncApprovals::replaying();
+        $approval = $replay ? $this->approvedOnOtherServer($token, $storeId, $action, $user) : $this->consumable($token, $storeId, $action, $user);
+        if ($approval ? ($covers && ! $covers($approval)) : ! $replay) {
+            throw new ApprovalRequiredException($action, $details, $approval ? $tooLow : null);
+        }
+
+        return $approval;
+    }
+
+    /** This server's record of an approval given on the store's other server, with who gave it; made here when it never arrived. */
+    private function approvedOnOtherServer(?string $token, int $storeId, string $action, User $user): ?ApprovalRequest
+    {
+        $given = SyncApprovals::given($token);
+        if (! $given || ($given['action'] ?? null) !== $action) {
+            return null;
+        }
+        // The same record number on both servers, unless the request itself never got here.
+        $approval = ApprovalRequest::withoutGlobalScopes()->where('store_id', $storeId)->where('action', $action)->where('requested_by', $user->id)
+            ->whereNull('used_at')->lockForUpdate()->find((int) ($given['id'] ?? 0))
+            ?? new ApprovalRequest(['store_id' => $storeId, 'action' => $action, 'requested_by' => $user->id]);
+        $approver = ($given['approver'] ?? null) ? User::withoutGlobalScopes()->where('username', $given['approver'])->value('id') : null;
+        $note = $given['decision_note'] ?? null;
+        if (! $approver && ($given['approver_name'] ?? null)) {
+            $note = trim($note.' Approved by '.$given['approver_name'].' on the other server.');
+        }
+        $approval->forceFill(['status' => 'approved', 'channel' => $given['channel'] ?? 'remote', 'decided_by' => $approver,
+            'requested_percent' => $given['requested_percent'] ?? null, 'approved_percent' => $given['approved_percent'] ?? null, 'amount' => $given['amount'] ?? null,
+            'reason_code' => $given['reason_code'] ?? null, 'note' => $given['note'] ?? null, 'decision_note' => $note === null ? null : mb_substr($note, 0, 500),
+            'decided_at' => ($given['decided_at'] ?? null) ? Carbon::parse($given['decided_at']) : now()])->save();
+
+        return $approval;
     }
 
     private function consumable(?string $token, int $storeId, string $action, User $user): ?ApprovalRequest

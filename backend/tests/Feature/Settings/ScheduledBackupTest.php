@@ -9,6 +9,7 @@ use App\Models\Store;
 use App\Services\Backup\BackupService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -18,6 +19,23 @@ use ZipArchive;
 class ScheduledBackupTest extends TestCase
 {
     use RefreshDatabase;
+
+    private string $folder;
+
+    /** The archives go to a folder of their own, so a test run leaves none in the real backup folder. */
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->folder = storage_path('framework/testing/scheduled-'.bin2hex(random_bytes(4)));
+        File::makeDirectory($this->folder.'/app/private', 0700, true);
+        $this->app->useStoragePath($this->folder);
+    }
+
+    protected function tearDown(): void
+    {
+        File::deleteDirectory($this->folder);
+        parent::tearDown();
+    }
 
     private function storeWithSchedule(array $settings = []): Store
     {

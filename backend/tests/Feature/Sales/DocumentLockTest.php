@@ -94,7 +94,7 @@ class DocumentLockTest extends TestCase
         $sale = $this->sell(1);
         $this->overlap(fn () => app(PosReturnWriter::class)->write(request(), $this->store, $this->returned($sale, 1)));
         $this->postJson('/api/pos-returns', $this->returned($sale, 1))->assertUnprocessable()
-            ->assertJsonPath('message', 'Cannot return 1 of this item: only 0 remains returnable from this bill.');
+            ->assertJsonPath('message', 'Cannot return 1 of this item: only 0 can still be returned from this bill.');
         $this->assertSame(1000.0, $this->stockAfterOther);
     }
 

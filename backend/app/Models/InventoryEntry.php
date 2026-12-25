@@ -74,6 +74,18 @@ class InventoryEntry extends Model
         return $this->belongsTo(Supplier::class);
     }
 
+    /** @return BelongsTo<Tax, $this> */
+    public function tax(): BelongsTo
+    {
+        return $this->belongsTo(Tax::class);
+    }
+
+    /** @return BelongsTo<PurchaseInvoice, $this> */
+    public function invoice(): BelongsTo
+    {
+        return $this->belongsTo(PurchaseInvoice::class, 'invoice_id');
+    }
+
     /** @return BelongsTo<AttributeValue, $this> */
     public function pattern(): BelongsTo
     {

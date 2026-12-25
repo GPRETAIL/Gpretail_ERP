@@ -36,8 +36,8 @@ class StaffMoneyController extends Controller
 
         return response()->json(['success' => true, 'data' => [
             'employee' => ['id' => $employee->id, 'name' => $employee->name],
-            'claims' => HrExpenseClaim::where('employee_id', $employee->id)->latest('claim_date')->limit(200)->get()->map(fn ($c) => $this->presentClaim($c)),
-            'loans' => HrLoan::where('employee_id', $employee->id)->latest('id')->limit(100)->get()->map(fn ($l) => $this->presentLoan($l)),
+            'claims' => HrExpenseClaim::with('employee:id,name,code')->where('employee_id', $employee->id)->latest('claim_date')->limit(200)->get()->map(fn ($c) => $this->presentClaim($c)),
+            'loans' => HrLoan::with('employee:id,name,code')->where('employee_id', $employee->id)->latest('id')->limit(100)->get()->map(fn ($l) => $this->presentLoan($l)),
             'categories' => ExpenseClaimService::CATEGORIES,
         ]]);
     }

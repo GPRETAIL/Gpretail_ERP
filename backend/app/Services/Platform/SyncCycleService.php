@@ -2,10 +2,13 @@
 
 namespace App\Services\Platform;
 
+use App\Http\Middleware\CaptureSyncOutbox;
 use App\Models\PlatformActivation;
 use App\Models\Store;
 use App\Models\StoreLocalNode;
 use App\Models\SyncOutboxEvent;
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -28,8 +31,14 @@ class SyncCycleService
     /** Pull batches per cycle, so catching up after an outage takes seconds, not minutes. */
     private const MAX_PULL_BATCHES = 8;
 
-    /** Tries before a write that only ever gets a server error from the cloud is set aside as failed. */
+    /** Tries before a write that only ever gets a server error (500) from the cloud is set aside as failed. */
     private const MAX_SERVER_ERROR_TRIES = 5;
+
+    /**
+     * Answers that say nothing about the write itself: this server's keys are refused (401), too many requests (429), or
+     * the other server is away, as during a release (502, 503, 504). The write waits, whatever the number of times.
+     */
+    private const NOT_ABOUT_THE_WRITE = [401, 429, 502, 503, 504];
 
     public const LOCK = 'sync:cycle';
 
@@ -165,8 +174,17 @@ class SyncCycleService
 
         foreach ($events as $event) {
             // Queued before this kind of write was excluded from sync: it belongs here only, so it is not sent.
-            if (\App\Http\Middleware\CaptureSyncOutbox::neverSynced((string) $event->path)) {
-                $event->update(['status' => 'acked', 'synced_at' => now(), 'last_error' => 'Not sent: this kind of change belongs to each server.']);
+            if (CaptureSyncOutbox::neverSynced((string) $event->path)) {
+                $event->markSent('Not sent: this kind of change belongs to each server.');
+
+                continue;
+            }
+            try {
+                $payload = $event->forReplay();
+            } catch (DecryptException) {
+                // Queued before this server's key (APP_KEY) was changed: it can never be read again, so it must not hold up the rest.
+                $event->update(['status' => 'failed', 'last_error' => 'This change cannot be read any more, because the key of this server was changed after it was made. Enter it again on the cloud.']);
+                $result['failed']++;
 
                 continue;
             }
@@ -177,21 +195,30 @@ class SyncCycleService
                     'X-Company-Scope-Id' => (string) $event->store_id,
                     'Content-Type' => $event->headers['Content-Type'] ?? 'application/json',
                 ]))->timeout(15)->send($event->method, $cloudApi.$event->path, [
-                    'json' => $event->payload ?? [],
+                    'json' => $payload,
                 ]);
 
                 if ($response->successful() || $this->isIdempotentSuccess($event, $response)) {
-                    $event->update(['status' => 'acked', 'synced_at' => now(), 'last_error' => $this->driftNote($node, $response)]);
+                    $event->markSent($this->driftNote($node, $response));
                     $result['sent']++;
                     SyncProgress::update(['left' => max(0, (int) (SyncProgress::current()['left'] ?? 1) - 1)]);
 
                     continue;
                 }
 
-                // A 5xx means the cloud itself is unhealthy right now: the write stays queued for the next cycle,
+                if (in_array($response->status(), self::NOT_ABOUT_THE_WRITE, true)) {
+                    // Everything behind it waits too, so the order stays; the next cycle starts with it again.
+                    $event->update(['last_error' => $response->status() === 401
+                        ? 'The cloud does not accept the keys of this server. Connect to the cloud again in Configure Local Server.'
+                        : "The cloud is not available right now (HTTP {$response->status()}). This is sent by itself when it is back."]);
+                    $result['stopped_early'] = true;
+                    break;
+                }
+
+                // A 500 can be the cloud itself being unhealthy: the write stays queued for the next cycle,
                 // and this cycle stops rather than try every remaining one. A 4xx is this write's own problem: it
                 // is marked failed (Retry on the Configure Local Server page) and the rest keep going.
-                // A write that keeps getting a 5xx is its own problem after all: after a few tries it is marked
+                // A write that keeps getting a 500 is its own problem after all: after a few tries it is marked
                 // failed too, so one bad write can't hold up everything queued behind it.
                 $serverSide = $response->status() >= 500 && $event->attempts + 1 < self::MAX_SERVER_ERROR_TRIES;
                 $event->update([
@@ -205,11 +232,8 @@ class SyncCycleService
                 }
                 $result['failed']++;
             } catch (\Throwable $e) {
-                // The cloud could not be reached (internet down): nothing was saved there, so it stays queued.
-                $event->update([
-                    'attempts' => $event->attempts + 1,
-                    'last_error' => mb_substr($e->getMessage(), 0, 500),
-                ]);
+                // The cloud could not be reached (internet down): it stays queued, and this is not counted as a try.
+                $event->update(['last_error' => 'The cloud could not be reached. This is sent by itself when it is back. '.mb_substr($e->getMessage(), 0, 400)]);
                 $result['stopped_early'] = true;
                 break;
             }
@@ -282,7 +306,7 @@ class SyncCycleService
 
         foreach ($events as $event) {
             // A cloud change of a kind that belongs to each server (queued before it was excluded): skipped, not retried.
-            if (\App\Http\Middleware\CaptureSyncOutbox::neverSynced((string) ($event['path'] ?? ''))) {
+            if (CaptureSyncOutbox::neverSynced((string) ($event['path'] ?? ''))) {
                 $ackIds[] = $event['id'];
 
                 continue;
@@ -301,6 +325,12 @@ class SyncCycleService
                     $ackIds[] = $event['id'];
                     $result['applied']++;
                     $this->driftNote($node, $localResponse);
+                } elseif (in_array($localResponse->status(), self::NOT_ABOUT_THE_WRITE, true)) {
+                    // This server is not ready (starting, or its database is away): not the write's fault, so the cloud
+                    // is not told it failed. The rest waits, in order.
+                    $result['failed']++;
+                    $result['errors'][] = 'This server did not answer (HTTP '.$localResponse->status().'). The changes from the cloud are tried again by themselves.';
+                    break;
                 } else {
                     $result['failed']++;
                     $result['errors'][] = $error = ($event['method'] ?? '').' '.($event['path'] ?? '').': HTTP '.$localResponse->status().' '
@@ -308,6 +338,12 @@ class SyncCycleService
                     $failed[] = ['id' => $event['id'], 'error' => $error];
                 }
             } catch (\Throwable $e) {
+                // Not reachable at all is not the write's fault (as above). One that is reached but never finishes in time is.
+                if ($e instanceof ConnectionException && ! str_contains($e->getMessage(), 'Operation timed out')) {
+                    $result['failed']++;
+                    $result['errors'][] = 'This server did not answer. The changes from the cloud are tried again by themselves. '.mb_substr($e->getMessage(), 0, 200);
+                    break;
+                }
                 Log::warning('sync:cycle failed applying a cloud-origin event locally', [
                     'event_id' => $event['id'] ?? null,
                     'error' => $e->getMessage(),

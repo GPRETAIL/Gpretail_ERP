@@ -767,7 +767,7 @@
     "/hrms/leave": {
       "view": true,
       "add": true,
-      "edit": true,
+      "edit": false,
       "delete": true
     },
     "/hrms/my-payslips": {
@@ -1395,7 +1395,7 @@
     "/hrms/leave": {
       "view": true,
       "add": true,
-      "edit": true,
+      "edit": false,
       "delete": true
     },
     "/hrms/my-payslips": {
@@ -1643,7 +1643,7 @@
     "/hrms/leave": {
       "view": true,
       "add": true,
-      "edit": true,
+      "edit": false,
       "delete": true
     },
     "/hrms/my-payslips": {
@@ -1679,7 +1679,7 @@
     "/store/physical-stock-audit": {
       "view": true,
       "add": true,
-      "edit": true,
+      "edit": false,
       "delete": false
     }
   },
@@ -1753,8 +1753,8 @@
     "/store/physical-stock-audit": {
       "view": true,
       "add": true,
-      "edit": true,
-      "delete": true
+      "edit": false,
+      "delete": false
     },
     "/store/sale-promotion-sch": {
       "view": true,
@@ -1807,7 +1807,7 @@
     "/hrms/leave": {
       "view": true,
       "add": true,
-      "edit": true,
+      "edit": false,
       "delete": true
     },
     "/hrms/my-payslips": {

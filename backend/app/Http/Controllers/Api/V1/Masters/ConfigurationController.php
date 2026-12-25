@@ -6,7 +6,9 @@ use App\Http\Controllers\Concerns\ImportsMasterRows;
 use App\Http\Controllers\Concerns\ValidatesMasterInput;
 use App\Http\Controllers\Controller;
 use App\Models\SystemConfiguration;
+use App\Services\Masters\SafeDelete;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
@@ -38,7 +40,7 @@ class ConfigurationController extends Controller
      */
     public function getCounters(Request $request)
     {
-        if ($request->boolean('paginate')) {
+        if ($request->boolean('paginate') || $request->boolean('batch')) {
             return $this->show($request, 'counter');
         }
         $rows = $this->userConfigs()->where('is_active', true)->where(fn ($q) => $q->where('key', 'counter')
@@ -125,8 +127,8 @@ class ConfigurationController extends Controller
             ],
         ];
 
-        // The listing explicitly opts in; dropdown lookups keep their legacy response.
-        if ($request->boolean('paginate')) {
+        // The listing explicitly opts in, for a page or for the whole list in batches; dropdown lookups keep their legacy response.
+        if ($request->boolean('paginate') || $request->boolean('batch')) {
             $query = $this->userConfigs()->where(function ($q) use ($normalized) {
                 $q->where('key', $normalized)->orWhere('config_key', $normalized)
                     ->orWhere('group', $normalized)->orWhere('group_name', $normalized);
@@ -155,16 +157,22 @@ class ConfigurationController extends Controller
                         ->orWhere('code', 'like', "%{$search}%");
                 });
             }
-            $result = $this->paginationService->paginate($query, 'configurations', $request, [
-                'default_sort' => 'id', 'default_order' => 'asc',
-                'allowed_sorts' => ['id', 'code', 'sort_order'],
-            ]);
-            $result['data'] = collect($result['data'])->map(fn ($c) => [
+            $row = fn ($c) => [
                 'id' => $c->id, 'name' => $c->value ?? $c->config_value,
                 'value' => $c->value ?? $c->config_value, 'key' => $c->key ?? $c->config_key,
                 'is_active' => $c->is_active, 'created_by' => $c->created_by, 'company_id' => $c->store_id, 'store_id' => $c->store_id,
                 'code' => $c->code, 'sort_order' => $c->sort_order, 'extra_data' => $c->extra_data,
+            ];
+            if ($request->boolean('batch')) {
+                [$items, $whole] = WholeList::read($query, $request, ['id' => 'asc']);
+
+                return response()->json(['success' => true, 'data' => $items->sortBy('id')->values()->map($row), ...$whole]);
+            }
+            $result = $this->paginationService->paginate($query, 'configurations', $request, [
+                'default_sort' => 'id', 'default_order' => 'asc',
+                'allowed_sorts' => ['id', 'code', 'sort_order'],
             ]);
+            $result['data'] = collect($result['data'])->map($row);
 
             return response()->json($result);
         }
@@ -316,13 +324,8 @@ class ConfigurationController extends Controller
             $normalized = strtolower(str_replace('-', '_', $type));
             $query->where('key', $normalized)->orWhere('config_key', $normalized)->orWhere('group', $normalized)->orWhere('group_name', $normalized);
         })->find($id);
-        if ($config) {
-            $config->delete();
-        }
+        abort_unless($config, 404, 'This record no longer exists. Refresh the list.');
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Configuration deleted successfully',
-        ]);
+        return response()->json(['success' => true, ...app(SafeDelete::class)->delete($config)]);
     }
 }

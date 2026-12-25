@@ -59,4 +59,29 @@ class DealerInvoiceTaxOrderTest extends TestCase
         $this->assertEqualsWithDelta($tax, (float) $line->tax_amount, 0.0001);
         $this->assertEqualsWithDelta($total, (float) $line->total, 0.0001);
     }
+
+    public function test_a_return_knows_what_is_left_on_its_invoice_in_pieces_and_in_money(): void
+    {
+        $item = $this->fixture['items'][0];
+        $line = fn (float $qty, float $price, float $discount = 0) => ['barcodeId' => $item['barcodeId'], 'qty' => $qty, 'price' => $price, 'tax' => 5, 'discount' => $discount];
+        $invoice = $this->postJson('/api/dealer-invoices', ['customerId' => $this->dealer, 'soNo' => 'SO-77', 'addlDiscount' => 20, 'items' => [$line(4, 100, 40)]])->assertCreated()->json('data');
+        $this->assertEquals(358, $invoice['grand_total']); // 360 + 18 GST - 20
+
+        $this->getJson('/api/dealer-invoices?search=SO-77')->assertOk()->assertJsonPath('data.0.id', $invoice['id'])->assertJsonPath('data.0.so_no', 'SO-77');
+        $this->getJson("/api/dealer-invoices?customer_id={$this->dealer}&returnable=1")->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/dealer-invoices?customer_id=999999&returnable=1')->assertOk()->assertJsonCount(0, 'data');
+        $open = $this->getJson("/api/dealer-invoices/{$invoice['id']}")->assertOk()->json('data');
+        $this->assertEquals([4, 5, 20, 358], [$open['items'][0]['left_qty'], $open['items'][0]['tax_rate'], $open['bill_discount'], $open['left_amount']]);
+
+        $return = fn (array $lines, float $discount) => $this->postJson('/api/dealer-invoice-returns', ['customerId' => $this->dealer, 'dealerInvoiceId' => $invoice['id'], 'addlDiscount' => $discount, 'items' => $lines]);
+        $return([$line(1, 500)], 0)->assertUnprocessable()->assertJsonValidationErrors('items'); // Dearer than it was sold.
+        $return([$line(1, 100, 10)], 5)->assertCreated()->assertJsonPath('data.dealer_invoice.id', $invoice['id']);
+
+        $open = $this->getJson("/api/dealer-invoices/{$invoice['id']}")->assertOk()->json('data');
+        $this->assertEquals([3, 268.5, 268.5], [$open['items'][0]['left_qty'], $open['left_amount'], $open['balance']]);
+        $return([$line(4, 100, 40)], 20)->assertUnprocessable();
+        $return([$line(3, 100, 30)], 15)->assertCreated();
+        $open = $this->getJson("/api/dealer-invoices/{$invoice['id']}")->assertOk()->json('data');
+        $this->assertEquals([0, 0, 0], [$open['items'][0]['left_qty'], $open['left_amount'], $open['balance']]);
+    }
 }

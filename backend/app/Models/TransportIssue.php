@@ -14,7 +14,9 @@ class TransportIssue extends Model
         'transport_entry_id',
         'issue_no',
         'issue_date',
+        'collected_by_id',
         'recipient_name',
+        'items',
         'status',
     ];
 
@@ -22,6 +24,7 @@ class TransportIssue extends Model
     {
         return [
             'issue_date' => 'date',
+            'items' => 'array',
         ];
     }
 

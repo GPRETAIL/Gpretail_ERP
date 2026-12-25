@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Sales\UpdateApprovalLimitsRequest;
 use App\Models\ApprovalLimit;
 use App\Models\ApprovalRequest;
+use App\Models\User;
 use App\Services\Approvals\ApprovalService;
 use App\Services\Security\FailedAttempts;
 use App\Services\Settings\ChangeLog;
@@ -113,7 +114,9 @@ class ApprovalController extends Controller
         $storeId = $this->storeId($request);
         // A 4-digit PIN falls to guessing unless wrong tries lock that approver's PIN for a while,
         // however many cashier logins the guesses come from.
-        $limits = [['approval-pin:'.strtolower(trim((string) $request->input('approver'))), 5, 900]];
+        $typed = (string) $request->input('approver');
+        $named = User::withoutGlobalScopes()->where(fn ($q) => $q->where('username', $typed)->orWhereRaw('LOWER(email) = ?', [strtolower($typed)]))->first(); // as verifyPin finds them
+        $limits = array_map(fn ($name) => ['approval-pin:'.$name, 5, 900], FailedAttempts::names($named, $typed));
         if ($wait = FailedAttempts::lockedFor($limits)) {
             return response()->json(['success' => false, 'message' => FailedAttempts::message('PINs for this approver', $wait)], 429)
                 ->header('Retry-After', (string) $wait);

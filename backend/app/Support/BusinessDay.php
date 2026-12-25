@@ -53,6 +53,16 @@ final class BusinessDay
             : "DATE(DATE_ADD({$column}, INTERVAL {$minutes} MINUTE))";
     }
 
+    /** SQL for the business (IST) hour, 0 to 23, of a UTC timestamp column. */
+    public static function hourSql(string $column): string
+    {
+        $minutes = Carbon::now(self::tz())->utcOffset();
+
+        return in_array(DB::connection()->getDriverName(), ['sqlite'], true)
+            ? "CAST(strftime('%H', {$column}, '".($minutes >= 0 ? '+' : '')."{$minutes} minutes') AS INTEGER)"
+            : "HOUR(DATE_ADD({$column}, INTERVAL {$minutes} MINUTE))";
+    }
+
     /** A date string or Carbon read as a calendar day in the business timezone. */
     private static function local(string|CarbonInterface $date): Carbon
     {

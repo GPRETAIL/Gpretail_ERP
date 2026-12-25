@@ -13,8 +13,21 @@ use Illuminate\Support\Facades\DB;
  */
 class StockValuation
 {
+    /** The value of a store's stock at the end of a day. */
     public static function at(int $storeId, string $date): float
     {
+        return round(array_sum(array_column(self::lines($storeId, $date), 'value')), 2);
+    }
+
+    /**
+     * The same value item by item, for screens that group it (by brand, supplier, store): what is on hand and what it
+     * cost. Without a date, the stock of now.
+     *
+     * @return list<array{store_id: int, product_id: int, variant_id: ?int, qty: float, value: float}>
+     */
+    public static function lines(int $storeId, ?string $date = null): array
+    {
+        $date ??= Carbon::now(config('app.business_timezone'))->toDateString();
         $until = Carbon::parse($date, config('app.business_timezone'))->endOfDay()->setTimezone(config('app.timezone'))->toDateTimeString();
         $key = fn ($row) => $row->variant_id ? 'v'.$row->variant_id : 'p'.$row->product_id;
 
@@ -38,7 +51,7 @@ class StockValuation
         }
         $quantities = array_filter($quantities, fn ($row) => $row['qty'] > 0);
         if (! $quantities) {
-            return 0.0;
+            return [];
         }
 
         $batches = DB::table('stock_batches')->where('store_id', $storeId)->where('received_at', '<=', $until)
@@ -46,8 +59,9 @@ class StockValuation
         $variantCost = DB::table('product_variants')->whereIn('id', array_filter(array_column($quantities, 'variant_id')))->pluck('cost_price', 'id');
         $productCost = DB::table('products')->whereIn('id', array_column($quantities, 'product_id'))->pluck('cost_price', 'id');
 
-        $value = 0.0;
+        $lines = [];
         foreach ($quantities as $row) {
+            $value = 0.0;
             $left = $row['qty'];
             foreach ($row['variant_id'] ? ($batches[$row['variant_id']] ?? []) : [] as $batch) {
                 $take = min($left, (float) $batch->received_qty);
@@ -59,8 +73,10 @@ class StockValuation
             if ($left > 0) {
                 $value += $left * (float) (($row['variant_id'] ? ($variantCost[$row['variant_id']] ?? 0) : 0) ?: ($productCost[$row['product_id']] ?? 0));
             }
+            $lines[] = ['store_id' => $storeId, 'product_id' => (int) $row['product_id'], 'variant_id' => $row['variant_id'] ? (int) $row['variant_id'] : null,
+                'qty' => $row['qty'], 'value' => $value];
         }
 
-        return round($value, 2);
+        return $lines;
     }
 }

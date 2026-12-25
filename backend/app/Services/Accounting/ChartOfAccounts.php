@@ -58,6 +58,8 @@ class ChartOfAccounts
         'purchase_return' => ['Purchase Returns', 'purchases'],
         'transfer_in' => ['Stock Transfers In', 'purchases'],
         'transfer_out' => ['Stock Transfers Out', 'purchases'],
+        // Transferred goods the receiving store recorded as damaged or short.
+        'transfer_loss' => ['Stock Lost in Transfers', 'indirect_expenses'],
         'output_cgst' => ['Output CGST', 'duties_taxes'],
         'output_sgst' => ['Output SGST', 'duties_taxes'],
         'output_igst' => ['Output IGST', 'duties_taxes'],

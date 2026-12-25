@@ -2,18 +2,19 @@
 
 namespace App\Services\Forms;
 
+use App\Models\AttributeValue;
 use App\Models\Category;
 use App\Models\Product;
+use App\Services\Tenancy\StoreQuery;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
-use App\Services\Tenancy\StoreQuery;
 
 /** One explicit form contract; omitted fields never reset saved values. */
 class ProductFormData
 {
     private const INPUTS = [
         'name' => ['name'], 'code' => ['code'], 'sku' => ['sku'],
-        'barcode' => ['barcode', 'barcode_id', 'barcodeID'],
+        'barcode' => ['barcode'],
         'category_id' => ['category_id', 'product_group_id', 'productGroup'],
         'brand_id' => ['brand_id', 'brand'], 'sales_tax_id' => ['sales_tax_id', 'salesTax', 'tax_id'],
         'purchase_tax_id' => ['purchase_tax_id', 'purchaseTax'], 'size_group_id' => ['size_group_id', 'sizeGroup'],
@@ -47,7 +48,7 @@ class ProductFormData
             }
         }
         if (! $existing) {
-            $data['code'] = ($data['code'] ?? null) ?: (($data['sku'] ?? null) ?: \App\Models\Product::pendingCode());
+            $data['code'] = ($data['code'] ?? null) ?: (($data['sku'] ?? null) ?: Product::pendingCode());
             $data['barcode'] = $data['barcode'] ?? $data['code'];
             $data += ['cost_price' => 0, 'selling_price' => 0, 'mrp' => 0, 'min_stock' => 0, 'max_stock' => 1000, 'is_active' => true];
             if (! array_key_exists('purchase_tax_id', $data)) {
@@ -102,10 +103,37 @@ class ProductFormData
         if (array_key_exists('sales_tax_id', $data)) {
             $data['tax_id'] = $data['sales_tax_id'];
         }
+        // An emptied barcode goes back to the product's own code, as for a new product.
+        if ($existing && array_key_exists('barcode', $data) && blank($data['barcode'])) {
+            $data['barcode'] = ($data['code'] ?? null) ?: $existing->code;
+        }
+        foreach (['barcode_id', 'barcodeID'] as $alias) {
+            if (array_key_exists($alias, $input)) {
+                $data['master_details'] = array_replace($data['master_details'] ?? $existing->master_details ?? [], ['barcode_attribute_id' => $this->barcodeAttributeId($input[$alias])]);
+                break;
+            }
+        }
         if ($existing && $request->user()) {
             $data['updated_by'] = $request->user()->name ?: $request->user()->username;
         }
 
         return $data;
+    }
+
+    /** "Barcode ID" is a choice from Product Attributes (EAN13, say) that many products share: never a product's own barcode. */
+    private function barcodeAttributeId(mixed $value): ?int
+    {
+        if (blank($value)) {
+            return null;
+        }
+        $choices = AttributeValue::query()
+            ->whereIn('attribute_type_id', StoreQuery::table('attribute_types')->where('code', 'barcodeid')->select('id'));
+        $id = (is_numeric($value) ? (clone $choices)->where('id', $value)->value('id') : null)
+            ?? $choices->where(fn ($q) => $q->where('name', $value)->orWhere('code', $value))->value('id');
+        if (! $id) {
+            throw ValidationException::withMessages(['barcode_id' => "Barcode ID \"{$value}\" is not in Product Attributes. Add it there first, or enter a printed barcode number as the Barcode."]);
+        }
+
+        return (int) $id;
     }
 }

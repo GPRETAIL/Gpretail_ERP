@@ -6,6 +6,8 @@ use App\Http\Controllers\Concerns\ImportsMasterRows;
 use App\Http\Controllers\Controller;
 use App\Models\Agent;
 use App\Services\Forms\MasterFormData;
+use App\Services\Masters\SafeDelete;
+use App\Support\ColumnFilters;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use App\Support\WholeList;
@@ -16,6 +18,11 @@ use Illuminate\Validation\Rule;
 class AgentController extends Controller
 {
     use ImportsMasterRows;
+
+    private const COMMISSION = [
+        'commissionPct' => 'nullable|numeric|min:0|max:100', 'commission_pct' => 'nullable|numeric|min:0|max:100', 'commission_rate' => 'nullable|numeric|min:0|max:100',
+        'commissionAmt' => 'nullable|numeric|min:0|max:9999999999', 'commission_amt' => 'nullable|numeric|min:0|max:9999999999',
+    ];
 
     public function __construct(
         private readonly PaginationService $paginationService,
@@ -165,27 +172,7 @@ class AgentController extends Controller
             });
         }
 
-        if ($request->filled('column_filters')) {
-            $filters = json_decode($request->input('column_filters'), true) ?? [];
-            $allowed = ['code', 'name', 'phone', 'email', 'is_active'];
-            foreach ($filters as $filter) {
-                $col = $filter['field'] ?? null;
-                $op = $filter['operator'] ?? 'contains';
-                $val = $filter['value'] ?? '';
-                if (! $col || ! in_array($col, $allowed)) {
-                    continue;
-                }
-                match ($op) {
-                    'equals' => $query->where($col, $val),
-                    'not_equals' => $query->where($col, '!=', $val),
-                    'starts' => $query->where($col, 'like', "{$val}%"),
-                    'ends' => $query->where($col, 'like', "%{$val}"),
-                    'blank' => $query->where(fn ($q) => $q->whereNull($col)->orWhere($col, '')),
-                    'not_blank' => $query->whereNotNull($col)->where($col, '!=', ''),
-                    default => $query->where($col, 'like', "%{$val}%"),
-                };
-            }
-        }
+        ColumnFilters::apply($query, $request->input('column_filters'), ['code', 'name', 'phone', 'email', 'is_active']);
 
         return $query;
     }
@@ -226,7 +213,7 @@ class AgentController extends Controller
 
     public function store(Request $request)
     {
-        $validator = Validator::make($request->all(), [
+        $validator = Validator::make($request->all(), self::COMMISSION + [
             'name' => 'required|string|max:255',
             'code' => ['nullable', 'string', 'max:50', Rule::unique('agents', 'code')->where('store_id', $request->attributes->get('store_context_id'))],
         ]);
@@ -298,7 +285,7 @@ class AgentController extends Controller
             ], 404);
         }
 
-        $validator = Validator::make($request->all(), [
+        $validator = Validator::make($request->all(), self::COMMISSION + [
             'name' => 'sometimes|required|string|max:255',
             'code' => ['sometimes', 'required', 'string', 'max:50', Rule::unique('agents', 'code')->where('store_id', $request->attributes->get('store_context_id'))->ignore($agent)],
         ]);
@@ -327,11 +314,6 @@ class AgentController extends Controller
             ], 404);
         }
 
-        $agent->delete();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Agent deleted successfully',
-        ]);
+        return response()->json(['success' => true, ...app(SafeDelete::class)->delete($agent)]);
     }
 }

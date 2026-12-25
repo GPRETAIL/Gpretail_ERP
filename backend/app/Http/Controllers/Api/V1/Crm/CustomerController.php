@@ -6,24 +6,52 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Crm\StoreCustomerRequest;
 use App\Models\Customer;
 use App\Models\CustomerOrder;
+use App\Models\Employee;
 use App\Models\LoyaltyTransaction;
 use App\Models\PosReturn;
 use App\Models\PosSale;
 use App\Services\Crm\CustomerAnalyser;
 use App\Services\Crm\LoyaltyLedger;
 use App\Services\Crm\LoyaltyTiers;
+use App\Services\Forms\MasterFormData;
+use App\Services\Hr\StaffAppAccess;
 use App\Services\Masters\SafeDelete;
 use App\Services\Tenancy\StoreQuery;
 use App\Support\BusinessDay;
+use App\Support\ColumnFilters;
+use App\Support\ConfigurationNames;
 use App\Support\GroupAggregationService;
+use App\Support\ImportRow;
 use App\Support\PaginationService;
 use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class CustomerController extends Controller
 {
+    private const FIELDS = [
+        'name' => ['name'], 'code' => ['code'], 'phone' => ['mobileNo', 'phone'], 'other_number' => ['otherNumber', 'other_number'],
+        'email' => ['emailId', 'email'], 'address' => ['address'], 'city' => ['cityId', 'city'], 'state' => ['state'],
+        'pincode' => ['pinCode', 'pincode'], 'gstin' => ['gstNo', 'gstin'],
+        // One credit limit: the alerts and dashboards read credit_limit. The form calls it Amount.
+        'credit_limit' => ['creditLimit', 'credit_limit', 'creditAmount', 'credit_amount'], 'credit_days' => ['creditDays'],
+        'customer_type' => ['customerType'], 'customer_category_id' => ['customerCategoryId'], 'billing_name' => ['billingName'],
+        'gender' => ['gender'], 'date_of_birth' => ['dateOfBirth'], 'marriage_date' => ['marriageDate'],
+        'kids_boy' => ['kidsBoy'], 'kids_girl' => ['kidsGirl'], 'loyalty_card_number' => ['loyaltyCardNumber'],
+        'supply_type' => ['supplyType'], 'tan_pan' => ['tanPan'], 'district_id' => ['districtId'], 'state_id' => ['stateId'],
+        'country_id' => ['countryId'], 'registering_at_id' => ['registeringAtId'], 'approved_by_id' => ['approvedById'],
+        'bank_account_name' => ['bankAccountName'], 'account_no_ifsc' => ['accountNoIfsc'],
+    ];
+
+    private const CONFIGURATION_NAMES = [
+        'customer_category_id' => 'customer_category_name', 'city' => 'city_name', 'district_id' => 'district_name',
+        'state_id' => 'state_name', 'country_id' => 'country_name', 'registering_at_id' => 'registering_at_name',
+    ];
+
     public function __construct(
         private readonly PaginationService $paginationService,
         private readonly GroupAggregationService $groupAggregationService,
@@ -76,27 +104,7 @@ class CustomerController extends Controller
         }
 
         // 2. Column filters
-        if ($request->filled('column_filters')) {
-            $filters = json_decode($request->input('column_filters'), true) ?? [];
-            $allowed = ['code', 'name', 'phone', 'email', 'is_active'];
-            foreach ($filters as $filter) {
-                $col = $filter['field'] ?? null;
-                $op = $filter['operator'] ?? 'contains';
-                $val = $filter['value'] ?? '';
-                if (! $col || ! in_array($col, $allowed)) {
-                    continue;
-                }
-                match ($op) {
-                    'equals' => $query->where($col, $val),
-                    'not_equals' => $query->where($col, '!=', $val),
-                    'starts' => $query->where($col, 'like', "{$val}%"),
-                    'ends' => $query->where($col, 'like', "%{$val}"),
-                    'blank' => $query->where(fn ($q) => $q->whereNull($col)->orWhere($col, '')),
-                    'not_blank' => $query->whereNotNull($col)->where($col, '!=', ''),
-                    default => $query->where($col, 'like', "%{$val}%"),
-                };
-            }
-        }
+        ColumnFilters::apply($query, $request->input('column_filters'), ['code', 'name', 'phone', 'email', 'is_active']);
 
         return $query;
     }
@@ -116,7 +124,7 @@ class CustomerController extends Controller
         if ($request->boolean('all') || in_array($request->input('limit'), ['500', '1000', 500, 1000])) {
             [$items, $whole] = WholeList::read($query, $request, ['name' => 'asc']);
 
-            return response()->json(['success' => true, 'data' => $items, ...$whole]);
+            return response()->json(['success' => true, 'data' => $this->withNames($items), ...$whole]);
         }
 
         // 3. Adaptive Server-Side Pagination
@@ -126,6 +134,7 @@ class CustomerController extends Controller
             'tie_breaker' => 'id',
             'allowed_sorts' => ['id', 'name', 'code', 'phone', 'email', 'created_at'],
         ]);
+        $result['data'] = $this->withNames($result['data']);
 
         return response()->json($result);
     }
@@ -134,7 +143,7 @@ class CustomerController extends Controller
     {
         $customer = Customer::with(['orders', 'loyaltyTransactions'])->findOrFail($id);
 
-        return response()->json(['success' => true, 'data' => $customer]);
+        return response()->json(['success' => true, 'data' => $this->withNames([$customer])[0]]);
     }
 
     public function store(StoreCustomerRequest $request)
@@ -152,7 +161,7 @@ class CustomerController extends Controller
         ], 201);
     }
 
-    public function update(Request $request, $id)
+    public function update(StoreCustomerRequest $request, $id)
     {
         $customer = Customer::findOrFail($id);
         $customer->update($this->mapCustomerPayload($request));
@@ -174,48 +183,27 @@ class CustomerController extends Controller
     }
 
     /**
-     * Maps the real CrmCustomerForm.jsx camelCase payload onto the
-     * customers table's snake_case columns. Only keys the client actually
-     * sent are included, so update() never blanks out a field the form
-     * simply didn't touch (important for the boolean flags in particular -
-     * $request->boolean() on a missing key returns false, which would
-     * otherwise silently flip e.g. "married" back to false on every
-     * partial save).
+     * The customer form's fields and the names older callers use => their column. Only what was sent is changed, so
+     * a partial save leaves the rest alone; a field that was sent empty is emptied.
      */
     private function mapCustomerPayload(Request $request): array
     {
-        $data = array_filter([
-            'name' => $request->input('name'),
-            'code' => $request->input('code'),
-            'phone' => $request->input('mobileNo') ?? $request->input('phone'),
-            'email' => $request->input('emailId') ?? $request->input('email'),
-            'address' => $request->input('address'),
-            'city' => $request->input('cityId') ?? $request->input('city'),
-            'state' => $request->input('state'),
-            'pincode' => $request->input('pinCode') ?? $request->input('pincode'),
-            'gstin' => $request->input('gstNo') ?? $request->input('gstin'),
-            'credit_limit' => $request->input('creditLimit') ?? $request->input('credit_limit'),
-            'customer_type' => $request->input('customerType'),
-            'customer_category_id' => $request->input('customerCategoryId'),
-            'billing_name' => $request->input('billingName'),
-            'gender' => $request->input('gender'),
-            'date_of_birth' => $request->input('dateOfBirth'),
-            'marriage_date' => $request->input('marriageDate'),
-            'kids_boy' => $request->input('kidsBoy'),
-            'kids_girl' => $request->input('kidsGirl'),
-            'loyalty_card_number' => $request->input('loyaltyCardNumber'),
-            'supply_type' => $request->input('supplyType'),
-            'tan_pan' => $request->input('tanPan'),
-            'credit_days' => $request->input('creditDays'),
-            'credit_amount' => $request->input('creditAmount'),
-            'district_id' => $request->input('districtId'),
-            'state_id' => $request->input('stateId'),
-            'country_id' => $request->input('countryId'),
-            'registering_at_id' => $request->input('registeringAtId'),
-            'approved_by_id' => $request->input('approvedById'),
-            'bank_account_name' => $request->input('bankAccountName'),
-            'account_no_ifsc' => $request->input('accountNoIfsc'),
-        ], fn ($v) => $v !== null);
+        $data = [];
+        foreach (self::FIELDS as $column => $names) {
+            $sent = array_filter($names, fn (string $name) => $request->has($name));
+            if ($sent) {
+                $data[$column] = collect($sent)->map(fn (string $name) => $request->input($name))->first(fn ($value) => $value !== null);
+            }
+        }
+        // These always hold a value: a blank code keeps the one there is (or gets the next number), a blank type the default.
+        foreach (['name', 'code', 'customer_type'] as $column) {
+            if (blank($data[$column] ?? null)) {
+                unset($data[$column]);
+            }
+        }
+        if (array_key_exists('credit_limit', $data)) {
+            $data['credit_limit'] ??= 0;
+        }
 
         foreach ([
             'married' => 'married',
@@ -236,36 +224,68 @@ class CustomerController extends Controller
         return $data;
     }
 
+    /** City, state and the other Configuration entries are kept as their number: this adds their names. */
+    private function withNames(iterable $customers): array
+    {
+        $rows = ConfigurationNames::fill($customers, self::CONFIGURATION_NAMES);
+        $approvers = Employee::whereIn('id', collect($rows)->pluck('approved_by_id')->filter()->unique())->get(['id', 'name', 'master_details'])->keyBy('id');
+        foreach ($rows as $row) {
+            $row['state_name'] ??= $row['state'];
+            $approver = $approvers->get($row['approved_by_id']);
+            $row['approved_by_name'] = $approver ? trim($approver->name.' '.($approver->master_details['surname'] ?? '')) : null;
+        }
+
+        return $rows;
+    }
+
     public function bulk(Request $request)
     {
         // UploadImportButton posts the row array as the raw JSON body
         // (not wrapped in {rows: [...]}) - $request->input('rows') only
         // ever finds a "rows" key, so it's always empty for that shape.
         $rows = $request->input('rows') ?? $request->all();
+        $skipped = [];
 
-        $created = DB::transaction(function () use ($rows) {
+        $created = DB::transaction(function () use ($rows, &$skipped) {
+            $reader = new ImportRow('customers');
+            // One customer per mobile number: the same file uploaded twice must not make everybody twice.
+            $known = [];
+            foreach (Customer::whereNotNull('phone')->toBase()->pluck('name', 'phone') as $phone => $name) {
+                $known[StaffAppAccess::phoneKey((string) $phone)] = $name;
+            }
             $count = 0;
-            foreach ($rows as $row) {
-                $name = $row['name'] ?? null;
-                if (! $name) {
-                    continue;
-                }
+            foreach (array_values(array_filter($rows, 'is_array')) as $index => $row) {
+                try {
+                    // The file's columns are the form's fields: mobile_no is mobileNo.
+                    $fields = $reader->read(MasterFormData::normalize($row));
+                    foreach ($fields as $column => $value) {
+                        $fields[Str::camel($column)] = $value;
+                    }
+                    if (! ($fields['name'] ?? null)) {
+                        $skipped[] = ['row' => $index + 2, 'message' => 'Fill in the name.'];
 
-                Customer::create(array_filter([
-                    'name' => $name,
-                    'code' => $row['code'] ?? null, // Blank: CUST<id> (NumbersCodeFromId).
-                    'phone' => $row['mobile_no'] ?? $row['mobileNo'] ?? $row['phone'] ?? null,
-                    'email' => $row['email_id'] ?? $row['emailId'] ?? $row['email'] ?? null,
-                    'address' => $row['address'] ?? null,
-                    'city' => $row['city_id'] ?? $row['cityId'] ?? $row['city'] ?? null,
-                    'state' => $row['state'] ?? null,
-                    'gstin' => $row['gst_no'] ?? $row['gstNo'] ?? $row['gstin'] ?? null,
-                    'customer_type' => $row['customer_type'] ?? null,
-                    'billing_name' => $row['billing_name'] ?? null,
-                    'pincode' => $row['pin_code'] ?? null,
-                    'is_active' => true,
-                ], fn ($v) => $v !== null));
+                        continue;
+                    }
+                    Validator::make($fields, (new StoreCustomerRequest)->rules())->validate();
+                    $data = $this->mapCustomerPayload(new Request($fields));
+                    $mobile = StaffAppAccess::phoneKey($data['phone'] ?? null);
+                    if ($mobile !== '' && isset($known[$mobile])) {
+                        $skipped[] = ['row' => $index + 2, 'message' => "The mobile number {$data['phone']} is already saved for {$known[$mobile]}."];
+
+                        continue;
+                    }
+                    // Codes are unique over all stores, so the other customer can be one this store does not see.
+                    if (($data['code'] ?? '') !== '' && Customer::withoutGlobalScopes()->where('code', $data['code'])->exists()) {
+                        throw ValidationException::withMessages(['code' => "The code \"{$data['code']}\" of {$data['name']} is used by another customer. Change it or leave it blank."]);
+                    }
+                    Customer::create($data + ['is_active' => true]); // A blank code becomes CUST<id> (NumbersCodeFromId).
+                } catch (ValidationException $e) {
+                    throw ImportRow::refused($index, $e);
+                }
                 $count++;
+                if ($mobile !== '') {
+                    $known[$mobile] = $data['name'];
+                }
             }
 
             return $count;
@@ -275,8 +295,9 @@ class CustomerController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => "{$created} customer(s) imported successfully",
-            'data' => ['imported' => $created],
+            'message' => "{$created} customer(s) imported",
+            'created' => $created,
+            'data' => ['imported' => $created, 'skipped' => $skipped],
         ], 201);
     }
 
@@ -335,7 +356,7 @@ class CustomerController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
-                'customer' => $customer,
+                'customer' => $this->withNames([$customer])[0],
                 'highlights' => [
                     'ordersCount' => $ordersCount,
                     'averageAmount' => round($averageAmount, 2),

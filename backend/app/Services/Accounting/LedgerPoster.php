@@ -64,7 +64,7 @@ class LedgerPoster
         'tds_challan' => ['hr_tds_challans', 'store_id', 'payment'],
     ];
 
-    private const CLOSED = ['CANCELLED', 'CANCELED', 'VOID', 'DRAFT', 'REJECTED'];
+    public const CLOSED = ['CANCELLED', 'CANCELED', 'VOID', 'DRAFT', 'REJECTED'];
 
     /** @var array<string, array{0: string, 1: int}> */
     private static array $pending = [];
@@ -74,7 +74,9 @@ class LedgerPoster
     {
         $targets = [
             GiftCredit::class => fn ($m) => $m->kind === GiftCredit::GIFT_VOUCHER ? [['gift_voucher_sale', $m->id]] : [], // Credit notes and coupons post nothing when issued.
-            PosSale::class => fn ($m) => [['pos_sale', $m->id], ['settlement', $m->settlement_id], ['pos_return', $m->applied_pos_return_id]],
+            PosSale::class => fn ($m) => [['pos_sale', $m->id], ['settlement', $m->settlement_id], ['pos_return', $m->applied_pos_return_id],
+                // A bill moved to credit takes what was returned from it along to the customer's account.
+                ...($m->wasChanged(['is_credit', 'customer_id']) ? PosReturn::where('pos_sale_id', $m->id)->pluck('id')->map(fn ($id) => ['pos_return', $id])->all() : [])],
             PosPayment::class => fn ($m) => [['pos_sale', $m->pos_sale_id]],
             PosReturn::class => fn ($m) => [['pos_return', $m->id], ['pos_sale', $m->credit_applied_to_sale_id]],
             PosReturnItem::class => fn ($m) => [['pos_return', $m->pos_return_id]], // Its GST splits the return.
@@ -251,6 +253,21 @@ class LedgerPoster
         return $entry && $entry['lines'] ? $entry : null;
     }
 
+    /**
+     * Leaves out purchases saved as "Temporary": a draft without stock, so without books, dues or GST credit until it is
+     * completed. One that was booked before this rule stays in, so nothing already filed or paid changes by itself.
+     *
+     * @template T of \Illuminate\Contracts\Database\Query\Builder
+     *
+     * @param  T  $query
+     * @return T
+     */
+    public static function withoutDrafts($query, string $table = 'direct_purchases')
+    {
+        return $query->where(fn ($q) => $q->whereNull("$table.invoice_workflow_status")->orWhere("$table.invoice_workflow_status", '!=', 'temporary')
+            ->orWhereExists(fn ($booked) => $booked->from('vouchers')->where('vouchers.source_type', 'direct_purchase')->whereColumn('vouchers.source_id', "$table.id")));
+    }
+
     private static function closed(?string $status): bool
     {
         return in_array(strtoupper((string) $status), self::CLOSED, true);
@@ -373,10 +390,18 @@ class LedgerPoster
         $igst = $return->pos_sale_id && (bool) DB::table('pos_sales')->where('id', $return->pos_sale_id)->value('igst');
         $lines = [[ChartOfAccounts::system($store, 'sales_return'), $total - $tax], ...self::gst($store, 'output', $tax, $igst, 1)];
         $usedOnBill = $return->credit_applied_to_sale_id && DB::table('pos_sales')->where('id', $return->credit_applied_to_sale_id)->exists();
+        // What the customer still owed on the bill is taken off first; only the rest is paid back.
+        $offDue = min($total, (float) ($return->due_adjusted ?? 0));
+        if ($offDue > 0) {
+            $bill = DB::table('pos_sales')->where('id', $return->pos_sale_id)->first(['is_credit', 'customer_id']);
+            $lines[] = [$bill?->is_credit && $bill->customer_id
+                ? ChartOfAccounts::party($store, 'customer', (int) $bill->customer_id, self::partyName('customers', (int) $bill->customer_id))
+                : ChartOfAccounts::system($store, 'pos_receivable'), -$offDue];
+        }
         $refundTo = $usedOnBill || in_array(strtoupper((string) $return->refund_mode), ['CREDIT', 'CREDIT_NOTE', 'STORE_CREDIT'], true)
             ? ChartOfAccounts::system($store, 'return_credit')
             : self::tender($store, (string) ($return->refund_mode ?: 'CASH'));
-        $lines[] = [$refundTo, -$total];
+        $lines[] = [$refundTo, -($total - $offDue)];
 
         return ['store_id' => $store, 'no' => $return->return_no, 'date' => self::businessDate($return->return_date ?? $return->created_at),
             'narration' => 'POS return '.$return->return_no.($usedOnBill ? ' (credit used on a later bill)' : ''), 'created_by' => $return->created_by, 'lines' => $lines];
@@ -495,7 +520,7 @@ class LedgerPoster
 
     private static function directPurchase(int $id): ?array
     {
-        $purchase = DB::table('direct_purchases')->where('id', $id)->first();
+        $purchase = self::withoutDrafts(DB::table('direct_purchases'))->where('id', $id)->first();
         if (! $purchase || self::closed($purchase->status)) {
             return null;
         }
@@ -532,8 +557,10 @@ class LedgerPoster
             return null;
         }
         $store = (int) $return->store_id;
-        $goods = (float) $return->total_amount; // Quantity x rate; the lines carry the GST separately.
-        $tax = (float) DB::table('purchase_return_items')->where('purchase_return_id', $id)->sum('tax_amount');
+        // tax_amount is the GST inside total_amount. Without it (an older return) total_amount is quantity x rate and the lines carry the GST separately.
+        $inclusive = isset($return->tax_amount);
+        $tax = $inclusive ? (float) $return->tax_amount : (float) DB::table('purchase_return_items')->where('purchase_return_id', $id)->sum('tax_amount');
+        $goods = (float) $return->total_amount - ($inclusive ? $tax : 0);
 
         return ['store_id' => $store, 'no' => $return->return_no, 'date' => $return->return_date ?: self::businessDate($return->created_at),
             'narration' => 'Purchase return '.$return->return_no.($return->reason ? " ({$return->reason})" : ''), 'created_by' => $return->created_by,
@@ -581,22 +608,37 @@ class LedgerPoster
         }
         $employerPf = (float) $slips->sum('employer_pf');
         $employerEsi = (float) $slips->sum('employer_esi');
+        $rounding = $slips->sum(fn ($slip) => self::netRounding((float) $slip->gross_earned, (float) $slip->total_deductions, (float) $slip->net_pay));
+        // Deductions above the pay were not all taken (the net stops at 0): the store carries the rest.
+        $notTaken = $slips->sum(fn ($slip) => max(0, (float) $slip->total_deductions - (float) $slip->gross_earned));
         $month = Carbon::parse("{$run->month}-01");
 
         return ['store_id' => $store, 'no' => "PAY-{$run->month}", 'date' => $month->copy()->endOfMonth()->toDateString(), 'created_by' => $run->submitted_by,
             'narration' => 'Salaries for '.$month->format('F Y')." ({$slips->count()} employees)",
             'lines' => [
-                [ChartOfAccounts::system($store, 'salaries'), (float) $slips->sum('gross_earned') - $reimbursed - $deducted['OTHER']],
+                [ChartOfAccounts::system($store, 'salaries'), (float) $slips->sum('gross_earned') - $reimbursed - $deducted['OTHER'] + $notTaken],
                 [ChartOfAccounts::system($store, 'staff_expenses'), $reimbursed],
                 [ChartOfAccounts::system($store, 'staff_advances'), -($deducted['LOAN'] + $deducted['ADVANCE'])],
                 [ChartOfAccounts::system($store, 'employer_pf'), $employerPf],
                 [ChartOfAccounts::system($store, 'employer_esi'), $employerEsi],
                 [ChartOfAccounts::system($store, 'salary_payable'), -(float) $slips->sum('net_pay')],
+                [ChartOfAccounts::system($store, 'round_off'), $rounding],
                 [ChartOfAccounts::system($store, 'pf_payable'), -($deducted['PF'] + $employerPf)],
                 [ChartOfAccounts::system($store, 'esi_payable'), -($deducted['ESI'] + $employerEsi)],
                 [ChartOfAccounts::system($store, 'pt_payable'), -$deducted['PT']],
                 [ChartOfAccounts::system($store, 'tds_payable'), -$deducted['TDS']],
             ]];
+    }
+
+    /**
+     * Net pay is a whole rupee per payslip: what the rounding added (+) or took off (-). With many staff this passes
+     * the 1 rupee balance() absorbs. More than half a rupee on one payslip is no rounding: left for balance() to refuse.
+     */
+    private static function netRounding(float $gross, float $deductions, float $net): float
+    {
+        $rounding = round($net - max(0, $gross - $deductions), 2);
+
+        return abs($rounding) <= 0.5 ? $rounding : 0.0;
     }
 
     /** A salary advance or staff loan paid out: money owed back by the employee. */
@@ -665,11 +707,14 @@ class LedgerPoster
             }
         }
         $name = DB::table('employees')->where('id', $fnf->employee_id)->value('name');
+        // Notice pay (then anything else) above what was earned was not recovered: the net stops at 0.
+        $notTaken = max(0, (float) $fnf->total_deductions - (float) $fnf->gross);
+        $noticeLost = min($notTaken, $deducted['NOTICE']);
 
         return ['store_id' => $store, 'no' => "FNF-{$fnf->id}", 'date' => $fnf->last_working_day, 'created_by' => $fnf->submitted_by,
             'narration' => "Full and final settlement of {$name}",
             'lines' => [
-                [ChartOfAccounts::system($store, 'salaries'), (float) $fnf->gross - $earned['REIMBURSE'] - $earned['GRATUITY'] - $deducted['OTHER']],
+                [ChartOfAccounts::system($store, 'salaries'), (float) $fnf->gross - $earned['REIMBURSE'] - $earned['GRATUITY'] - $deducted['OTHER'] + $notTaken - $noticeLost],
                 [ChartOfAccounts::system($store, 'staff_expenses'), $earned['REIMBURSE']],
                 [ChartOfAccounts::system($store, 'gratuity'), $earned['GRATUITY']],
                 [ChartOfAccounts::system($store, 'employer_pf'), (float) $fnf->employer_pf],
@@ -679,7 +724,7 @@ class LedgerPoster
                 [ChartOfAccounts::system($store, 'esi_payable'), -($deducted['ESI'] + (float) $fnf->employer_esi)],
                 [ChartOfAccounts::system($store, 'pt_payable'), -$deducted['PT']],
                 [ChartOfAccounts::system($store, 'staff_advances'), -($deducted['LOAN'] + $deducted['ADVANCE'])],
-                [ChartOfAccounts::system($store, 'notice_recovery'), -$deducted['NOTICE']],
+                [ChartOfAccounts::system($store, 'notice_recovery'), $noticeLost - $deducted['NOTICE']],
                 [ChartOfAccounts::system($store, 'tds_payable'), -$deducted['TDS']],
             ]];
     }
@@ -735,9 +780,11 @@ class LedgerPoster
     }
 
     /**
-     * Stock moved between stores at its transfer value, so each store's gross profit carries only the
+     * Stock moved between stores at what it cost the sender, so each store's gross profit carries only the
      * stock it really bought or received. The sender posts when it dispatches, the receiver when it
-     * receives (at the quantity actually received); each holds the other in a branch account.
+     * receives; each holds the other in a branch account. What arrived damaged or short is a loss of the
+     * receiving store, which recorded it, so the two branch accounts agree. A transfer received before costs
+     * were kept (no cost_price) stays as it was booked: at its unit price, and only what arrived.
      */
     private static function transfer(int $id, bool $receiving): ?array
     {
@@ -750,14 +797,17 @@ class LedgerPoster
         if (! $store || ! $other) {
             return null;
         }
-        $value = round((float) DB::table('stock_outward_items')->where('stock_outward_id', $id)
-            ->sum(DB::raw($receiving ? 'COALESCE(received_qty, 0) * unit_price' : 'quantity * unit_price')), 2);
+        $totals = DB::table('stock_outward_items')->where('stock_outward_id', $id)
+            ->selectRaw('SUM(quantity * COALESCE(cost_price, unit_price)) as sent, SUM(COALESCE(received_qty, 0) * COALESCE(cost_price, unit_price)) as arrived,
+                SUM(CASE WHEN cost_price IS NULL THEN COALESCE(received_qty, 0) * unit_price ELSE quantity * cost_price END) as answered')->first();
+        $arrived = round((float) $totals->arrived, 2);
+        $value = round((float) ($receiving ? $totals->answered : $totals->sent), 2);
         if ($value <= 0) {
             return null;
         }
         $branch = ChartOfAccounts::party($store, 'store', $other, (string) DB::table('stores')->where('id', $other)->value('name'));
         $lines = $receiving
-            ? [[ChartOfAccounts::system($store, 'transfer_in'), $value], [$branch, -$value]]
+            ? [[ChartOfAccounts::system($store, 'transfer_in'), $arrived], [ChartOfAccounts::system($store, 'transfer_loss'), $value - $arrived], [$branch, -$value]]
             : [[$branch, $value], [ChartOfAccounts::system($store, 'transfer_out'), -$value]];
 
         return ['store_id' => $store, 'no' => $outward->outward_no, 'created_by' => $outward->created_by,

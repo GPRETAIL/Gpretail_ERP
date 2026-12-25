@@ -7,6 +7,7 @@ use App\Models\Employee;
 use App\Models\PosReturn;
 use App\Models\PosSale;
 use App\Models\SystemConfiguration;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -16,8 +17,8 @@ use Illuminate\Validation\ValidationException;
  * One counter's cash drawer from Cash Opening to Cash Closing.
  *
  * A session opens with the counted float. While it is open, the drawer takes the cash part of every bill
- * billed on that counter (POS Sales and POS Old both write pos_sales) less the change handed back, and pays
- * out cash refunds. At closing the counted notes are compared with what should be there:
+ * billed on that counter (POS Sales and POS Old both write pos_sales) less the change handed back, and the cash
+ * collected there in Settlement for any bill, and pays out cash refunds. At closing the counted notes are compared with what should be there:
  *   expected = opening + cash sales - cash refunds - counter expenses;  difference = counted - expected.
  * A session without a counter covers bills and returns that have no counter.
  */
@@ -160,7 +161,7 @@ class CashRegisterService
             ->where('sale_date', '>=', $from)->where('sale_date', '<=', $until)
             ->when($session->counter_id, fn ($q) => $q->where('counter_id', $session->counter_id), fn ($q) => $q->whereNull('counter_id'));
         $saleIds = (clone $sales)->select('id');
-        $cashTaken = (float) DB::table('pos_payments')->whereIn('pos_sale_id', $saleIds)->where('payment_mode', 'CASH')->sum('amount');
+        $cashTaken = $this->billCash($saleIds) + $this->collectedCash($session, $until);
         $changeGiven = (float) (clone $sales)->sum('change_amount');
 
         // A return paid out in cash leaves the drawer. One applied as credit to a new bill only leaves it by
@@ -168,11 +169,11 @@ class CashRegisterService
         $returns = PosReturn::where('store_id', $session->store_id)->where('refund_mode', 'CASH')
             ->where('return_date', '>=', $from)->where('return_date', '<=', $until)
             ->when($session->counter_id, fn ($q) => $q->where('counter_id', $session->counter_id), fn ($q) => $q->whereNull('counter_id'))
-            ->get(['total_refund', 'credit_applied_to_sale_id']);
+            ->get();
         $appliedTo = PosSale::whereIn('id', $returns->pluck('credit_applied_to_sale_id')->filter())->pluck('grand_total', 'id');
-        $cashRefunds = $returns->sum(fn ($return) => $return->credit_applied_to_sale_id
-            ? max(0, (float) $return->total_refund - (float) ($appliedTo[$return->credit_applied_to_sale_id] ?? 0))
-            : (float) $return->total_refund);
+        // What was taken off the customer's due on the bill (due_adjusted) was never paid out.
+        $cashRefunds = $returns->sum(fn ($return) => max(0, (float) $return->total_refund - (float) ($return->due_adjusted ?? 0)
+            - ($return->credit_applied_to_sale_id ? (float) ($appliedTo[$return->credit_applied_to_sale_id] ?? 0) : 0)));
 
         // Gift vouchers sold for cash come into this counter's drawer; one cancelled for cash goes back out of it.
         $vouchers = DB::table('gift_credits')->where('store_id', $session->store_id)->where('kind', 'GIFT_VOUCHER')->where('payment_mode', 'CASH')
@@ -190,6 +191,33 @@ class CashRegisterService
             'cash_refunds' => $cashRefunds,
             'expected_before_expenses' => round($opening + $cashSales - $cashRefunds, 2),
         ];
+    }
+
+    /** Cash paid on these bills when they were made. What Settlement collected on them later is left to collectedCash(). */
+    private function billCash(Builder $saleIds): float
+    {
+        return (float) DB::table('pos_payments as p')->whereIn('p.pos_sale_id', $saleIds)->where('p.payment_mode', 'CASH')
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('settlements as c')->join('pos_sales as s', 's.settlement_id', '=', 'c.id')
+                ->whereColumn('s.id', 'p.pos_sale_id')->whereColumn('c.batch_no', 'p.reference_no'))
+            ->sum('p.amount');
+    }
+
+    /**
+     * Cash collected in Settlement while this drawer was open, whatever day the bill is from. It went into the drawer
+     * of the counter saved on the settlement; without one, the counter of who collected it, else the bill's counter.
+     */
+    private function collectedCash(CashRegisterSession $session, Carbon $until): float
+    {
+        $counter = 'COALESCE(c.counter_id, k.id, s.counter_id)';
+
+        return (float) DB::table('settlements as c')->join('pos_sales as s', 's.settlement_id', '=', 'c.id')
+            ->join('pos_payments as p', fn ($join) => $join->on('p.pos_sale_id', '=', 's.id')->on('p.reference_no', '=', 'c.batch_no'))
+            ->leftJoin('users as u', 'u.id', '=', 'c.settled_by')
+            ->leftJoin('system_configurations as k', fn ($join) => $join->on('k.id', '=', 'u.counter_id')->on('k.store_id', '=', 'c.store_id'))
+            ->where('c.store_id', $session->store_id)->where('p.payment_mode', 'CASH')
+            ->where('c.created_at', '>=', $session->opened_at)->where('c.created_at', '<=', $until)
+            ->when($session->counter_id, fn ($q) => $q->whereRaw("$counter = ?", [$session->counter_id]), fn ($q) => $q->whereRaw("$counter IS NULL"))
+            ->sum('p.amount');
     }
 
     /**
@@ -224,8 +252,7 @@ class CashRegisterService
         $sales = PosSale::where('store_id', $storeId)->where('sale_date', '>=', $from)->where('sale_date', '<', $dayStart->copy()->addDay())
             ->whereColumn('billed_at', '<', 'sale_date')
             ->when($counterId, fn ($q) => $q->where('counter_id', $counterId), fn ($q) => $q->whereNull('counter_id'));
-        $cash = (float) DB::table('pos_payments')->whereIn('pos_sale_id', (clone $sales)->select('id'))->where('payment_mode', 'CASH')->sum('amount')
-            - (float) (clone $sales)->sum('change_amount');
+        $cash = $this->billCash((clone $sales)->select('id')) - (float) (clone $sales)->sum('change_amount');
 
         return ['business_date' => $state['date'], 'bills' => (clone $sales)->count(), 'cash' => round($cash, 2)];
     }

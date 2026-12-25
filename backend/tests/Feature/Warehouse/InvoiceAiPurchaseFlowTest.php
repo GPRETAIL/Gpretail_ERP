@@ -11,6 +11,7 @@ use App\Models\PurchaseInvoice;
 use App\Models\Store;
 use App\Models\Supplier;
 use App\Models\SyncOutboxEvent;
+use App\Models\Tax;
 use App\Models\Transport;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -70,6 +71,49 @@ class InvoiceAiPurchaseFlowTest extends TestCase
         $transportEntryId = InventoryEntry::value('transport_entry_id');
         $this->withHeader('X-Company-Scope-Id', (string) $this->store->id)->getJson('/api/barcodes?transport_entry_id='.$transportEntryId)
             ->assertOk()->assertJsonPath('data.0.product_id', $product->id);
+    }
+
+    public function test_the_lists_show_the_import_and_edit_opens_it_like_a_typed_invoice(): void
+    {
+        $this->withHeader('X-Company-Scope-Id', (string) $this->store->id);
+        $five = Tax::create(['name' => 'GST 5%', 'rate' => 5, 'store_id' => $this->store->id]);
+        $twelve = Tax::create(['name' => 'GST 12%', 'rate' => 12, 'store_id' => $this->store->id]);
+        // 2 x 100 at 5% + 1 x 300 at 12% = 500 + 10 + 36 = 546, rounded by 0.
+        $data = $this->save([
+            'invoice' => ['invoice_no' => 'FT-9', 'invoice_date' => '2026-12-18', 'due_date' => '2027-01-17', 'subtotal' => 500, 'tax_amount' => 46, 'cgst' => 23, 'sgst' => 23, 'igst' => 0, 'grand_total' => 546],
+            'transport' => ['transport_name' => 'Fast Cargo', 'lr_no' => 'LR-9', 'packages_count' => 3, 'vehicle_no' => 'TN38AB1234', 'eway_bill_no' => '181000000001'],
+            'items' => [
+                ['description' => 'Cotton Shirt', 'is_new_product' => true, 'quantity' => 2, 'rate' => 100, 'tax_percent' => 5, 'tax_amount' => 10, 'selling_price' => 150, 'mrp' => 180, 'new_product_data' => ['name' => 'Cotton Shirt', 'hsn_code' => '6205', 'tax_id' => $five->id]],
+                ['description' => 'Silk Saree', 'is_new_product' => true, 'quantity' => 1, 'rate' => 300, 'tax_percent' => 12, 'tax_amount' => 36, 'selling_price' => 450, 'mrp' => 500, 'new_product_data' => ['name' => 'Silk Saree', 'tax_id' => $twelve->id]],
+            ],
+        ])->assertCreated()->assertJsonPath('data.inventory_entries_count', 2)->json('data');
+
+        $lr = $this->getJson("/api/transport-entries/{$data['transport_entry']['id']}")->assertOk()->json('data');
+        $this->assertSame(['Fresh Textiles', 'TN38AB1234', '181000000001', 3], [$lr['supplier']['name'], $lr['vehicle_no'], $lr['eway_bill_no'], $lr['no_of_bundles']]);
+
+        $id = $data['purchase_invoice']['id'];
+        $invoice = $this->getJson("/api/invoices/$id")->assertOk()->json('data');
+        $this->assertSame([$lr['id'], 'LR-9', 3, 'TN38AB1234', '181000000001', '2027-01-17'], [$invoice['transport_entry_id'], $invoice['lr_no'], $invoice['bundles'], $invoice['vehicle_no'], $invoice['eway_bill_no'], $invoice['due_date']]);
+        $this->assertNotEmpty($invoice['entry_date']);
+        $this->assertEquals([23, 23, 0], [$invoice['cgst'], $invoice['sgst'], $invoice['igst']]);
+        $this->assertEquals([[200, $five->id, 5, 210], [300, $twelve->id, 12, 336]], array_map(fn ($line) => [$line['amount_on'], $line['tax_id'], $line['tax_perc'], $line['net_amount']], $invoice['items']));
+
+        // Invoice Entry saves what it loaded: accepted, nothing lost, no stock moved, the same total.
+        $stock = DB::table('stocks')->sum('quantity');
+        $this->putJson("/api/invoices/$id", ['transportEntryId' => $invoice['transport_entry_id'], 'supplierId' => $invoice['supplier_id'], 'invoiceNo' => 'FT-9', 'invoiceDate' => '2026-12-18',
+            'entryDate' => $invoice['entry_date'], 'items' => array_map(fn ($line) => ['type' => $line['type'], 'amountOn' => $line['amount_on'], 'taxId' => $line['tax_id'], 'taxPerc' => $line['tax_perc'], 'netAmount' => $line['net_amount']], $invoice['items'])])->assertOk();
+        $row = DB::table('purchase_invoices')->where('id', $id)->first();
+        $this->assertSame('TN38AB1234', json_decode($row->master_details, true)['vehicle_no']);
+        $this->assertEquals([546, 46, $stock], [$row->grand_total, $row->tax_amount, DB::table('stocks')->sum('quantity')]);
+        $this->assertSame(2, DB::table('purchase_invoice_items')->where('purchase_invoice_id', $id)->count());
+
+        // One inventory entry for each product, with the rows Inventory Entry shows; together they are the bill.
+        $entries = InventoryEntry::with('items')->orderBy('id')->get();
+        $this->assertEquals([210, 336], $entries->map(fn ($entry) => (float) $entry->total_amount)->all());
+        $shirt = $this->getJson('/api/inventory-entries/'.$entries[0]->id)->assertOk()->json('data');
+        $this->assertSame([Product::where('name', 'Cotton Shirt')->value('id'), $id, '6205', $five->id], [$shirt['product_id'], $shirt['invoice_id'], $shirt['hsn_code'], $shirt['tax_id']]);
+        $this->assertEquals([200, 210, 2, 100, 150, 180, 50], [$shirt['item_value'], $shirt['total'], $shirt['items'][0]['qty'], $shirt['items'][0]['cost'], $shirt['items'][0]['selling_price'], $shirt['items'][0]['mrp'], $shirt['items'][0]['margin_perc']]);
+        $this->assertSame($entries->pluck('id')->all(), Barcode::orderBy('id')->pluck('inventory_entry_id')->all());
     }
 
     public function test_a_supplier_keeps_the_code_it_was_given(): void

@@ -94,7 +94,7 @@ class AuthAndSecretMaskingTest extends TestCase
             ->assertJsonCount(0, 'data');
 
         $this->getJson('/api/configurations/invoice_ai/'.$record->id)->assertNotFound();
-        $this->deleteJson('/api/configurations/invoice_ai/'.$record->id)->assertOk();
+        $this->deleteJson('/api/configurations/invoice_ai/'.$record->id)->assertNotFound();
         $this->assertDatabaseHas('system_configurations', ['id' => $record->id]);
 
         $this->postJson('/api/configurations', [

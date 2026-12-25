@@ -57,7 +57,7 @@ class MobileAccess
         'SettlementController' => '/sales/settlement', 'CashRegisterController' => '/sales/cash-opening',
         'PurchaseInvoiceController' => '/warehouse/invoice', 'PurchaseReturnController' => '/warehouse/purchase-return',
         'DirectPurchaseController' => '/warehouse/direct-purchase', 'InventoryEntryController' => '/warehouse/inventory-entry',
-        'StockAuditController' => '/store/physical-stock-audit', 'StockOutwardController' => '/warehouse/stock-outward',
+        'StockAuditController' => '/store/physical-stock-audit', 'OpeningBalanceController' => '/finance/opening-balance',
         'WarehouseReportController' => '/warehouse/reports', 'WarehouseDashboardController' => '/warehouse/dashboard',
         'TransportEntryController' => '/warehouse/transport-entry', 'InvoiceAiController' => '/warehouse/invoice', 'PhoneUploadController' => '/warehouse/invoice', 'BarcodeController' => '/warehouse/barcode',
         'ProductController' => '/masters/product', 'ItemController' => '/masters/item', 'LookupController' => '/masters/product', 'ServiceController' => '/masters/product',
@@ -144,9 +144,9 @@ class MobileAccess
      * "All stores" on the mobile app: a read with no store chosen covers only the user's stores whose subscription
      * includes mobile and allows this screen. Saving still needs one store (ResolveStoreContext refuses it).
      */
-    private function authorizeAllStores(Request $request, User $user, ?string $page, string $controller): ?array
+    private function authorizeAllStores(Request $request, User $user, array $pages, string $controller): ?array
     {
-        if (! $page && $controller !== 'NotificationController') {
+        if (! $pages && $controller !== 'NotificationController') {
             return ['code' => 'MODULE_ACCESS_DENIED', 'message' => 'This API is not available to mobile sessions.'];
         }
         $inScope = array_map('intval', (array) $request->attributes->get('store_context_ids', []));
@@ -157,7 +157,7 @@ class MobileAccess
                 continue;
             }
             $mobileStores++;
-            if (! $page || $this->pathAllowed($user, app(StoreLicenceVerifier::class)->verify($store)['claims']['entitlements'] ?? [], $page, 'view')) {
+            if (! $pages || $this->anyPathAllowed($user, app(StoreLicenceVerifier::class)->verify($store)['claims']['entitlements'] ?? [], $pages, 'view')) {
                 $ids[] = (int) $store->id;
             }
         }
@@ -215,8 +215,26 @@ class MobileAccess
         return $grants === null || (($grants[$module]['view'] ?? false) === true && ($grants[$module][$action] ?? false) === true);
     }
 
-    /** Controllers that serve several pages: action => page. */
-    private const ACTION_PAGES = ['PosOfflineController' => [
+    /** Controllers that serve several pages: action => page, or a list when several pages use the action (any one of them is enough). */
+    private const ACTION_PAGES = ['AccountingController' => [
+        'home' => '/finance/dashboard', // the "Money today" cards
+        'accounts' => ['/finance/manage-ledger', '/finance/voucher-entry'], // a voucher picks its ledgers from the same list
+        'ledger' => ['/finance/manage-ledger', '/finance/trial-balance', '/finance/payable', '/finance/receivable', '/finance/trading-account', '/finance/p-l-account', '/finance/balance-sheet'],
+        'daybook' => ['/finance/daybook', '/finance/voucher-entry'], 'voucher' => ['/finance/daybook', '/finance/voucher-entry'],
+        'storeVoucher' => '/finance/voucher-entry', 'updateVoucher' => '/finance/voucher-entry', 'destroyVoucher' => '/finance/voucher-entry',
+        'trialBalance' => '/finance/trial-balance', 'profitAndLoss' => ['/finance/p-l-account', '/finance/trading-account'],
+        'balanceSheet' => '/finance/balance-sheet', 'summary' => '/finance/daybook',
+        'summaryLayouts' => ['/finance/daybook', '/finance/payable', '/finance/receivable'],
+    ], 'GstReturnController' => [
+        'gstr1' => '/finance/gstr-1', 'gstr3b' => '/finance/gstr-3b',
+    ], 'PurchaseOrderController' => [
+        'index' => ['/store/purchase-order', '/warehouse/direct-purchase'], 'show' => ['/store/purchase-order', '/warehouse/direct-purchase'], // a direct purchase picks its order
+        'suggestions' => ['/store/purchase-order', '/analytical/reorder-status'], 'generate' => ['/store/purchase-order', '/analytical/reorder-status'],
+    ], 'StockOutwardController' => [
+        'index' => ['/warehouse/stock-outward', '/store/transfer-goods', '/store/stock-inward'], 'show' => ['/warehouse/stock-outward', '/store/transfer-goods', '/store/stock-inward'],
+        'receive' => ['/warehouse/stock-outward', '/store/transfer-goods', '/store/stock-inward'],
+        'cancel' => ['/warehouse/stock-outward', '/store/transfer-goods'], 'destroy' => '/warehouse/stock-outward', // Deleting also takes stock back out of the other store.
+    ], 'PosOfflineController' => [
         // Reviewing offline bills is the Offline Bills page; the series and catalog the till uses offline belong to POS Sale.
         'review' => '/sales/offline-bills', 'markReviewed' => '/sales/offline-bills',
     ], 'StaffMoneyController' => [
@@ -240,20 +258,44 @@ class MobileAccess
         'index' => '/hrms/income-tax', 'show' => '/hrms/income-tax', 'saveFor' => '/hrms/income-tax', 'verify' => '/hrms/income-tax', 'lock' => '/hrms/income-tax',
     ]];
 
-    /** Where a controller in ACTION_PAGES sends the actions it does not list (the employee's own page). */
-    private const OWN_PAGES = ['SettingsController' => '/settings/application-settings', 'ConfigurationController' => '/settings/application-settings', 'UserAccessController' => '/settings/company', 'PosOfflineController' => '/sales/pos-sales', 'StaffMoneyController' => '/hrms/my-claims', 'SeparationController' => '/hrms/my-resignation', 'TaxDeclarationController' => '/hrms/my-tax'];
+    /** Where a controller in ACTION_PAGES sends the actions it does not list (its main page, or the employee's own page). */
+    private const OWN_PAGES = ['AccountingController' => '/finance/manage-ledger', 'GstReturnController' => '/finance/gstr-1', 'PurchaseOrderController' => '/store/purchase-order', 'StockOutwardController' => '/warehouse/stock-outward', 'SettingsController' => '/settings/application-settings', 'ConfigurationController' => '/settings/application-settings', 'UserAccessController' => '/settings/company', 'PosOfflineController' => '/sales/pos-sales', 'StaffMoneyController' => '/hrms/my-claims', 'SeparationController' => '/hrms/my-resignation', 'TaxDeclarationController' => '/hrms/my-tax'];
+
+    /**
+     * The pages this request belongs to: a right on any one of them is enough. Empty for a controller that is not tied
+     * to a page (PageOfEveryRouteTest keeps the list of those, each with its reason).
+     */
+    public function pages(Request $request): array
+    {
+        $controller = class_basename($request->route()?->getControllerClass() ?? '');
+        $action = $request->route()?->getActionMethod();
+        if (app(BusinessPermissions::class)->isMasterListRead($request)) {
+            return ['/masters/configuration']; // Opening a Configuration list (Counter, Sale Reason, ...) is that page, not Application Settings.
+        }
+        if ($controller === 'AccountingController' && ($action === 'outstanding' || ($action === 'summary' && $request->route('dataset') === 'outstanding'))) {
+            return [$request->input('side') === 'payable' ? '/finance/payable' : '/finance/receivable']; // one address, two pages
+        }
+        if (isset(self::ACTION_PAGES[$controller])) {
+            return (array) (self::ACTION_PAGES[$controller][$action] ?? self::OWN_PAGES[$controller]);
+        }
+
+        return (array) (self::PAGES[$controller] ?? []);
+    }
 
     public function page(Request $request): ?string
     {
-        $controller = class_basename($request->route()?->getControllerClass() ?? '');
-        if (app(BusinessPermissions::class)->isMasterListRead($request)) {
-            return '/masters/configuration'; // Opening a Configuration list (Counter, Sale Reason, ...) is that page, not Application Settings.
-        }
-        if (isset(self::ACTION_PAGES[$controller])) {
-            return self::ACTION_PAGES[$controller][$request->route()?->getActionMethod()] ?? self::OWN_PAGES[$controller];
+        return $this->pages($request)[0] ?? null;
+    }
+
+    private function anyPathAllowed(User $user, array $entitlements, array $pages, string $action): bool
+    {
+        foreach ($pages as $page) {
+            if ($this->pathAllowed($user, $entitlements, $page, $action)) {
+                return true;
+            }
         }
 
-        return self::PAGES[class_basename($request->route()?->getControllerClass() ?? '')] ?? null;
+        return false;
     }
 
     public function action(Request $request): string
@@ -308,20 +350,21 @@ class MobileAccess
         if ($controller === 'ThemeWorkspaceController' || ($controller === 'SettingsController' && in_array($request->route()?->getActionMethod(), ['getTheme', 'updateTheme', 'listThemePresets', 'saveThemePreset', 'applyThemePreset', 'deleteThemePreset'], true))) {
             return null; // Controller enforces theme administration; business licences remain separate.
         }
-        $page = $this->page($request);
+        $pages = $this->pages($request);
+        $action = $this->action($request);
         $ownMetadata = in_array($controller, ['StoreController', 'CompanyController'], true)
             && in_array($request->route()?->getActionMethod(), ['index', 'show', 'subscriptionStatus'], true)
             && in_array($request->method(), ['GET', 'HEAD'], true);
         if ($controller === 'DashboardLayoutController' || $ownMetadata) {
             return null;
         }
-        if ($page && ! app(PagePermissions::class)->allows($user, $page, $this->action($request))) {
+        if ($pages && ! collect($pages)->contains(fn (string $page) => app(PagePermissions::class)->allows($user, $page, $action))) {
             return ['code' => 'PAGE_ACCESS_DENIED', 'message' => 'Your assigned page permissions do not allow this action.'];
         }
         if ($mobile) {
             $id = $request->attributes->get('store_context_id');
             if (! $id && in_array($request->method(), ['GET', 'HEAD', 'OPTIONS'], true)) {
-                return $this->authorizeAllStores($request, $user, $page, $controller);
+                return $this->authorizeAllStores($request, $user, $pages, $controller);
             }
             $store = $id ? app(StoreContext::class)->available($user)->find($id) : null;
             if (! $store) {
@@ -331,25 +374,26 @@ class MobileAccess
             if (! $status['allowed']) {
                 return ['code' => $status['reason'], 'message' => 'Mobile access requires an active store subscription that includes mobile, and administrator approval.'];
             }
-            if ($page && ! $this->pathAllowed($user, app(StoreLicenceVerifier::class)->verify($store)['claims']['entitlements'] ?? [], $page, $this->action($request))) {
+            if ($pages && ! $this->anyPathAllowed($user, app(StoreLicenceVerifier::class)->verify($store)['claims']['entitlements'] ?? [], $pages, $action)) {
                 return ['code' => 'MODULE_ACCESS_DENIED', 'message' => 'Your subscription or user permissions do not allow this module or action.'];
             }
-            if (! $page && $controller !== 'NotificationController') {
+            if (! $pages && $controller !== 'NotificationController') {
                 return ['code' => 'MODULE_ACCESS_DENIED', 'message' => 'This API is not available to mobile sessions.'];
             }
-        } elseif ($page && ($user->module_permissions !== null || $user->page_permissions !== null)) {
+        } elseif ($pages && ($user->module_permissions !== null || $user->page_permissions !== null)) {
             $selected = $request->attributes->get('store_context_id');
             $stores = app(StoreContext::class)->available($user)->whereIn('id', $request->attributes->get('store_context_ids', []))->get();
-            $allowed = $stores->filter(function ($store) use ($user, $page, $request) {
+            $allowed = $stores->filter(function ($store) use ($user, $pages, $action) {
                 if (! $store->is_active) {
                     return false;
                 }
                 if (! $store->platform_store_id && ! PlatformActivation::current()?->activated) {
-                    return $this->userAllows($user, explode('/', trim($page, '/'))[0], $this->action($request));
+                    return collect($pages)->contains(fn (string $page) => app(PagePermissions::class)->allows($user, $page, $action)
+                        && $this->userAllows($user, explode('/', trim($page, '/'))[0], $action));
                 }
                 $licence = app(StoreLicenceVerifier::class)->verify($store);
 
-                return $licence['ok'] && $this->pathAllowed($user, $licence['claims']['entitlements'] ?? [], $page, $this->action($request));
+                return $licence['ok'] && $this->anyPathAllowed($user, $licence['claims']['entitlements'] ?? [], $pages, $action);
             });
             if ($allowed->isEmpty() || ($selected && ! $allowed->contains('id', $selected))) {
                 return ['code' => 'MODULE_ACCESS_DENIED', 'message' => 'Your subscription or user permissions do not allow this module or action.'];

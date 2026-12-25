@@ -22,9 +22,11 @@ use App\Models\TransportEntry;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Documents\InvoiceOcrService;
 use App\Services\Documents\InvoiceProductMatcher;
+use App\Services\Forms\ImportedInvoiceForm;
 use App\Services\Inventory\StockService;
 use App\Services\Inventory\VariantResolverService;
 use App\Services\Settings\InvoiceMargins;
+use App\Support\BusinessDay;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -347,6 +349,8 @@ class InvoiceAiController extends Controller
                     'weight_kg' => (float) ($transportData['weight_kg'] ?? 0),
                     'freight_charges' => (float) ($transportData['freight_charges'] ?? 0),
                     'status' => 'RECEIVED',
+                    'master_details' => ['supplier_id' => $supplier->id, 'supplier_name' => $supplier->name, 'transport_name' => $transport->name, 'invoice_no' => $invoiceData['invoice_no'] ?? null,
+                        'received_date' => BusinessDay::today(), 'vehicle_no' => $transportData['vehicle_no'] ?? null, 'eway_bill_no' => $transportData['eway_bill_no'] ?? null],
                 ]);
 
                 // 3. Create Purchase Invoice
@@ -378,20 +382,24 @@ class InvoiceAiController extends Controller
                     'created_by' => $request->user()->id ?? 1,
                 ]);
 
-                // 4. Create Inventory Entry Shell
-                $inventoryEntry = InventoryEntry::create([
-                    'store_id' => $storeId,
-                    'entry_no' => DocumentNumberService::resolve($request, $storeId, 'IE'),
-                    'entry_date' => $invoiceData['invoice_date'] ?? now()->toDateString(),
-                    'type' => 'PURCHASE',
-                    // Linked to its LR and supplier, so its barcodes are found for this transport entry (Barcode Search).
-                    'transport_entry_id' => $transportEntry->id,
-                    'supplier_id' => $supplier->id,
-                    'total_amount' => $grandTotal,
-                    'notes' => "Invoice AI inward for PINV #{$invoiceNo}, Transport Entry #{$transportEntry->id}",
-                    'status' => 'COMPLETED',
-                    'created_by' => $request->user()->id ?? 1,
-                ]);
+                // 4. One inventory entry for each product, as on Inventory Entry (ImportedInvoiceForm fills the rest).
+                $entries = [];
+                $entryFor = function (Product $product) use (&$entries, $request, $storeId, $invoiceData, $invoiceNo, $transportEntry, $supplier): InventoryEntry {
+                    return $entries[$product->id] ??= InventoryEntry::create([
+                        'store_id' => $storeId,
+                        'entry_no' => DocumentNumberService::resolve($request, $storeId, 'IE'),
+                        'entry_date' => $invoiceData['invoice_date'] ?? now()->toDateString(),
+                        'type' => 'PURCHASE',
+                        // Linked to its LR and supplier, so its barcodes are found for this transport entry (Barcode Search).
+                        'transport_entry_id' => $transportEntry->id,
+                        'supplier_id' => $supplier->id,
+                        'product_id' => $product->id,
+                        'total_amount' => 0,
+                        'notes' => "Invoice AI inward for PINV #{$invoiceNo}, Transport Entry #{$transportEntry->id}",
+                        'status' => 'COMPLETED',
+                        'created_by' => $request->user()->id ?? 1,
+                    ]);
+                };
 
                 // 5. Process Line Items (Resolve or Create Product, Create Invoice Item & Inventory Item, Adjust Stock)
                 $resolvedItems = [];
@@ -469,7 +477,7 @@ class InvoiceAiController extends Controller
 
                     // Add InventoryEntryItem
                     $invItem = InventoryEntryItem::create([
-                        'inventory_entry_id' => $inventoryEntry->id,
+                        'inventory_entry_id' => $entryFor($product)->id,
                         'product_id' => $product->id,
                         'variant_id' => $variantId,
                         'quantity' => $qty,
@@ -493,6 +501,12 @@ class InvoiceAiController extends Controller
                         'product' => $product,
                         'variant_id' => $variantId,
                         'inventory_item_id' => $invItem->id,
+                        'item' => $invItem,
+                        'discount' => $disc,
+                        'tax_percent' => (float) ($item['tax_percent'] ?? 0),
+                        'tax_id' => ((int) ($item['tax_id'] ?? $product->tax_id)) ?: null,
+                        'size' => ($item['size'] ?? null) ?: null,
+                        'design_no' => ($item['design_no'] ?? null) ?: null,
                         'quantity' => $qty,
                         'rate' => $rate,
                         'selling_price' => (float) (($item['selling_price'] ?? null) ?: ($product->selling_price ?: self::withMargin($rate, $margins['selling_percent']))),
@@ -514,6 +528,8 @@ class InvoiceAiController extends Controller
                     }
                 }
 
+                ImportedInvoiceForm::fill($purchaseInvoice, $transportEntry, $supplier, $resolvedItems, $invoiceData, $transportData);
+
                 // 6. Generate Barcodes
                 $createdBarcodes = [];
                 if ($generateBarcodes) {
@@ -525,11 +541,11 @@ class InvoiceAiController extends Controller
                         }
                         // A label the product already had moves to this purchase and takes its new prices: scanning it sells at them.
                         $label->fill([
-                            'batch_no' => 'BATCH-'.date('ymd').'-'.$inventoryEntry->id,
+                            'batch_no' => 'BATCH-'.date('ymd').'-'.$ritem['item']->inventory_entry_id,
                             'product_id' => $prod->id,
                             'variant_id' => $ritem['variant_id'],
                             'product_name' => $prod->name,
-                            'inventory_entry_id' => $inventoryEntry->id,
+                            'inventory_entry_id' => $ritem['item']->inventory_entry_id,
                             'inventory_item_id' => $ritem['inventory_item_id'],
                             'mrp' => $ritem['mrp'],
                             'selling_price' => $ritem['selling_price'],
@@ -545,7 +561,8 @@ class InvoiceAiController extends Controller
                 return [
                     'transport_entry' => $transportEntry->load('transport'),
                     'purchase_invoice' => $purchaseInvoice->load('supplier'),
-                    'inventory_entry' => $inventoryEntry,
+                    'inventory_entry' => reset($entries)->refresh(),
+                    'inventory_entries_count' => count($entries),
                     'new_products_created' => $newProductsCreated,
                     'total_items_processed' => count($resolvedItems),
                     'barcodes' => array_values($createdBarcodes),

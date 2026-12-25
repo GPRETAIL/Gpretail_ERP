@@ -8,7 +8,6 @@ use App\Http\Requests\Sales\StorePosReturnRequest;
 use App\Models\Barcode;
 use App\Models\GiftCredit;
 use App\Models\PosReturn;
-use App\Models\PosReturnItem;
 use App\Models\PosSale;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -16,6 +15,8 @@ use App\Services\Documents\DocumentNumberService;
 use App\Services\Pos\PosReturnWriter;
 use App\Services\Sales\GiftCreditService;
 use App\Support\BusinessDay;
+use App\Support\ConfigurationNames;
+use App\Support\CostFields;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use App\Support\WholeList;
@@ -23,6 +24,10 @@ use Illuminate\Http\Request;
 
 class PosReturnController extends Controller
 {
+    private const SLIP = ['posSale.appliedReturn', 'posSale.customer', 'posSale.settlement', 'posSale.user:id,name', 'customer', 'items.product', 'items.barcode:id,barcode', 'creator:id,name'];
+
+    public const DUE_ADJUSTED_MESSAGE = 'This return was taken off what the customer owed on its own bill, so it cannot be used on another bill.';
+
     public function __construct(
         private readonly PaginationService $paginationService,
         private readonly GroupAggregationService $groupAggregationService,
@@ -31,7 +36,7 @@ class PosReturnController extends Controller
     private function filteredQuery(Request $request)
     {
         // A bill always comes with its customer, cashier, settlement and what is left to pay.
-        $query = PosReturn::with(['posSale.appliedReturn', 'posSale.customer', 'posSale.settlement', 'posSale.user', 'customer', 'items.product', 'creator']);
+        $query = PosReturn::with(['posSale.appliedReturn', 'posSale.customer', 'posSale.settlement', 'posSale.user:id,name', 'customer', 'items.product', 'items.barcode:id,barcode', 'creator:id,name']);
 
         // Same gap PurchaseInvoiceController had: never scoped by store, so every
         // store's returns were returned regardless of X-Company-Scope-Id.
@@ -45,12 +50,16 @@ class PosReturnController extends Controller
         }
 
         if ($request->filled('search')) {
-            $search = $request->input('search');
+            $search = trim((string) $request->input('search'));
             $query->where(function ($q) use ($search) {
                 $q->where('return_no', 'like', "%{$search}%")
-                    ->orWhereHas('posSale', function ($sq) use ($search) {
-                        $sq->where('invoice_no', 'like', "%{$search}%");
-                    });
+                    ->orWhereHas('posSale', fn ($sale) => $sale->where(fn ($number) => $number->billNumber($search)->orWhere('invoice_no', 'like', "%{$search}%")))
+                    ->orWhereHas('customer', fn ($customer) => $customer->where('name', 'like', "%{$search}%")->orWhere('phone', 'like', "%{$search}%"))
+                    ->orWhereHas('items.product', fn ($product) => $product->where('name', 'like', "%{$search}%"));
+                // The number the list and the return slip show: RR/57.
+                if (preg_match('/^r[ro]\/?(\d+)$/i', $search, $parts)) {
+                    $q->orWhere('id', (int) $parts[1]);
+                }
             });
         }
 
@@ -64,6 +73,12 @@ class PosReturnController extends Controller
         return response()->json($result, $result['success'] ? 200 : 422);
     }
 
+    /** Every reply of these pages: without cost and margin when the role may not see them. */
+    public function callAction(string $method, array $parameters): mixed
+    {
+        return CostFields::hide($this->{$method}(...array_values($parameters)), request()->user());
+    }
+
     public function index(Request $request)
     {
         $query = $this->filteredQuery($request);
@@ -73,7 +88,7 @@ class PosReturnController extends Controller
 
             return response()->json([
                 'success' => true,
-                'data' => $items->map(fn ($r) => $this->withDisplayReturnNo($r))->values(),
+                'data' => $this->listRows($items),
                 ...$whole,
             ]);
         }
@@ -85,7 +100,7 @@ class PosReturnController extends Controller
             'allowed_sorts' => ['id', 'return_date', 'return_no', 'grand_total', 'created_at'],
         ]);
 
-        $result['data'] = collect($result['data'])->map(fn ($r) => $this->withDisplayReturnNo($r))->values();
+        $result['data'] = $this->listRows($result['data']);
 
         return response()->json($result);
     }
@@ -99,6 +114,8 @@ class PosReturnController extends Controller
                 'sourcePosSaleId' => $request->input('sourcePosSaleId'),
                 'items' => $request->input('items', []),
                 'customerId' => $request->input('customerId'),
+                'customerName' => $request->input('customerName'),
+                'customerMobile' => $request->input('customerMobile'),
                 'refundMode' => $request->input('refundMode', 'CASH'),
                 'returnReasonId' => $request->input('returnReasonId'),
                 'returnReasonName' => $request->input('returnReasonName'),
@@ -111,15 +128,25 @@ class PosReturnController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'POS Return processed successfully',
-            'data' => $this->withDisplayReturnNo($return->load(['posSale', 'items.product']), true),
+            'data' => $this->withDisplayReturnNo($return->load(self::SLIP), true),
         ], 201);
+    }
+
+    /** The return with the names its list, export and slip show. */
+    private function listRows(iterable $returns): array
+    {
+        return ConfigurationNames::fill(collect($returns)->map(fn ($return) => $this->withDisplayReturnNo($return)), ['counter_id' => 'counter_name']);
     }
 
     private function withDisplayReturnNo(PosReturn $return, bool $withCreditNote = false): array
     {
         $data = $return->toArray();
         $data['display_return_no'] = 'RR/'.$return->id;
-        $data['source_bill_no'] = $return->pos_sale_id;
+        $data['source_bill_no'] = $return->posSale?->bill_no; // As printed on the bill.
+        $data['return_at'] = $data['return_date'];
+        $data['user_name'] = $return->creator?->name;
+        $data['total_qty'] = round((float) $return->items->sum('quantity'), 3);
+        $data['amount'] = (float) $return->total_refund;
         // The credit note this return was issued as, for the receipt (null for a cash refund). Not for lists: one lookup each.
         $note = $withCreditNote ? GiftCredit::where('store_id', $return->store_id)->where('source_pos_return_id', $return->id)->first() : null;
         $data['credit_note'] = $note ? [
@@ -132,7 +159,7 @@ class PosReturnController extends Controller
 
     public function show($id)
     {
-        $return = PosReturn::with(['posSale', 'customer', 'items.product', 'creator'])->find($id);
+        $return = PosReturn::with(self::SLIP)->find($id);
 
         if (! $return) {
             return response()->json([
@@ -162,7 +189,7 @@ class PosReturnController extends Controller
     public function sourceBill(Request $request)
     {
         $billNo = $request->input('billNo') ?? $request->input('bill_no') ?? $request->input('invoice_no');
-        $matches = PosSale::with(['items.product', 'customer'])->billNumber((string) $billNo)->get();
+        $matches = PosSale::with(['appliedReturn', 'customer'])->billNumber((string) $billNo)->get();
         abort_if($matches->count() > 1, 422, 'Select a store before looking up this bill number.');
         $sale = $matches->first();
 
@@ -173,28 +200,28 @@ class PosReturnController extends Controller
             ], 404);
         }
 
-        $items = $sale->items->map(function ($item) use ($sale) {
-            $returnedQty = (float) PosReturnItem::where('product_id', $item->product_id)
-                ->whereHas('posReturn', fn ($q) => $q->where('pos_sale_id', $sale->id))
-                ->sum('quantity');
-
-            $originalQty = (float) $item->quantity;
-            $remaining = max(0, $originalQty - $returnedQty);
+        $items = collect(app(PosReturnWriter::class)->billLines($sale->id))->map(function ($entry) {
+            ['line' => $item, 'sold' => $sold, 'returned' => $returned] = $entry;
+            $remaining = max(0, round($sold['quantity'] - $returned['quantity'], 3));
 
             return [
+                'saleItemId' => $item->id, // Two sizes of one product are two lines: the return says which one came back.
                 'productId' => $item->product_id,
                 'variantId' => $item->variant_id,
                 'barcodeId' => $item->barcode_id,
-                'barcode' => $item->product?->barcode,
+                'barcode' => $item->barcode?->barcode ?: $item->product?->barcode,
                 'productName' => $item->product?->name,
                 'qty' => $remaining,
                 'maxQty' => $remaining,
-                'originalQty' => $originalQty,
-                'returnedQty' => $returnedQty,
+                'originalQty' => $sold['quantity'],
+                'returnedQty' => round($returned['quantity'], 3),
                 'price' => (float) $item->selling_price,
                 'tax' => (float) $item->tax_rate,
                 'cost' => (float) ($item->cost_price ?? 0),
                 'discount' => (float) $item->discount,
+                // What the customer paid for the whole line, and what of it is not refunded yet.
+                'linePaid' => $sold['paid'],
+                'refundLeft' => round(max(0, $sold['paid'] - $returned['paid']), 2),
             ];
         })->filter(fn ($i) => $i['maxQty'] > 0)->values();
 
@@ -207,6 +234,8 @@ class PosReturnController extends Controller
                 'customerId' => $sale->customer_id,
                 'customerName' => $sale->customer?->name,
                 'customerMobile' => $sale->customer?->phone,
+                // Still owed on the bill: the refund comes off this first, only the rest is paid back.
+                'dueAmount' => $sale->remaining_amount,
                 'items' => $items,
             ],
         ]);
@@ -284,6 +313,9 @@ class PosReturnController extends Controller
                 'success' => false,
                 'message' => 'POS return not found or already applied',
             ], 404);
+        }
+        if ((float) $return->due_adjusted > 0) {
+            return response()->json(['success' => false, 'message' => self::DUE_ADJUSTED_MESSAGE], 422);
         }
         // A return issued as a credit note is used by the note's own number, so it can never be used twice.
         if ($note = GiftCredit::where('store_id', $storeId)->where('source_pos_return_id', $return->id)->first()) {

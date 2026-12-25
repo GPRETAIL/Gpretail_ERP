@@ -39,7 +39,7 @@ class WarehouseReportController extends Controller
     /** Rows of the Warehouse Reports tabs built here: purchase orders, purchase tax, sections, transfers, retail cover. */
     public function report(Request $request, string $report, WarehouseReports $reports)
     {
-        abort_unless(in_array($report, WarehouseReports::REPORTS, true), 404);
+        abort_unless(in_array($report, [...WarehouseReports::REPORTS, ...WarehouseReports::PAGE_REPORTS], true), 404);
 
         return response()->json(['success' => true, 'data' => $reports->rows($report, $request->attributes->get('store_context_ids', [])), ...WholeList::notice()]);
     }

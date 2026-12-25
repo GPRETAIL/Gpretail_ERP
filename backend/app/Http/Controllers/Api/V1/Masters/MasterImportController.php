@@ -2,13 +2,13 @@
 
 namespace App\Http\Controllers\Api\V1\Masters;
 
+use App\Http\Controllers\Api\V1\Hr\EmployeeController;
 use App\Http\Controllers\Controller;
-use App\Services\Tenancy\StoreQuery;
+use App\Support\ImportRow;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\InputBag;
-use App\Http\Controllers\Api\V1\Hr\EmployeeController;
 
 /** Imports use the same validation, mapping and ownership rules as individual saves. */
 class MasterImportController extends Controller
@@ -39,6 +39,7 @@ class MasterImportController extends Controller
 
         $created = DB::transaction(function () use ($rows, $request, $resource, $type, $controller, $method) {
             $count = 0;
+            $reader = new ImportRow($resource);
             foreach ($rows as $index => $row) {
                 try {
                     if (! is_array($row) || array_is_list($row)) {
@@ -48,25 +49,7 @@ class MasterImportController extends Controller
                     if (! is_scalar($name) || trim((string) $name) === '') {
                         throw ValidationException::withMessages(['name' => 'Name is required.']);
                     }
-                    // Numeric Excel cells should behave like the corresponding text inputs.
-                    foreach (['code', 'item_code', 'tax_code', 'employee_code'] as $field) {
-                        if (isset($row[$field]) && is_scalar($row[$field])) {
-                            $row[$field] = (string) $row[$field];
-                        }
-                    }
-                    if ($resource === 'items') {
-                        foreach (['product_id' => 'products', 'brand_id' => 'brands'] as $field => $table) {
-                            if (! empty($row[$field]) && ! is_numeric($row[$field])) {
-                                $matches = StoreQuery::table($table)->where(function ($query) use ($row, $field) {
-                                    $query->where('code', $row[$field])->orWhere('name', $row[$field]);
-                                })->limit(2)->pluck('id');
-                                if ($matches->count() !== 1) {
-                                    throw ValidationException::withMessages([$field => 'Use an existing unique name, code or ID from this store.']);
-                                }
-                                $row[$field] = $matches->first();
-                            }
-                        }
-                    }
+                    $row = $reader->read($row); // Names, dates and amounts as typed become what the form sends.
                     $rowRequest = $request->duplicate([], $row);
                     $rowRequest->setJson(new InputBag($row));
                     $arguments = $type === null ? [$rowRequest] : [$rowRequest, $type];
@@ -77,11 +60,7 @@ class MasterImportController extends Controller
                     }
                     $count++;
                 } catch (ValidationException $e) {
-                    $errors = [];
-                    foreach ($e->errors() as $field => $messages) {
-                        $errors["rows.$index.$field"] = array_map(fn ($message) => 'Excel row '.($index + 2).': '.$message, $messages);
-                    }
-                    throw ValidationException::withMessages($errors);
+                    throw ImportRow::refused($index, $e);
                 }
             }
 

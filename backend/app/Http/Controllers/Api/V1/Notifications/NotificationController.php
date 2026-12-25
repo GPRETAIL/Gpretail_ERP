@@ -6,10 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Models\Notification;
 use App\Models\Store;
 use App\Models\StoreLocalNode;
+use App\Services\Accounting\SupplierDues;
+use App\Services\Documents\DocumentNumberService;
 use App\Services\Hr\StaffAppAccess;
 use App\Services\Notifications\NotificationInbox;
 use App\Services\Notifications\RealtimeService;
 use App\Services\Platform\PlatformNotificationSync;
+use App\Services\Sales\DealerBalances;
 use App\Services\Tenancy\StoreContext;
 use App\Services\Tenancy\StoreQuery;
 use App\Support\BusinessDay;
@@ -29,6 +32,9 @@ class NotificationController extends Controller
     private const DUE_SOON_DAYS = 30;
 
     private const OVERDUE_DAYS = 90;
+
+    /** A bill with a due date is announced this many days before it. */
+    private const DUE_SOON_NOTICE_DAYS = 7;
 
     private const SYNC_STALE_TYPE = 'SYNC_NODE_STALE';
 
@@ -50,8 +56,6 @@ class NotificationController extends Controller
     private const CREDIT_SALE_OVERDUE_DAYS = 30;
 
     private const UNPAID_DEALER_INVOICE_TYPE = 'UNPAID_DEALER_INVOICE';
-
-    private const PURCHASE_RETURN_REFUND_DUE_TYPE = 'PURCHASE_RETURN_REFUND_DUE';
 
     private const PHYSICAL_STOCK_VARIANCE_TYPE = 'PHYSICAL_STOCK_VARIANCE';
 
@@ -229,7 +233,6 @@ class NotificationController extends Controller
         $this->generateCustomerCreditLimitAlerts();
         $this->generateCreditSaleAlerts();
         $this->generateUnpaidDealerInvoiceAlerts();
-        $this->generatePurchaseReturnRefundAlerts();
         $this->generatePhysicalStockVarianceAlerts();
         $this->generateLowStockAlerts();
         $this->generateCashRegisterVarianceAlerts();
@@ -254,10 +257,11 @@ class NotificationController extends Controller
     }
 
     /**
-     * Lazily scans pending supplier bills for age-based alerts and inserts
+     * Lazily scans pending supplier bills for due date alerts (by age when a
+     * bill has no due date: due soon at 30 days, overdue at 90) and inserts
      * any newly-qualifying ones - no cron/scheduler dependency. Each
      * (bill, type) pair is only ever inserted once, so re-scanning on
-     * every bell open never duplicates a notification. A bill past 90 days
+     * every bell open never duplicates a notification. An overdue bill
      * shows only its overdue alert, and an alert goes once its bill is paid
      * or deleted. A purchase invoice and a direct purchase can share an id,
      * so a bill is told apart by its link, which names its kind.
@@ -269,51 +273,28 @@ class NotificationController extends Controller
             ->map(fn ($n) => $n->type.':'.$n->link)
             ->flip();
 
-        // Lean \App\Services\Tenancy\StoreQuery::table() + LEFT JOIN instead of Eloquent::with() -- direct_purchases alone runs
-        // 15k+ unpaid rows in this dataset (payment_status is effectively unindexed/low-cardinality
-        // here, so every row gets scanned either way), and hydrating each into a full model plus a
-        // separate eager-loaded supplier query took ~12s for what boils down to a handful of rows
-        // actually old enough to alert on. Pushing the age threshold into SQL and selecting only
-        // the columns the message needs cuts this to a fraction of that.
-        $dueSoonThreshold = now()->subDays(self::DUE_SOON_DAYS);
-
+        // SupplierDues reads plain rows and filters by date in SQL: a shop can have thousands of unpaid bills, of which
+        // only those due by now (or old enough) matter here.
+        $today = now(config('app.business_timezone'))->toDateString();
+        $soon = Carbon::parse($today)->addDays(self::DUE_SOON_NOTICE_DAYS)->toDateString();
         $bills = [];
-        foreach (
-            StoreQuery::table('purchase_invoices')
-                ->leftJoin('suppliers', 'purchase_invoices.supplier_id', '=', 'suppliers.id')
-                ->where('purchase_invoices.payment_status', '!=', 'PAID')
-                ->where('purchase_invoices.invoice_date', '<', $dueSoonThreshold)
-                ->get([
-                    'purchase_invoices.id', 'purchase_invoices.invoice_no', 'purchase_invoices.invoice_date',
-                    'purchase_invoices.store_id', 'suppliers.name as supplier_name',
-                ]) as $inv
-        ) {
+        foreach (app(SupplierDues::class)->open(dueBy: $soon, datedBy: now()->subDays(self::DUE_SOON_DAYS)->toDateString())->reverse() as $due) {
+            $days = $due->date ? (int) now()->diffInDays($due->date, true) : 0;
+            $overdue = $due->due_date ? $due->due_date < $today : $days >= self::OVERDUE_DAYS;
+            if ($due->type === 'opening' || (! $overdue && ($due->due_date ? $due->due_date > $soon : $days < self::DUE_SOON_DAYS))) {
+                continue;
+            }
+            $dueOn = $due->due_date ? Carbon::parse($due->due_date)->format('d M Y') : null;
             $bills[] = [
-                'reference_id' => $inv->id,
-                'invoice_no' => $inv->invoice_no,
-                'supplier_name' => $inv->supplier_name ?? 'Unknown Supplier',
-                'days' => $inv->invoice_date ? (int) now()->diffInDays($inv->invoice_date, true) : 0,
-                'link' => "/finance/supplier-payment?openInvoiceType=invoice&openInvoiceId={$inv->id}",
-                'store_id' => $inv->store_id,
-            ];
-        }
-        foreach (
-            StoreQuery::table('direct_purchases')
-                ->leftJoin('suppliers', 'direct_purchases.supplier_id', '=', 'suppliers.id')
-                ->where('direct_purchases.payment_status', '!=', 'PAID')
-                ->where('direct_purchases.purchase_date', '<', $dueSoonThreshold)
-                ->get([
-                    'direct_purchases.id', 'direct_purchases.invoice_no', 'direct_purchases.purchase_no',
-                    'direct_purchases.purchase_date', 'direct_purchases.store_id', 'suppliers.name as supplier_name',
-                ]) as $dir
-        ) {
-            $bills[] = [
-                'reference_id' => $dir->id,
-                'invoice_no' => $dir->invoice_no ?: $dir->purchase_no,
-                'supplier_name' => $dir->supplier_name ?? 'Unknown Supplier',
-                'days' => $dir->purchase_date ? (int) now()->diffInDays($dir->purchase_date, true) : 0,
-                'link' => "/finance/supplier-payment?openInvoiceType=direct&openInvoiceId={$dir->id}",
-                'store_id' => $dir->store_id,
+                'reference_id' => $due->id,
+                'overdue' => $overdue,
+                'message' => "{$due->bill_no} (".($due->supplier_name ?? 'Unknown Supplier').') '.match (true) {
+                    ! $dueOn => "is {$days} days old and ".($overdue ? 'still ' : '').'unpaid.',
+                    $overdue => "was due on {$dueOn} and is still unpaid.",
+                    default => "is due on {$dueOn}.",
+                },
+                'link' => "/finance/supplier-payment?openInvoiceType={$due->type}&openInvoiceId={$due->id}",
+                'store_id' => $due->store_id,
             ];
         }
 
@@ -321,7 +302,7 @@ class NotificationController extends Controller
         // Scoped to the stores being looked at, so another store's alerts are left alone.
         $keep = [self::DUE_SOON_TYPE => [], self::OVERDUE_TYPE => []];
         foreach ($bills as $bill) {
-            $keep[$bill['days'] >= self::OVERDUE_DAYS ? self::OVERDUE_TYPE : self::DUE_SOON_TYPE][] = $bill['link'];
+            $keep[$bill['overdue'] ? self::OVERDUE_TYPE : self::DUE_SOON_TYPE][] = $bill['link'];
         }
         foreach ($keep as $type => $links) {
             $stale = StoreQuery::table('app_notifications')->where('type', $type)->where('reference_type', 'SUPPLIER_BILL')
@@ -332,23 +313,12 @@ class NotificationController extends Controller
         }
 
         foreach ($bills as $bill) {
-            if ($bill['days'] >= self::OVERDUE_DAYS && ! isset($existing[self::OVERDUE_TYPE.':'.$bill['link']])) {
+            $type = $bill['overdue'] ? self::OVERDUE_TYPE : self::DUE_SOON_TYPE;
+            if (! isset($existing[$type.':'.$bill['link']])) {
                 $this->alerts[] = [
-                    'type' => self::OVERDUE_TYPE,
-                    'title' => 'Supplier Payment Overdue',
-                    'message' => "{$bill['invoice_no']} ({$bill['supplier_name']}) is {$bill['days']} days old and still unpaid.",
-                    'link' => $bill['link'],
-                    'reference_type' => 'SUPPLIER_BILL',
-                    'reference_id' => $bill['reference_id'],
-                    'store_id' => $bill['store_id'],
-                ];
-            }
-
-            if ($bill['days'] >= self::DUE_SOON_DAYS && $bill['days'] < self::OVERDUE_DAYS && ! isset($existing[self::DUE_SOON_TYPE.':'.$bill['link']])) {
-                $this->alerts[] = [
-                    'type' => self::DUE_SOON_TYPE,
-                    'title' => 'Supplier Payment Due Soon',
-                    'message' => "{$bill['invoice_no']} ({$bill['supplier_name']}) is {$bill['days']} days old and unpaid.",
+                    'type' => $type,
+                    'title' => $bill['overdue'] ? 'Supplier Payment Overdue' : 'Supplier Payment Due Soon',
+                    'message' => $bill['message'],
                     'link' => $bill['link'],
                     'reference_type' => 'SUPPLIER_BILL',
                     'reference_id' => $bill['reference_id'],
@@ -503,12 +473,7 @@ class NotificationController extends Controller
         }
     }
 
-    /**
-     * Unpaid dealer invoices -- same query Finance's and Sales' dashboard tiles both already
-     * compute (identical condition), one shared alert instead of two duplicate types.
-     * Ever-created dedup: an invoice's pending status only resolves once (paid or cancelled),
-     * so there's no "recovers and breaks again" case to re-alert for.
-     */
+    /** A dealer invoice with money still due 30 days after its date, once per invoice. Older than 90 days is left to the Finance page. */
     private function generateUnpaidDealerInvoiceAlerts(): void
     {
         $alreadyAlerted = Notification::where('type', self::UNPAID_DEALER_INVOICE_TYPE)
@@ -517,58 +482,25 @@ class NotificationController extends Controller
 
         $invoices = StoreQuery::table('dealer_invoices')
             ->leftJoin('customers', 'dealer_invoices.customer_id', '=', 'customers.id')
-            ->whereIn('dealer_invoices.status', ['pending', 'PENDING', 'draft', 'DRAFT'])
-            ->get(['dealer_invoices.id', 'dealer_invoices.invoice_no', 'dealer_invoices.grand_total', 'dealer_invoices.store_id', 'customers.name as customer_name']);
+            ->whereNotIn('dealer_invoices.status', ['CANCELLED', 'CANCELED'])
+            ->whereBetween('dealer_invoices.invoice_date', [now(BusinessDay::tz())->subDays(90)->toDateString(), now(BusinessDay::tz())->subDays(30)->toDateString()])
+            ->get(['dealer_invoices.id', 'dealer_invoices.invoice_no', 'dealer_invoices.store_id', 'customers.name as customer_name'])
+            ->reject(fn ($invoice) => isset($alreadyAlerted[$invoice->id]));
+        $balances = app(DealerBalances::class)->forInvoices($invoices->pluck('id')->all());
 
         foreach ($invoices as $invoice) {
-            if (isset($alreadyAlerted[$invoice->id])) {
+            $due = $balances[$invoice->id]['balance'] ?? 0;
+            if ($due < 0.01) {
                 continue;
             }
-
-            $customerName = $invoice->customer_name ?? 'Unknown customer';
-
             $this->alerts[] = [
                 'type' => self::UNPAID_DEALER_INVOICE_TYPE,
                 'title' => 'Dealer invoice unpaid',
-                'message' => "{$invoice->invoice_no} ({$customerName}) for ₹".number_format((float) $invoice->grand_total, 2).' is still pending.',
-                'link' => '/sales/dealer-invoice',
+                'message' => DocumentNumberService::short($invoice->invoice_no, 'D').' ('.($invoice->customer_name ?? 'Unknown customer').'): ₹'.number_format($due, 2).' is still due after 30 days.',
+                'link' => '/sales/dealer-receipt',
                 'reference_type' => 'DEALER_INVOICE',
                 'reference_id' => $invoice->id,
                 'store_id' => $invoice->store_id,
-            ];
-        }
-    }
-
-    /**
-     * Purchase returns awaiting refund -- same query Finance's and Warehouse's dashboard tiles
-     * both already compute. Ever-created dedup: a return's pending status resolves once.
-     */
-    private function generatePurchaseReturnRefundAlerts(): void
-    {
-        $alreadyAlerted = Notification::where('type', self::PURCHASE_RETURN_REFUND_DUE_TYPE)
-            ->pluck('reference_id')
-            ->flip();
-
-        $returns = StoreQuery::table('purchase_returns')
-            ->leftJoin('suppliers', 'purchase_returns.supplier_id', '=', 'suppliers.id')
-            ->whereIn('purchase_returns.status', ['pending', 'PENDING', 'draft', 'DRAFT', 'pending_approval'])
-            ->get(['purchase_returns.id', 'purchase_returns.return_no', 'purchase_returns.total_amount', 'purchase_returns.store_id', 'suppliers.name as supplier_name']);
-
-        foreach ($returns as $return) {
-            if (isset($alreadyAlerted[$return->id])) {
-                continue;
-            }
-
-            $supplierName = $return->supplier_name ?? 'Unknown supplier';
-
-            $this->alerts[] = [
-                'type' => self::PURCHASE_RETURN_REFUND_DUE_TYPE,
-                'title' => 'Purchase return refund due',
-                'message' => "{$return->return_no} ({$supplierName}) for ₹".number_format((float) $return->total_amount, 2).' is awaiting refund.',
-                'link' => '/warehouse/purchase-return',
-                'reference_type' => 'PURCHASE_RETURN',
-                'reference_id' => $return->id,
-                'store_id' => $return->store_id,
             ];
         }
     }

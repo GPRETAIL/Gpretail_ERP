@@ -48,6 +48,51 @@ class StockService
         });
     }
 
+    /**
+     * Corrects what a document received of one variant, from $booked to $quantity, and what it cost (null leaves that).
+     * Only the difference moves, so this works after some of the goods are sold; fewer than were sold is refused.
+     */
+    public function amendReceipt(
+        int $storeId,
+        int $productId,
+        ?int $variantId,
+        float $booked,
+        float $quantity,
+        ?float $costPrice,
+        string $referenceType,
+        int $referenceId,
+        ?int $userId = null,
+    ): void {
+        DB::transaction(function () use ($storeId, $productId, $variantId, $booked, $quantity, $costPrice, $referenceType, $referenceId, $userId) {
+            $delta = round($quantity - $booked, 3);
+            $stock = abs($delta) > 0.0005 ? $this->lockOrCreateStock($storeId, $productId, $variantId) : null;
+            $batches = StockBatch::where('variant_id', $variantId ?? 0)->where('store_id', $storeId)->where('reference_type', $referenceType)->where('reference_id', $referenceId);
+            if ($stock) {
+                $cost = $costPrice ?? (float) (clone $batches)->latest('id')->value('cost_price');
+                $this->applyDelta($stock, $delta, $referenceType, $referenceId, $cost, $userId);
+            }
+            $own = $batches->lockForUpdate()->get();
+            if ($delta < 0) {
+                // What is taken off a receipt was never sold: its own batches were received that much smaller.
+                $movement = StockTransaction::where('reference_type', $referenceType)->where('reference_id', $referenceId)
+                    ->where('variant_id', $variantId)->where('type', 'OUT')->max('id');
+                foreach (StockBatchAllocation::where('stock_transaction_id', $movement)->whereIn('stock_batch_id', $own->modelKeys())->get() as $taken) {
+                    $batch = $own->find($taken->stock_batch_id);
+                    $batch->received_qty = max(0, (float) $batch->received_qty - (float) $taken->quantity);
+                    $batch->save();
+                    $taken->delete();
+                }
+            }
+            $received = (float) $own->sum('received_qty');
+            if ($costPrice !== null && $received > 0) {
+                $average = $own->sum(fn ($batch) => (float) $batch->received_qty * (float) $batch->cost_price) / $received;
+                if (abs($average - $costPrice) >= 0.005) {
+                    StockBatch::whereKey($own->modelKeys())->update(['cost_price' => $costPrice]);
+                }
+            }
+        });
+    }
+
     /** Must be called from inside a transaction - see adjust(). */
     private function lockOrCreateStock(int $storeId, int $productId, ?int $variantId): Stock
     {
@@ -134,8 +179,8 @@ class StockService
      * POS sale gives its stock back) - in the reversal case this must
      * restore the exact batch(es) that sale originally depleted, not mint a
      * brand new "receipt" batch under the sale's reference. Distinguished
-     * by whether prior OUT transactions for this exact
-     * (reference_type, reference_id, variant) have allocation records.
+     * by how much this exact (reference_type, reference_id, variant) still
+     * has out, and whether its OUT transactions have allocation records.
      */
     private function receiveBatch(
         int $variantId,
@@ -146,22 +191,29 @@ class StockService
         float $costPrice,
         float $before = 0,
     ): void {
-        $priorOutTransactionIds = StockTransaction::where('reference_type', $referenceType)
+        $prior = StockTransaction::where('reference_type', $referenceType)
             ->where('reference_id', $referenceId)
             ->where('variant_id', $variantId)
-            ->where('type', 'OUT')
-            ->pluck('id');
-
-        if ($priorOutTransactionIds->isNotEmpty()) {
-            $allocations = StockBatchAllocation::whereIn('stock_transaction_id', $priorOutTransactionIds)->get();
+            ->where('store_id', $storeId);
+        // This receipt's own movement is written already. What the document still has out is what it can give back;
+        // a document that has nothing out (a purchase taken back and booked again) is a new receipt.
+        $stillOut = (float) (clone $prior)->where('type', 'OUT')->sum('quantity') - ((float) (clone $prior)->where('type', 'IN')->sum('quantity') - $delta);
+        if ($stillOut > 0.0005) {
+            $allocations = StockBatchAllocation::whereIn('stock_transaction_id', $prior->where('type', 'OUT')->select('id'))->orderByDesc('id')->get();
             if ($allocations->isNotEmpty()) {
+                $giveBack = min($delta, $stillOut);
+                $delta -= $giveBack;
                 foreach ($allocations as $allocation) {
-                    StockBatch::where('id', $allocation->stock_batch_id)
-                        ->lockForUpdate()
-                        ->increment('remaining_qty', (float) $allocation->quantity);
+                    $batch = StockBatch::whereKey($allocation->stock_batch_id)->lockForUpdate()->first();
+                    // Never more than the batch lacks: an earlier line of this document may have given it back already.
+                    $back = $batch ? min($giveBack, (float) $allocation->quantity, (float) $batch->received_qty - (float) $batch->remaining_qty) : 0;
+                    if ($back <= 0.0005) {
+                        continue;
+                    }
+                    $batch->increment('remaining_qty', $back);
+                    $giveBack -= $back;
                 }
-
-                return;
+                $delta += max(0, $giveBack); // No batch lacks it: it goes on the shelf as its own.
             }
         }
 
@@ -199,15 +251,17 @@ class StockService
     ): void {
         $remaining = $qty;
 
-        $ownBatch = StockBatch::where('variant_id', $variantId)
+        // One batch for each line the document received this variant on.
+        $ownBatches = StockBatch::where('variant_id', $variantId)
             ->where('store_id', $storeId)
             ->where('reference_type', $referenceType)
             ->where('reference_id', $referenceId)
             ->where('remaining_qty', '>', 0)
+            ->orderBy('id')
             ->lockForUpdate()
-            ->first();
+            ->get();
 
-        if ($ownBatch) {
+        foreach ($ownBatches as $ownBatch) {
             $remaining = $this->depleteBatch($ownBatch, $remaining, $transactionId);
         }
 

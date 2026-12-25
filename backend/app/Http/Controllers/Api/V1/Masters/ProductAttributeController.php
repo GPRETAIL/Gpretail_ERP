@@ -7,6 +7,7 @@ use App\Http\Controllers\Concerns\ValidatesMasterInput;
 use App\Http\Controllers\Controller;
 use App\Models\AttributeType;
 use App\Models\AttributeValue;
+use App\Services\Masters\SafeDelete;
 use App\Support\PaginationService;
 use App\Support\WholeList;
 use Illuminate\Http\Request;
@@ -249,11 +250,6 @@ class ProductAttributeController extends Controller
             ], 404);
         }
 
-        $attributeValue->delete();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Attribute value deleted successfully',
-        ]);
+        return response()->json(['success' => true, ...app(SafeDelete::class)->delete($attributeValue)]);
     }
 }

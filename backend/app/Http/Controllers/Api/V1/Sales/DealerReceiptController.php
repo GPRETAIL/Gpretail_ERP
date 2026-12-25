@@ -10,6 +10,7 @@ use App\Models\DealerReceiptItem;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Sales\BusinessDate;
 use App\Services\Sales\DealerBalances;
+use App\Support\ConfigurationNames;
 use App\Support\WholeList;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,17 +24,29 @@ use Illuminate\Validation\ValidationException;
  */
 class DealerReceiptController extends Controller
 {
+    private const WITH = ['customer:id,name,billing_name,phone,address,city,pincode,gstin', 'creator:id,name', 'items'];
+
     public function __construct(private DealerBalances $balances) {}
 
-    /** Dealers with something due, and how much. */
+    /**
+     * Dealers with something due, and how much. with_credit adds the dealers who owe nothing and have money with the
+     * store (credit): goods returned after they were paid for, not yet used up by a later invoice.
+     */
     public function dealers(Request $request): JsonResponse
     {
-        $open = collect($this->balances->open($this->storeId($request)));
-
-        return response()->json(['success' => true, 'data' => $open->groupBy('customer_id')->map(fn ($rows, $id) => [
+        $storeId = $this->storeId($request);
+        $dealers = collect($this->balances->open($storeId))->groupBy('customer_id')->map(fn ($rows, $id) => [
             'customer_id' => (int) $id, 'customer_name' => $rows->first()['customer_name'], 'phone' => $rows->first()['customer_phone'] ?? null, 'invoices' => $rows->count(),
-            'due' => round($rows->sum('balance'), 2), 'oldest' => $rows->min('invoice_date'),
-        ])->sortByDesc('due')->values()]);
+            'due' => round($rows->sum('balance'), 2), 'oldest' => $rows->min('invoice_date'), 'credit' => 0.0,
+        ])->sortByDesc('due')->values();
+        if ($request->boolean('with_credit')) {
+            $credit = $this->balances->unusedCredit($storeId);
+            $dealers = $dealers->concat(Customer::whereIn('id', array_keys($credit))->orderBy('name')->get(['id', 'name', 'phone'])->map(fn ($c) => [
+                'customer_id' => $c->id, 'customer_name' => $c->name, 'phone' => $c->phone, 'invoices' => 0, 'due' => 0.0, 'oldest' => null, 'credit' => $credit[$c->id],
+            ]));
+        }
+
+        return response()->json(['success' => true, 'data' => $dealers]);
     }
 
     public function openInvoices(Request $request): JsonResponse
@@ -46,7 +59,7 @@ class DealerReceiptController extends Controller
     public function index(Request $request): JsonResponse
     {
         $request->validate(['customer_id' => 'nullable|integer', 'from' => 'nullable|date', 'to' => 'nullable|date']);
-        [$rows, $whole] = WholeList::read(DealerReceipt::with(['customer:id,name', 'creator:id,name', 'items'])
+        [$rows, $whole] = WholeList::read(DealerReceipt::with(self::WITH)
             ->when($request->filled('customer_id'), fn ($q) => $q->where('customer_id', $request->input('customer_id')))
             ->when($request->filled('from'), fn ($q) => $q->whereDate('receipt_date', '>=', $request->input('from')))
             ->when($request->filled('to'), fn ($q) => $q->whereDate('receipt_date', '<=', $request->input('to'))), $request, ['receipt_date' => 'desc', 'id' => 'desc']);
@@ -56,7 +69,7 @@ class DealerReceiptController extends Controller
 
     public function show(int $id): JsonResponse
     {
-        return response()->json(['success' => true, 'data' => $this->present(DealerReceipt::with(['customer:id,name', 'creator:id,name', 'items'])->findOrFail($id), true)]);
+        return response()->json(['success' => true, 'data' => $this->present(DealerReceipt::with(self::WITH)->findOrFail($id), true)]);
     }
 
     public function store(Request $request): JsonResponse
@@ -101,7 +114,7 @@ class DealerReceiptController extends Controller
         });
 
         return response()->json(['success' => true, 'message' => 'Receipt saved.',
-            'data' => $this->present($receipt->load(['customer:id,name', 'creator:id,name', 'items']), true)], 201);
+            'data' => $this->present($receipt->load(self::WITH), true)], 201);
     }
 
     /** Cancels a receipt: its invoices get their balance back and its voucher is dropped. */
@@ -111,7 +124,7 @@ class DealerReceiptController extends Controller
         abort_if($receipt->status === 'CANCELLED', 422, 'This receipt is already cancelled.');
         $receipt->update(['status' => 'CANCELLED', 'cancelled_at' => now(), 'cancelled_by' => $request->user()->id]);
 
-        return response()->json(['success' => true, 'message' => 'Receipt cancelled.', 'data' => $this->present($receipt->load(['customer:id,name', 'creator:id,name', 'items']))]);
+        return response()->json(['success' => true, 'message' => 'Receipt cancelled.', 'data' => $this->present($receipt->load(self::WITH))]);
     }
 
     /**
@@ -158,11 +171,15 @@ class DealerReceiptController extends Controller
 
     private function present(DealerReceipt $receipt, bool $withInvoices = false): array
     {
+        // The printed receipt names the dealer in full; the city is kept as its Configuration number.
+        $customer = $withInvoices && $receipt->customer
+            ? ConfigurationNames::fill([$receipt->customer->only(['name', 'billing_name', 'phone', 'address', 'city', 'pincode', 'gstin'])], ['city' => 'city'])[0] : null;
         $numbers = $withInvoices ? DB::table('dealer_invoices')->whereIn('id', $receipt->items->pluck('dealer_invoice_id'))->pluck('invoice_no', 'id') : collect();
 
         return [
             'id' => $receipt->id, 'receipt_no' => $receipt->receipt_no, 'bill_no' => DocumentNumberService::short($receipt->receipt_no, 'R'),
             'receipt_date' => $receipt->receipt_date?->toDateString(), 'customer_id' => $receipt->customer_id, 'customer_name' => $receipt->customer?->name,
+            'customer' => $customer,
             'mode' => $receipt->mode, 'amount' => (float) $receipt->amount, 'reference_no' => $receipt->reference_no,
             'cheque_date' => $receipt->cheque_date?->toDateString(), 'notes' => $receipt->notes, 'status' => $receipt->status,
             'created_by' => $receipt->creator?->name, 'invoices' => $receipt->items->count(),

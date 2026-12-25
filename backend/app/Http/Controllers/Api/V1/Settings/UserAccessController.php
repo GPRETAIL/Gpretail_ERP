@@ -399,33 +399,6 @@ class UserAccessController extends Controller
         ]);
     }
 
-    // Store Groups
-    public function storeGroupsIndex(Request $request)
-    {
-        return app(StoreController::class)->index($request);
-    }
-
-    public function storeGroupsStore(Request $request)
-    {
-        $this->authorizeAdministration();
-
-        return app(StoreController::class)->store($request);
-    }
-
-    public function storeGroupsUpdate(Request $request, $id)
-    {
-        $this->authorizeAdministration();
-
-        return app(StoreController::class)->update($request, $id);
-    }
-
-    public function storeGroupsDestroy(Request $request, $id)
-    {
-        $this->authorizeAdministration();
-
-        return app(StoreController::class)->destroy($request, $id);
-    }
-
     // User Table Preferences
     public function getTablePreferences(Request $request, $tableKey)
     {

@@ -2,9 +2,8 @@
 
 namespace App\Services\Dashboards;
 
-use App\Models\Store;
-use Carbon\Carbon;
 use App\Services\Tenancy\StoreQuery;
+use Carbon\Carbon;
 
 /**
  * Settings tab of the main Dashboard -- sibling to the other dashboard
@@ -19,7 +18,7 @@ class SettingsDashboardService
         $actionRequired = $this->getActionRequired();
         $breakdown = $this->getSystemBreakdown();
         $recentBackups = $this->getRecentBackups(5);
-        $stores = $this->getAvailableStores($user);
+        $stores = DashboardFigures::stores($user);
 
         return [
             'summary' => $summary,
@@ -165,22 +164,5 @@ class SettingsDashboardService
             ->get();
 
         return $rows->toArray();
-    }
-
-    public function getAvailableStores($user): array
-    {
-        $role = strtolower((string) ($user->role ?? ''));
-        $isSuperAdmin = in_array($role, ['super_admin', 'superadmin'], true);
-
-        if ($isSuperAdmin) {
-            return Store::select('id', 'name', 'code')->orderBy('name')->get()->toArray();
-        }
-
-        $storeId = (int) ($user?->store_id ?: $user?->company_id ?: 0);
-        if ($storeId) {
-            return Store::where('id', $storeId)->select('id', 'name', 'code')->get()->toArray();
-        }
-
-        return [];
     }
 }

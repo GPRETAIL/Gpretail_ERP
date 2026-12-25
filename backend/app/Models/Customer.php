@@ -20,6 +20,7 @@ class Customer extends Model
         'name',
         'code',
         'phone',
+        'other_number',
         'email',
         'address',
         'city',
@@ -62,9 +63,9 @@ class Customer extends Model
             'current_balance' => 'decimal:2',
             'loyalty_points' => 'integer',
             'is_active' => 'boolean',
-            'date_of_birth' => 'date',
+            'date_of_birth' => 'date:Y-m-d',
             'married' => 'boolean',
-            'marriage_date' => 'date',
+            'marriage_date' => 'date:Y-m-d',
             'kids_boy' => 'integer',
             'kids_girl' => 'integer',
             'disable_loyalty' => 'boolean',
@@ -72,6 +73,14 @@ class Customer extends Model
             'credit_days' => 'integer',
             'credit_amount' => 'decimal:2',
         ];
+    }
+
+    /** The older name of credit_limit, the one the alerts and dashboards read: whoever still sends it sets that. */
+    public function setCreditAmountAttribute(mixed $value): void
+    {
+        if ($value !== null && $value !== '') {
+            $this->setAttribute('credit_limit', $value);
+        }
     }
 
     /** @return HasMany<PosSale, $this> */

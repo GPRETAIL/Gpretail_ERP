@@ -14,7 +14,8 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Finance > Supplier Payment: one payment to a supplier, split across their purchase invoices, direct purchases and
- * opening bills (oldest first unless the screen sends its own split). Anything not allocated stays with the supplier
+ * opening bills (oldest first unless the screen sends its own split), each at most what is left after goods sent back
+ * (SupplierDues). Anything not allocated stays with the supplier
  * as an advance. LedgerPoster posts the payment (supplier debit, cash or bank credit).
  */
 class SupplierPaymentWriter
@@ -22,6 +23,8 @@ class SupplierPaymentWriter
     public const MODES = ['CASH', 'BANK_TRANSFER', 'UPI', 'CHEQUE'];
 
     public const TYPES = ['invoice', 'direct', 'opening'];
+
+    public function __construct(private SupplierDues $dues) {}
 
     /**
      * @param  array{supplier_id: int, amount: float, payment_mode: string, payment_date?: ?string, reference_no?: ?string, cheque_date?: ?string, notes?: ?string, allocations?: array<int, array{invoice_type: string, id: int, amount: float}>}  $data
@@ -33,7 +36,7 @@ class SupplierPaymentWriter
 
         return DB::transaction(function () use ($request, $storeId, $data, $amount, $supplierId) {
             $bills = $this->lockedBills($storeId, $supplierId, $data['allocations'] ?? []);
-            $split = $this->split($bills, $data['allocations'] ?? [], $amount);
+            $split = $this->split($bills, $data['allocations'] ?? [], $amount, $bills ? $this->dues->returned($storeId, $supplierId) : []);
 
             $payment = SupplierPayment::create([
                 'supplier_id' => $supplierId, 'store_id' => $storeId,
@@ -82,8 +85,8 @@ class SupplierPaymentWriter
         return $bills;
     }
 
-    /** [type, bill, amount] per bill: each part at most the bill's balance, all parts at most the payment. */
-    private function split(array $bills, array $allocations, float $amount): array
+    /** [type, bill, amount] per bill: each part at most the bill's balance after returns, all parts at most the payment. */
+    private function split(array $bills, array $allocations, float $amount, array $returned): array
     {
         $out = [];
         $left = $amount;
@@ -93,7 +96,7 @@ class SupplierPaymentWriter
             if ($part <= 0) {
                 continue;
             }
-            $balance = round($this->total($type, $bill) - (float) $bill->paid_amount, 2);
+            $balance = round($this->total($type, $bill) - (float) $bill->paid_amount - ($returned[$type.':'.$bill->id] ?? 0), 2);
             if ($part > $balance + 0.005) {
                 throw ValidationException::withMessages(['allocations' => 'Bill '.$this->number($type, $bill).' has only '.number_format(max(0, $balance), 2).' due.']);
             }

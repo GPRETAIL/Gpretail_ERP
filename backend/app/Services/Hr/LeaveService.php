@@ -278,7 +278,7 @@ class LeaveService
             return;
         }
         Notification::withoutGlobalScopes()->create([
-            'type' => $type, 'title' => $title, 'message' => $message, 'link' => '/hrms/leave',
+            'type' => $type, 'title' => $title, 'message' => $message, 'link' => $type === 'LEAVE_REQUEST' ? '/hrms/leave-approvals' : '/hrms/leave',
             'reference_type' => 'LEAVE_APPLICATION', 'reference_id' => $application->id, 'store_id' => $storeId, 'user_id' => $userId,
         ]);
     }

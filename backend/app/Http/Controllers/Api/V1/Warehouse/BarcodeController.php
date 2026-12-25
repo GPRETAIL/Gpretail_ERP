@@ -5,22 +5,25 @@ namespace App\Http\Controllers\Api\V1\Warehouse;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Warehouse\GenerateBarcodeRequest;
 use App\Http\Requests\Warehouse\GenerateBarcodesRequest;
+use App\Http\Requests\Warehouse\UpdateLabelRowRequest;
+use App\Models\AttributeValue;
 use App\Models\Barcode;
 use App\Models\DirectPurchase;
 use App\Models\DirectPurchaseItem;
 use App\Models\InventoryEntry;
+use App\Models\InventoryEntryItem;
 use App\Models\Product;
 use App\Models\Stock;
 use App\Models\StockOutwardItem;
 use App\Models\Store;
 use App\Services\Inventory\DirectPurchaseStock;
 use App\Services\Inventory\ItemLocatorService;
+use App\Services\Inventory\LabelRowUpdate;
 use App\Services\Inventory\VariantResolverService;
-use App\Services\Settings\ChangeLog;
+use App\Support\CostFields;
 use App\Support\PaginationService;
 use App\Support\WholeList;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -149,9 +152,11 @@ class BarcodeController extends Controller
         $skipped = [];
 
         $productCache = [];
+        $colorNames = [];
+        $purchaseStock = app(DirectPurchaseStock::class);
 
         DB::transaction(function () use (
-            $request, $directPurchaseId, $inventoryEntryId, $codeType, $prefix, &$created, &$skipped, &$productCache
+            $request, $directPurchaseId, $inventoryEntryId, $codeType, $prefix, $purchaseStock, &$created, &$skipped, &$productCache, &$colorNames
         ) {
 
             foreach ($request->input('items', []) as $item) {
@@ -162,7 +167,8 @@ class BarcodeController extends Controller
                 $inventoryItemId = $item['inventoryItemId'] ?? null;
                 // Labels the receiving store prints for goods that arrived on a transfer.
                 $transferItemId = $item['stockOutwardItemId'] ?? null;
-                $transferId = $transferItemId ? StockOutwardItem::withoutGlobalScopes()->whereKey($transferItemId)->value('stock_outward_id') : null;
+                $transferItem = $transferItemId ? StockOutwardItem::withoutGlobalScopes()->find($transferItemId, ['id', 'stock_outward_id', 'received_product_id', 'received_variant_id', 'color_name']) : null;
+                $transferId = $transferItem?->stock_outward_id;
                 $productId = $item['productId'] ?? null;
                 $qty = max(1, (int) ($item['qty'] ?? 1));
                 $mrp = (float) ($item['mrp'] ?? 0);
@@ -173,7 +179,7 @@ class BarcodeController extends Controller
                 $size = $item['size'] ?? null;
                 $designNo = $item['designNo'] ?? null;
                 $colorId = $item['colorId'] ?? $item['color_id'] ?? null;
-                $colorName = $item['colorName'] ?? $item['color_name'] ?? null;
+                $colorName = $item['colorName'] ?? $item['color_name'] ?? $transferItem?->color_name;
                 $brandId = $item['brandId'] ?? $item['brand_id'] ?? null;
 
                 // Check if barcodes already exist for this source item
@@ -212,14 +218,19 @@ class BarcodeController extends Controller
                     $product = $productCache[$productId];
                     $sellingMode = $product ? strtoupper((string) $product->selling_mode) : null;
 
-                    $variant = $this->variantResolver->resolve(
+                    // The variant the goods are in stock as, so the counter finds the stock of what it scans.
+                    [$ownProduct, $ownVariant] = match (true) {
+                        (bool) $dpItemId => ($line = DirectPurchaseItem::where('direct_purchase_id', $directPurchaseId)->find($dpItemId)) ? $purchaseStock->variantOf($line, $jumpDetailIndex) : [null, null],
+                        (bool) $inventoryItemId => array_values(InventoryEntryItem::find($inventoryItemId)?->only(['product_id', 'variant_id']) ?? [null, null]),
+                        default => [$transferItem?->received_product_id, $transferItem?->received_variant_id],
+                    };
+                    $variantId = $ownVariant && (int) $ownProduct === (int) $productId ? (int) $ownVariant : $this->variantResolver->resolve(
                         productId: (int) $productId,
                         brandId: $brandId ? (int) $brandId : null,
                         sizeName: $size,
                         colorId: $colorId ? (int) $colorId : null,
-                        designNo: $designNo,
-                    );
-                    $variantId = $variant->id;
+                        designNo: $designNo === '-' ? null : $designNo, // The page shows a blank design as "-".
+                    )->id;
                 }
 
                 // PACK/CUT: the barcode is a shelf label for the variant, not
@@ -236,6 +247,11 @@ class BarcodeController extends Controller
                         continue;
                     }
                     $qty = 1;
+                }
+
+                // The Barcode page sends the colour's number; the label keeps its name.
+                if ($colorId && ! $colorName) {
+                    $colorName = $colorNames[$colorId] ??= AttributeValue::whereKey($colorId)->value('name');
                 }
 
                 // Generate $qty unique barcode strings
@@ -277,7 +293,7 @@ class BarcodeController extends Controller
 
         // Labelled goods of a direct purchase go into stock now, not when someone later clicks Save.
         if ($directPurchaseId && ($purchase = DirectPurchase::find($directPurchaseId))) {
-            app(DirectPurchaseStock::class)->applyIfReady($purchase, $request->user()?->id);
+            $purchaseStock->applyIfReady($purchase, $request->user()?->id);
         }
 
         $totalCreated = count($created);
@@ -295,117 +311,10 @@ class BarcodeController extends Controller
         ]);
     }
 
-    /* ─────────────────────────────────────────────────────────────
-     * PUT /api/barcodes/source-item
-     * Updates the direct_purchase_item or inventory_entry_item with
-     * revised attributes (product, brand, size, mrp, etc.) before
-     * barcode generation or after editing in the grid.
-     * ───────────────────────────────────────────────────────────── */
-    public function updateSourceItem(Request $request)
+    /** PUT /api/barcodes/source-item: one row of the Barcode page, before or after its labels are made. */
+    public function updateSourceItem(UpdateLabelRowRequest $request, LabelRowUpdate $row)
     {
-        $dpItemId = $request->input('directPurchaseItemId');
-        $jumpDetailIndex = $request->input('jumpDetailIndex');
-        $inventoryItemId = $request->input('inventoryItemId');
-
-        $productId = $request->input('productId');
-        $brandId = $request->input('brandId');
-        $size = $request->input('size');
-        $styleId = $request->input('styleId');
-        $designNo = $request->input('designNo');
-        $materialId = $request->input('materialId');
-        $patternId = $request->input('patternId');
-        $sleeveId = $request->input('sleeveId');
-        $fitId = $request->input('fitId');
-        $typeId = $request->input('typeId');
-        $colorId = $request->input('colorId');
-        $mrp = $request->input('mrp');
-        $discountPerc = $request->input('discountPerc', 0);
-
-        $purchase = $dpItemId ? DirectPurchase::find(DirectPurchaseItem::whereKey($dpItemId)->value('direct_purchase_id')) : null;
-        $save = function () use (
-            $dpItemId, $jumpDetailIndex,
-            $productId, $brandId, $size, $styleId, $designNo,
-            $materialId, $patternId, $sleeveId, $fitId, $typeId, $colorId,
-            $mrp, $discountPerc
-        ) {
-            // Update direct purchase item
-            if ($dpItemId) {
-                $dpItem = DirectPurchaseItem::find($dpItemId);
-                if ($dpItem) {
-                    $updates = array_filter([
-                        'product_id' => $productId ?: null,
-                        'brand_id' => $brandId ?: null,
-                        'color_id' => $colorId ?: null,
-                        'size' => $size ?: null,
-                        'design_no' => $designNo ?: null,
-                        'cost' => $mrp ?: null,
-                    ], fn ($v) => $v !== null);
-
-                    if ($jumpDetailIndex !== null) {
-                        // Update jump_details[jumpDetailIndex]
-                        $jumpDetails = $dpItem->jump_details ?? [];
-                        if (isset($jumpDetails[$jumpDetailIndex])) {
-                            $jumpDetails[$jumpDetailIndex] = array_merge($jumpDetails[$jumpDetailIndex], array_filter([
-                                'productId' => $productId,
-                                'brandId' => $brandId,
-                                'colorId' => $colorId,
-                                'size' => $size,
-                                'designNo' => $designNo,
-                                'styleId' => $styleId,
-                                'materialId' => $materialId,
-                                'patternId' => $patternId,
-                                'sleeveId' => $sleeveId,
-                                'fitId' => $fitId,
-                                'typeId' => $typeId,
-                                'mrp' => $mrp,
-                                'saleDiscountPerc' => $discountPerc,
-                            ], fn ($v) => $v !== null && $v !== ''));
-                            $dpItem->jump_details = $jumpDetails;
-                            $dpItem->save();
-                        }
-                    } else {
-                        $dpItem->fill($updates)->save();
-                    }
-                }
-            }
-
-            // Update any existing barcodes for this item
-            if ($dpItemId) {
-                $labels = Barcode::where('direct_purchase_item_id', $dpItemId)
-                    ->when($jumpDetailIndex !== null, fn ($q) => $q->where('jump_detail_index', $jumpDetailIndex));
-                $this->noteLabelPrice((clone $labels)->get(['id', 'barcode', 'product_name', 'mrp', 'discount_perc']), $mrp, $discountPerc);
-                $labels->update(array_filter([
-                    'product_id' => $productId ?: null,
-                    'size' => $size ?: null,
-                    'design_no' => $designNo ?: null,
-                    'mrp' => $mrp ?: null,
-                    'discount_perc' => $discountPerc,
-                ], fn ($v) => $v !== null));
-            }
-        };
-        $purchase ? ChangeLog::edit($purchase, $save) : DB::transaction($save);
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Item updated successfully',
-        ]);
-    }
-
-    /** The price on printed labels is what the counter sells at, so a change of it goes into the change log. */
-    private function noteLabelPrice(Collection $labels, mixed $mrp, mixed $discount): void
-    {
-        $first = $labels->first();
-        $money = fn ($value) => number_format((float) $value, 2, '.', '');
-        $changes = [];
-        foreach (['MRP' => [$first?->mrp, $mrp ?: null], 'Discount %' => [$first?->discount_perc, $discount]] as $field => [$from, $to]) {
-            if ($first && $to !== null && $money($from) !== $money($to)) {
-                $changes[] = ChangeLog::change($field, $money($from), $money($to));
-            }
-        }
-        if ($changes) {
-            $more = $labels->count() - 1;
-            ChangeLog::write('changed', 'barcodes', (int) $first->id, trim("{$first->barcode} {$first->product_name}").($more ? " and {$more} more" : ''), $changes);
-        }
+        return response()->json(['success' => true, 'message' => 'Row updated.', 'data' => $row->save($request->validated())]);
     }
 
     /* ─────────────────────────────────────────────────────────────
@@ -501,7 +410,10 @@ class BarcodeController extends Controller
         $rows = $payload['data'] ?? [];
 
         $productIds = collect($rows)->pluck('product_id')->filter()->unique()->values();
-        $products = Product::whereIn('id', $productIds)->get(['id', 'cost_price', 'selling_mode'])->keyBy('id');
+        $picker = $request->boolean('all') && $request->input('view') === 'picker';
+        $products = Product::whereIn('id', $productIds)
+            ->when($picker, fn ($query) => $query->with(['salesTax:id,type,rate,extra_fields', 'tax:id,type,rate,extra_fields']))
+            ->get(['id', 'cost_price', 'selling_mode', 'tax_id', 'sales_tax_id'])->keyBy('id');
 
         $storeId = $this->resolveStoreId($request, 1);
         $storeName = Store::whereKey($storeId)->value('name');
@@ -518,7 +430,6 @@ class BarcodeController extends Controller
         $entries = InventoryEntry::with(array_map(fn ($name) => "$name:id,name", $attributes))
             ->whereIn('id', collect($rows)->pluck('inventory_entry_id')->filter()->unique()->values())->get()->keyBy('id');
 
-        $picker = $request->boolean('all') && $request->input('view') === 'picker';
         $enriched = collect($rows)->map(function ($row) use ($picker, $products, $stockByKey, $storeName, $entrySuppliers, $entries) {
             $entry = $entries->get($row['inventory_entry_id'] ?? null);
             // The loaded relation, not a column of the same name (inventory_entries has a `type` column).
@@ -532,6 +443,10 @@ class BarcodeController extends Controller
             $row['qty'] = $piece ? (! empty($row['is_active']) && $onHand > 0 ? 1.0 : 0.0) : $onHand;
             $row['cost'] = (float) ($product->cost_price ?? 0);
             if ($picker) {
+                // The GST the selling screens charge. Older products only have the single tax.
+                $price = collect([$row['final_price'], $row['selling_price'], $row['mrp']])->first(fn ($value) => (float) $value > 0, 0);
+                $row['sales_tax_rate'] = ($product?->salesTax ?? $product?->tax)?->rateForPrice((float) $price);
+
                 return $row;
             }
             // Flat names for the stock reports.
@@ -557,7 +472,7 @@ class BarcodeController extends Controller
         // Enrichment must preserve the source list's cursor/offset metadata.
         $payload['data'] = $enriched->values();
 
-        return response()->json($payload);
+        return CostFields::hide(response()->json($payload), $request->user());
 
     }
 

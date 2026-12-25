@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\Platform\SyncController;
 use App\Http\Controllers\Api\V1\Settings\SettingsController;
 use App\Http\Controllers\Api\V1\Warehouse\PhoneUploadController;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -19,10 +20,15 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-// Public: whether the server cron is running (running | stale | never), checkable without signing in or
-// server access. Reveals no timestamps or configuration.
+// Public: whether the database answers and the server cron is running (running | stale | never), checkable without
+// signing in or server access. Reveals no timestamps or configuration.
 Route::get('health', function () {
-    $last = Cache::get('ops:scheduler-heartbeat');
+    try {
+        DB::select('select 1');
+        $last = Cache::get('ops:scheduler-heartbeat');
+    } catch (PDOException) {
+        return response()->json(['status' => 'DOWN', 'database' => 'DOWN'], 503);
+    }
     $scheduler = ! is_int($last) ? 'never' : ($last >= now()->timestamp - 180 ? 'running' : 'stale');
 
     return response()->json(['status' => 'UP', 'background' => ['scheduler' => $scheduler]]);

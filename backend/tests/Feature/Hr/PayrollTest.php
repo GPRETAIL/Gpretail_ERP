@@ -179,6 +179,93 @@ class PayrollTest extends TestCase
         $this->assertFalse(DB::table('vouchers')->where('source_type', 'payroll')->where('source_id', $october)->exists());
     }
 
+    /** A rise counts from its effective date: not in an earlier month's payslip, and by days in the month it falls in. */
+    public function test_each_day_is_paid_at_the_salary_valid_on_that_day(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-11-30 20:00', 'Asia/Kolkata')->utc());
+        $meena = $this->employee('Meena', ['gross_pay' => 22000]);
+        foreach (['2026-09', '2026-10', '2026-11'] as $month) {
+            $this->attend($meena, $month, $month === '2026-10' ? [20] : []);
+        }
+        Sanctum::actingAs($this->user('manager'));
+        $raise = fn (string $date, float $gross) => $this->postJson('/api/employee-movements', ['employee_id' => $meena->id, 'type' => 'SALARY_REVISION',
+            'effective_date' => $date, 'values' => ['gross_pay' => $gross]])->assertCreated()->assertJsonPath('data.status', 'APPLIED');
+        $slip = fn (string $month) => app(PayrollCalculator::class)->slip($meena->fresh(), $month);
+        $paid = fn (string $month) => [$slip($month)['gross_fixed'], $slip($month)['gross_earned']];
+
+        $raise('2026-11-16', 25000);
+        $this->assertSame([22000.0, 22000.0], $paid('2026-09'));
+        $this->assertSame([22000.0, round(22000 * 30 / 31, 2)], $paid('2026-10'));
+        $this->assertSame([23500.0, 23500.0], $paid('2026-11')); // 15 days of 22,000 and 15 of 25,000.
+
+        // A second change entered later but dated earlier covers the days up to the first one.
+        $this->travel(1)->minutes();
+        $raise('2026-10-17', 23000);
+        $this->assertSame([22000.0, 22000.0], $paid('2026-09'));
+        $this->assertSame([22483.87, round(22000 * 16 / 31 + 23000 * 14 / 31, 2)], $paid('2026-10')); // Absent on the 20th.
+    }
+
+    public function test_daily_wages_and_overtime_follow_the_rate_of_the_day(): void
+    {
+        app(PayrollSetup::class)->saveSettings($this->store->id, ['ot' => ['multiplier' => 1, 'hours_per_day' => 8, 'requires_approval' => false]]);
+        $ravi = $this->employee('Ravi', ['gross_pay' => 600, 'salary_mode' => 'Daily', 'e_ot' => true]);
+        $this->attend($ravi, '2026-10', [], [5 => 600, 25 => 600]); // One hour over the 9h shift on each side of the rise.
+        Sanctum::actingAs($this->user('manager'));
+        $this->postJson('/api/employee-movements', ['employee_id' => $ravi->id, 'type' => 'SALARY_REVISION', 'effective_date' => '2026-10-21', 'values' => ['gross_pay' => 800]])->assertCreated();
+
+        $slip = app(PayrollCalculator::class)->slip($ravi->fresh(), '2026-10');
+        $this->assertSame(20 * 600.0 + 11 * 800, $slip['gross_fixed']);
+        $this->assertSame(175.0, $this->line($slip['earnings'], 'OT')); // 600 / 8 + 800 / 8.
+        $this->assertSame(20975.0, $slip['gross_earned']);
+    }
+
+    /** Each payslip is rounded to the rupee; with several staff the rounding passes one rupee and must have its own line. */
+    public function test_the_rounding_of_many_payslips_is_posted_to_round_off_so_the_salaries_reach_the_books(): void
+    {
+        foreach (['Asha', 'Ravi', 'Meena', 'Kumar'] as $name) {
+            $this->attend($this->employee($name, ['gross_pay' => 10000.40]), '2026-09');
+        }
+        Sanctum::actingAs($this->user('manager'));
+        $run = $this->postJson('/api/payroll-runs/prepare', ['month' => '2026-09'])->assertOk()->json('data.id');
+        $this->postJson("/api/payroll-runs/{$run}/submit")->assertOk();
+
+        $this->assertSame(['Salaries & Wages' => 40001.6, 'Salary Payable' => -40000.0, 'Round Off' => -1.6], $this->voucher('payroll', $run));
+
+        // Before this a payroll could be paid with its salaries missing; Finance says so until they are posted, and the nightly run posts them.
+        $this->postJson("/api/payroll-runs/{$run}/mark-paid", ['paid_on' => '2026-10-01', 'pay_mode' => 'BANK'])->assertOk();
+        DB::table('vouchers')->where('source_type', 'payroll')->delete();
+        $this->getJson('/api/accounting/home')->assertOk()->assertJsonPath('data.salaries_not_posted', ['September 2026']);
+        $this->artisan('accounting:post')->assertSuccessful();
+        $this->getJson('/api/accounting/home')->assertOk()->assertJsonPath('data.salaries_not_posted', []);
+        $this->assertSame(-1.6, $this->voucher('payroll', $run)['Round Off']);
+    }
+
+    public function test_deductions_above_the_pay_are_carried_by_the_store_and_a_payroll_that_does_not_add_up_is_refused(): void
+    {
+        $asha = $this->employee('Asha', ['gross_pay' => 30000]);
+        $this->attend($asha, '2026-09', range(2, 30)); // One day worked: 1,000.
+        Sanctum::actingAs($this->user('manager'));
+        $fine = HrSalaryComponent::where('store_id', $this->store->id)->where('name', 'Other Deduction')->value('id');
+        $this->postJson('/api/payroll/additional', ['employee_id' => $asha->id, 'component_id' => $fine, 'month' => '2026-09', 'amount' => 1500])->assertCreated();
+        $run = $this->postJson('/api/payroll-runs/prepare', ['month' => '2026-09'])->assertOk()->json('data.id');
+        $this->postJson("/api/payroll-runs/{$run}/submit")->assertOk();
+        $this->assertSame([], $this->voucher('payroll', $run)); // 1,000 earned, all of it kept for the fine: nothing to pay and no cost.
+
+        $this->postJson("/api/payroll-runs/{$run}/reopen")->assertOk();
+        DB::table('hr_payslips')->where('run_id', $run)->update(['gross_earned' => 5000, 'net_pay' => 100]);
+        $this->postJson("/api/payroll-runs/{$run}/submit")->assertUnprocessable()
+            ->assertJsonPath('errors.run.0', 'The payslips of September 2026 do not add up, so the payroll was not submitted. Recalculate it, then submit it again.');
+        $this->assertDatabaseHas('hr_payroll_runs', ['id' => $run, 'status' => 'DRAFT']);
+    }
+
+    /** The voucher of a document, as [ledger name => signed amount (+ debit)]. */
+    private function voucher(string $type, int $id): array
+    {
+        return DB::table('vouchers as v')->join('voucher_lines as l', 'l.voucher_id', '=', 'v.id')->join('ledger_accounts as a', 'a.id', '=', 'l.ledger_account_id')
+            ->where('v.source_type', $type)->where('v.source_id', $id)->get(['a.name', 'l.debit', 'l.credit'])
+            ->mapWithKeys(fn ($line) => [$line->name => round((float) $line->debit - (float) $line->credit, 2)])->all();
+    }
+
     public function test_staff_see_only_their_own_submitted_payslips(): void
     {
         $login = $this->user('cashier');

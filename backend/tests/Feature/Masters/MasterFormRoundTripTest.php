@@ -117,7 +117,7 @@ class MasterFormRoundTripTest extends TestCase
     public function test_duplicate_brand_code_has_an_actionable_error_and_does_not_overwrite_existing_record(): void
     {
         $id = $this->postJson('/api/brands', ['code' => '1', 'name' => 'Existing'])->assertCreated()->json('data.id');
-        $this->postJson('/api/brands', ['code' => '1', 'name' => 'New Testing'])->assertUnprocessable()->assertJsonValidationErrors('code')->assertJsonPath('message', 'The code has already been taken.');
+        $this->postJson('/api/brands', ['code' => '1', 'name' => 'New Testing'])->assertUnprocessable()->assertJsonValidationErrors('code')->assertJsonPath('message', 'This code is already used. Enter another one.');
         $this->getJson('/api/brands/'.$id)->assertOk()->assertJsonPath('data.name', 'Existing');
     }
 
@@ -141,7 +141,7 @@ class MasterFormRoundTripTest extends TestCase
     {
         $this->postJson('/api/brands', ['code' => 'EXISTING', 'name' => 'Existing'])->assertCreated();
         $response = $this->postJson('/api/brands/bulk', [['code' => 'ROLLBACK', 'name' => 'Valid'], ['code' => 'EXISTING', 'name' => 'Duplicate']])->assertUnprocessable();
-        $this->assertSame('Excel row 3: The code has already been taken.', $response->json('errors')['rows.1.code'][0]);
+        $this->assertSame('Excel row 3: This code is already used. Enter another one.', $response->json('errors')['rows.1.code'][0]);
         $this->assertDatabaseMissing('brands', ['code' => 'ROLLBACK']);
         $this->postJson('/api/brands/bulk', [])->assertUnprocessable();
     }

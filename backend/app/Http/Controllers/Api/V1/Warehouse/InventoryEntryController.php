@@ -13,6 +13,7 @@ use App\Services\Inventory\StockService;
 use App\Services\Inventory\VariantResolverService;
 use App\Services\Settings\ChangeLog;
 use App\Support\GroupAggregationService;
+use App\Support\ListSearch;
 use App\Support\PaginationService;
 use App\Support\WholeList;
 use Illuminate\Http\Request;
@@ -22,7 +23,7 @@ use Illuminate\Support\Facades\Validator;
 class InventoryEntryController extends Controller
 {
     /** What the warehouse form and barcode generation read back for an entry. */
-    private const DETAIL_RELATIONS = ['items.product', 'creator', 'product', 'brand', 'supplier', 'pattern', 'style', 'fit', 'sleeve', 'type', 'material', 'color'];
+    private const DETAIL_RELATIONS = ['items.product', 'creator', 'product', 'brand', 'tax:id,name,rate', 'supplier', 'pattern', 'style', 'fit', 'sleeve', 'type', 'material', 'color'];
 
     public function __construct(
         private readonly StockService $stockService,
@@ -34,13 +35,14 @@ class InventoryEntryController extends Controller
     private function filteredQuery(Request $request)
     {
         $storeId = $request->header('X-Company-Scope-Id');
-        $query = InventoryEntry::with(['items.product', 'creator'])
+        $query = InventoryEntry::with(['items.product', 'creator', 'supplier:id,name', 'product:id,name', 'brand:id,name', 'tax:id,name,rate'])
             ->when($storeId && $storeId !== 'all', fn ($q) => $q->where('store_id', $storeId));
 
-        if ($request->filled('search')) {
-            $search = $request->input('search');
-            $query->where(fn ($q) => $q->where('entry_no', 'like', "%{$search}%")->orWhere('notes', 'like', "%{$search}%"));
-        }
+        ListSearch::apply($query, $request, [
+            'id' => 'id', 'entry_no' => 'entry_no', 'notes' => 'notes', 'supplier' => 'supplier.name', 'product' => ['product.name', 'items.product.name'],
+            'brand' => 'brand.name', 'tax' => 'tax.name', 'hsn_code' => 'master_details->hsn_code', 'item_value' => 'master_details->item_value',
+            'total' => 'total_amount', 'created_at' => ListSearch::savedOn('created_at'),
+        ], ['entry_no', 'notes', 'supplier', 'product', 'brand', 'hsn_code']);
 
         if ($request->filled('status')) {
             $query->where('status', $request->input('status'));

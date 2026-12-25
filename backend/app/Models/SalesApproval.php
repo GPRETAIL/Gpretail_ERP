@@ -25,11 +25,16 @@ class SalesApproval extends Model
         'decided_by',
         'decided_at',
         'created_by',
+        'is_credit',
+        'igst',
+        'place_of_supply_state_id',
     ];
 
     protected function casts(): array
     {
         return [
+            'is_credit' => 'boolean',
+            'igst' => 'boolean',
             'approval_date' => 'date',
             'valid_until' => 'date',
             'decided_at' => 'datetime',

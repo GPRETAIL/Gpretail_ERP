@@ -146,7 +146,7 @@ class TenantIsolationTest extends TestCase
         $this->postJson('/api/sync/outbox/retry-all', ['store_id' => $storeTwo->id])->assertForbidden();
         $this->assertSame('failed', $eventTwo->fresh()->status);
 
-        $this->getJson('/api/user-access/store-groups')
+        $this->getJson('/api/companies')
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $storeOne->id);

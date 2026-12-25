@@ -12,6 +12,7 @@ use App\Services\Masters\SafeDelete;
 use App\Services\Tenancy\StoreQuery;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
+use App\Support\WholeList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
@@ -138,7 +139,8 @@ class ItemController extends Controller
 
     private function filteredQuery(Request $request)
     {
-        $query = Product::with(['category', 'brand', 'tax', 'stocks', 'itemProduct', 'size:id,name']);
+        // Services have their own list.
+        $query = Product::with(['category', 'brand', 'tax', 'stocks', 'itemProduct', 'size:id,name'])->where('is_service', false);
 
         if ($request->has('search') && $request->search != '') {
             $s = $request->search;
@@ -164,6 +166,12 @@ class ItemController extends Controller
     public function index(Request $request)
     {
         $query = $this->filteredQuery($request);
+
+        if ($request->boolean('all')) {
+            [$items, $whole] = WholeList::read($query, $request, ['name' => 'asc']);
+
+            return response()->json(['success' => true, 'data' => $items->map(fn ($item) => $this->formatItem($item)), ...$whole]);
+        }
 
         $result = $this->paginationService->paginate($query, 'products', $request, [
             'default_sort' => 'name',

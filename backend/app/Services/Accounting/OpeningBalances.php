@@ -6,8 +6,9 @@ use App\Models\Customer;
 use App\Models\OpeningBill;
 use App\Models\Supplier;
 use App\Services\Settings\ChangeLog;
+use App\Support\ImportDate;
+use App\Support\ImportNumber;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -142,19 +143,32 @@ class OpeningBalances
         $skipped = [];
         foreach ($rows as $index => $row) {
             $line = $index + 2; // Row 1 of the sheet is the header.
-            $type = strtolower(trim((string) ($row['party_type'] ?? $row['type'] ?? ''))) === 'supplier' ? 'supplier' : 'customer';
-            $partyId = $this->findParty($type, trim((string) ($row['party'] ?? $row['party_name'] ?? $row['name'] ?? '')));
-            $amount = (float) ($row['amount'] ?? 0);
+            $type = ['customer' => 'customer', 'supplier' => 'supplier', 'vendor' => 'supplier'][strtolower(trim((string) ($row['party_type'] ?? $row['type'] ?? '')))] ?? null;
+            $partyId = $type ? $this->findParty($type, trim((string) ($row['party'] ?? $row['party_name'] ?? $row['name'] ?? ''))) : null;
+            $amount = ImportNumber::from($row['amount'] ?? null);
             $billNo = trim((string) ($row['bill_no'] ?? ''));
-            $date = $this->date($row['bill_date'] ?? null);
-            if (! $partyId || $billNo === '' || $amount <= 0 || ! $date) {
-                $skipped[] = "Row $line: ".(! $partyId ? 'party not found' : ($billNo === '' ? 'no bill number' : ($amount <= 0 ? 'no amount' : 'no valid bill date')));
+            $date = ImportDate::from($row['bill_date'] ?? null);
+            $typedDue = trim((string) ($row['due_date'] ?? ''));
+            $due = ImportDate::from($typedDue);
+            $problem = match (true) {
+                ! $type => 'the party type must be Customer or Supplier',
+                ! $partyId => "no $type, or more than one, has this name, phone or code",
+                $billNo === '' => 'no bill number',
+                $amount === null && trim((string) ($row['amount'] ?? '')) !== '' => 'the amount "'.$row['amount'].'" is not a number',
+                $amount === null || $amount <= 0 => 'no amount',
+                ! $date => 'no valid bill date',
+                $typedDue !== '' && ! $due => 'the due date "'.$typedDue.'" is not a valid date',
+                $due !== null && $due < $date => 'the due date is before the bill date',
+                default => null,
+            };
+            if ($problem) {
+                $skipped[] = "Row $line: $problem";
 
                 continue;
             }
             try {
                 $this->saveBill($storeId, ['party_type' => $type, 'party_id' => $partyId, 'bill_no' => $billNo, 'bill_date' => $date,
-                    'due_date' => $this->date($row['due_date'] ?? null), 'amount' => $amount, 'notes' => $row['notes'] ?? null], $userId);
+                    'due_date' => $due, 'amount' => $amount, 'notes' => $row['notes'] ?? null], $userId);
                 $added++;
             } catch (ValidationException $e) {
                 $skipped[] = "Row $line: ".collect($e->errors())->flatten()->first();
@@ -197,26 +211,5 @@ class OpeningBalances
             ->orWhere('phone', $text)->orWhere('code', $text))->limit(2)->pluck('id');
 
         return $ids->count() === 1 ? (int) $ids->first() : null;
-    }
-
-    private function date(mixed $value): ?string
-    {
-        if ($value === null || $value === '') {
-            return null;
-        }
-        if (is_numeric($value)) { // An Excel serial day number.
-            return Carbon::create(1899, 12, 30)->addDays((int) $value)->toDateString();
-        }
-        foreach (['Y-m-d', 'd-m-Y', 'd/m/Y', 'd.m.Y'] as $format) {
-            try {
-                $date = Carbon::createFromFormat('!'.$format, trim((string) $value));
-                if ($date && $date->format($format) === trim((string) $value)) {
-                    return $date->toDateString();
-                }
-            } catch (\Throwable) {
-            }
-        }
-
-        return null;
     }
 }

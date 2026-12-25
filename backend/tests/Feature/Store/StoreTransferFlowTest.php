@@ -121,6 +121,56 @@ class StoreTransferFlowTest extends TestCase
         $this->assertSame([], $this->getJson("/api/barcodes?stock_outward_id=$id&limit=50")->assertOk()->json('data'));
     }
 
+    /** The voucher of one side of a transfer, as [ledger name => signed amount (+ debit)]. */
+    private function voucher(string $side, int $id): array
+    {
+        return DB::table('vouchers as v')->join('voucher_lines as l', 'l.voucher_id', '=', 'v.id')->join('ledger_accounts as a', 'a.id', '=', 'l.ledger_account_id')
+            ->where('v.source_type', "transfer_$side")->where('v.source_id', $id)->get(['a.name', 'l.debit', 'l.credit'])
+            ->mapWithKeys(fn ($line) => [$line->name => round((float) $line->debit - (float) $line->credit, 2)])->all();
+    }
+
+    public function test_goods_move_at_cost_and_what_arrives_damaged_or_short_is_a_loss_of_the_receiving_store(): void
+    {
+        $this->branchSize();
+        $item = $this->fixture['items'][0];
+        // 4 pieces left at 30, then the rest at 50: 10 pieces cost 4 x 30 + 6 x 50 = 420.
+        DB::table('stock_batches')->where('variant_id', $item['variantId'])->update(['cost_price' => 50, 'received_at' => now()]);
+        DB::table('stock_batches')->insert(['variant_id' => $item['variantId'], 'store_id' => $this->fixture['store']->id, 'reference_type' => 'DIRECT_PURCHASE', 'reference_id' => 1,
+            'received_qty' => 4, 'remaining_qty' => 4, 'cost_price' => 30, 'received_at' => now()->subDay(), 'created_at' => now(), 'updated_at' => now()]);
+        Sanctum::actingAs($this->sender);
+        $sent = $this->postJson('/api/stock-outwards', ['target_store_id' => $this->branch->id, // The page sends the selling price.
+            'items' => [['product_id' => $item['productId'], 'variant_id' => $item['variantId'], 'quantity' => 10, 'unit_price' => 100]]])
+            ->assertCreated()->assertJsonPath('data.items.0.cost_price', '42.00')->assertJsonPath('data.items.0.unit_price', '100.00')->json('data');
+        $this->assertEquals(['Branch' => 420.0, 'Stock Transfers Out' => -420.0], $this->voucher('out', $sent['id']));
+
+        Sanctum::actingAs($this->receiver);
+        $this->postJson("/api/stock-outwards/{$sent['id']}/receive", ['items' => [['id' => $sent['items'][0]['id'], 'received_qty' => 7, 'damaged_qty' => 2]]])->assertOk();
+        $this->assertEquals([$this->fixture['store']->name => -420.0, 'Stock Transfers In' => 294.0, 'Stock Lost in Transfers' => 126.0], $this->voucher('in', $sent['id']));
+        $this->assertEquals(42, DB::table('stock_batches')->where('store_id', $this->branch->id)->value('cost_price'));
+        $copy = Product::withoutGlobalScopes()->where('company_id', $this->branch->id)->where('code', 'TEMP-PERF-0001')->firstOrFail();
+        $this->assertEquals([42, 100], [$copy->cost_price, $copy->selling_price]);
+    }
+
+    public function test_a_transfer_from_before_keeps_its_vouchers_and_one_still_on_the_way_arrives_at_cost(): void
+    {
+        $this->branchSize();
+        $received = $this->dispatch(10)->assertCreated()->json('data');
+        $onTheWay = $this->dispatch(10)->assertCreated()->json('data');
+        Sanctum::actingAs($this->receiver);
+        $this->postJson("/api/stock-outwards/{$received['id']}/receive", ['items' => [['id' => $received['items'][0]['id'], 'received_qty' => 8, 'damaged_qty' => 2]]])->assertOk();
+        // As these were saved before: the selling price only.
+        DB::table('stock_batches')->where('store_id', $this->fixture['store']->id)->update(['cost_price' => 30]);
+        DB::table('stock_outward_items')->update(['cost_price' => null, 'unit_price' => 90]);
+
+        $this->artisan('accounting:post', ['--all' => true])->assertSuccessful();
+        $this->assertEquals(['Branch' => 900.0, 'Stock Transfers Out' => -900.0], $this->voucher('out', $received['id']));
+        $this->assertEquals([$this->fixture['store']->name => -720.0, 'Stock Transfers In' => 720.0], $this->voucher('in', $received['id']));
+
+        $this->postJson("/api/stock-outwards/{$onTheWay['id']}/receive", [])->assertOk();
+        $this->assertEquals(['Branch' => 300.0, 'Stock Transfers Out' => -300.0], $this->voucher('out', $onTheWay['id']));
+        $this->assertEquals([$this->fixture['store']->name => -300.0, 'Stock Transfers In' => 300.0], $this->voucher('in', $onTheWay['id']));
+    }
+
     public function test_cancelling_in_transit_returns_stock_and_overdrawn_dispatch_is_refused(): void
     {
         $id = $this->dispatch(25)->assertCreated()->json('data.id');
@@ -157,5 +207,25 @@ class StoreTransferFlowTest extends TestCase
         $this->assertSame([], $this->getJson('/api/stock-outwards?limit=50')->assertOk()->json('data'));
         $this->getJson("/api/stock-outwards/$id")->assertNotFound();
         $this->postJson("/api/stock-outwards/$id/receive", [])->assertForbidden();
+    }
+
+    public function test_cancelling_puts_each_piece_back_in_the_batch_it_came_from(): void
+    {
+        $item = $this->fixture['items'][0];
+        $store = $this->fixture['store']->id;
+        DB::table('stock_batches')->where('variant_id', $item['variantId'])->delete();
+        $batch = fn (float $qty, float $cost, int $days) => DB::table('stock_batches')->insertGetId(['variant_id' => $item['variantId'], 'store_id' => $store, 'reference_type' => 'TEST', 'reference_id' => $days,
+            'received_qty' => $qty, 'remaining_qty' => $qty, 'cost_price' => $cost, 'received_at' => now()->subDays($days), 'created_at' => now(), 'updated_at' => now()]);
+        $ids = [$batch(2, 50, 9), $batch(3, 90, 5)];
+        Sanctum::actingAs($this->sender);
+        $line = fn (float $qty) => ['product_id' => $item['productId'], 'variant_id' => $item['variantId'], 'quantity' => $qty, 'unit_price' => 50];
+        $id = $this->postJson('/api/stock-outwards', ['target_store_id' => $this->branch->id, 'items' => [$line(2), $line(3)]])->assertCreated()->json('data.id');
+        $left = fn () => DB::table('stock_batches')->whereIn('id', $ids)->orderBy('id')->pluck('remaining_qty')->map(fn ($v) => (float) $v)->all();
+        $this->assertSame([0.0, 0.0], $left());
+
+        Sanctum::actingAs(User::create(['name' => 'Boss', 'username' => 'boss', 'email' => 'boss@transfer.test', 'password' => 'secret-pass', 'role' => 'manager', 'store_id' => $store, 'is_active' => true]));
+        $this->postJson("/api/stock-outwards/$id/cancel")->assertOk();
+
+        $this->assertSame([2.0, 3.0], $left());
     }
 }

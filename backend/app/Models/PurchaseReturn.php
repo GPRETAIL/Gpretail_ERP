@@ -17,6 +17,20 @@ class PurchaseReturn extends Model
         'purchase_invoice_id',
         'return_no',
         'return_date',
+        'type',
+        'mode',
+        'stock_location',
+        'ship_to_store_id',
+        'agent_id',
+        'transport_id',
+        'tax_id',
+        'lr_no',
+        'lr_date',
+        'subtotal',
+        'discount_amount',
+        'packing_price',
+        'packing_tax_amount',
+        'tax_amount',
         'total_amount',
         'reason',
         'status',
@@ -27,6 +41,12 @@ class PurchaseReturn extends Model
     {
         return [
             'return_date' => 'date',
+            'lr_date' => 'date',
+            'subtotal' => 'decimal:2',
+            'discount_amount' => 'decimal:2',
+            'packing_price' => 'decimal:2',
+            'packing_tax_amount' => 'decimal:2',
+            'tax_amount' => 'decimal:2',
             'total_amount' => 'decimal:2',
         ];
     }
@@ -47,6 +67,30 @@ class PurchaseReturn extends Model
     public function purchaseInvoice(): BelongsTo
     {
         return $this->belongsTo(PurchaseInvoice::class);
+    }
+
+    /** @return BelongsTo<Transport, $this> */
+    public function transport(): BelongsTo
+    {
+        return $this->belongsTo(Transport::class);
+    }
+
+    /** @return BelongsTo<Agent, $this> */
+    public function agent(): BelongsTo
+    {
+        return $this->belongsTo(Agent::class);
+    }
+
+    /** @return BelongsTo<Tax, $this> */
+    public function tax(): BelongsTo
+    {
+        return $this->belongsTo(Tax::class);
+    }
+
+    /** @return BelongsTo<Store, $this> */
+    public function shipTo(): BelongsTo
+    {
+        return $this->belongsTo(Store::class, 'ship_to_store_id');
     }
 
     /** @return HasMany<PurchaseReturnItem, $this> */

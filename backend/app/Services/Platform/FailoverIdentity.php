@@ -25,6 +25,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 class FailoverIdentity
 {
     public const TOKEN_NAME = 'failover-token';
+
     public const TOKEN_HOURS = 24;
 
     /** Fields copied to the on-prem server. Hidden fields (password and PIN hashes) included on purpose. */
@@ -47,12 +48,14 @@ class FailoverIdentity
      */
     public function registerNode(string $login, string $password, ?string $platformStoreId, ?string $storeCode, ?string $counterUrl, string $ip): array
     {
-        $account = strtolower(trim($login));
-        $limits = [["login:$account|$ip", 8, 900], ["login:$account", 30, 3600]];
+        $user = User::where('username', trim($login))->orWhereRaw('LOWER(email) = ?', [strtolower(trim($login))])->first();
+        $limits = [];
+        foreach (FailedAttempts::names($user, $login) as $account) {
+            array_push($limits, ["login:$account|$ip", 8, 900], ["login:$account", 30, 3600]);
+        }
         if ($wait = FailedAttempts::lockedFor($limits)) {
             throw new HttpException(429, FailedAttempts::message('sign-in attempts for this account', $wait), null, ['Retry-After' => (string) $wait]);
         }
-        $user = User::where('username', trim($login))->orWhereRaw('LOWER(email) = ?', [$account])->first();
         if (! $user || ! Hash::check($password, (string) $user->password)) {
             FailedAttempts::fail($limits);
             throw ValidationException::withMessages(['username' => 'Cloud sign-in failed: wrong username or password.']);

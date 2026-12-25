@@ -10,6 +10,7 @@ use App\Services\Approvals\ApprovalService;
 use App\Services\Pos\PosCounter;
 use App\Services\Pos\PosOfflineBilling;
 use App\Services\Tenancy\BusinessPermissions;
+use App\Support\CostFields;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -21,6 +22,12 @@ use Illuminate\Validation\ValidationException;
 class PosOfflineController extends Controller
 {
     private const PAGE = 2000;
+
+    /** Every reply: without cost and margin when the role may not see them. */
+    public function callAction(string $method, array $parameters): mixed
+    {
+        return CostFields::hide($this->{$method}(...array_values($parameters)), request()->user());
+    }
 
     /** The counter's offline number series and the cashier's discount limit. */
     public function series(Request $request, ApprovalService $approvals): JsonResponse

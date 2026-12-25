@@ -2,6 +2,7 @@
 
 namespace App\Services\Gst;
 
+use App\Services\Accounting\LedgerPoster;
 use App\Support\Gst\GstStates;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -81,7 +82,7 @@ final class Gstr3bBuilder
         $direct = DB::table('direct_purchases as h')->leftJoin('suppliers as s', 's.id', '=', 'h.supplier_id')
             ->where('h.store_id', $storeId)->whereDate(DB::raw('COALESCE(h.purchase_date, h.created_at)'), '>=', $from)
             ->whereDate(DB::raw('COALESCE(h.purchase_date, h.created_at)'), '<=', $to)
-            ->tap(fn ($q) => $open($q, 'h.status'))
+            ->tap(fn ($q) => $open($q, 'h.status'))->tap(fn ($q) => LedgerPoster::withoutDrafts($q, 'h'))
             ->get(['h.total_amount', 'h.total', 'h.tax_amount', 'h.igst', 's.gstin', 's.state'])
             ->map(fn ($r) => $this->purchaseLine((float) ($r->total_amount ?: $r->total), (float) $r->tax_amount,
                 $r->igst !== null ? (bool) $r->igst : $interFor($r->gstin, $r->state), $r->gstin, 1));
@@ -97,12 +98,13 @@ final class Gstr3bBuilder
             ->where('h.store_id', $storeId)->whereDate(DB::raw('COALESCE(h.return_date, h.created_at)'), '>=', $from)
             ->whereDate(DB::raw('COALESCE(h.return_date, h.created_at)'), '<=', $to)
             ->tap(fn ($q) => $open($q, 'h.status'))
-            ->get(['h.id', 'h.total_amount', 's.gstin', 's.state'])
+            ->get(['h.*', 's.gstin', 's.state'])
             ->map(function ($r) use ($interFor) {
-                // total_amount is quantity x rate; the return's GST is on its lines.
-                $tax = (float) DB::table('purchase_return_items')->where('purchase_return_id', $r->id)->sum('tax_amount');
+                // As LedgerPoster books it: tax_amount is inside total_amount; without it (an older return) the GST is on the lines and comes on top.
+                $inclusive = isset($r->tax_amount);
+                $tax = $inclusive ? (float) $r->tax_amount : (float) DB::table('purchase_return_items')->where('purchase_return_id', $r->id)->sum('tax_amount');
 
-                return $this->purchaseLine((float) $r->total_amount + $tax, $tax, $interFor($r->gstin, $r->state), $r->gstin, -1);
+                return $this->purchaseLine((float) $r->total_amount + ($inclusive ? 0 : $tax), $tax, $interFor($r->gstin, $r->state), $r->gstin, -1);
             });
 
         return $direct->concat($invoices)->concat($returns)->values();

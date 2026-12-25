@@ -2,10 +2,9 @@
 
 namespace App\Services\Dashboards;
 
-use App\Models\Store;
+use App\Services\Tenancy\StoreQuery;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
-use App\Services\Tenancy\StoreQuery;
 
 /**
  * Masters tab of the main Dashboard -- sibling to WarehouseDashboardService/
@@ -15,37 +14,16 @@ use App\Services\Tenancy\StoreQuery;
  */
 class MastersDashboardService
 {
-    protected function resolveStoreId(array $filters, $user): ?int
-    {
-        $role = strtolower((string) ($user->role ?? ''));
-        $isSuperAdmin = in_array($role, ['super_admin', 'superadmin'], true);
-
-        if (! empty($filters['warehouse_id']) || ! empty($filters['store_id'])) {
-            $requestedStoreId = (int) ($filters['warehouse_id'] ?? $filters['store_id']);
-            if ($isSuperAdmin) {
-                return $requestedStoreId;
-            }
-
-            return (int) ($user?->store_id ?: $user?->company_id ?: $requestedStoreId);
-        }
-
-        if (! $isSuperAdmin) {
-            return (int) ($user?->store_id ?: $user?->company_id ?: 0) ?: null;
-        }
-
-        return null;
-    }
-
     public function getDashboardData(array $filters, $user): array
     {
-        $storeId = $this->resolveStoreId($filters, $user);
+        $storeId = DashboardFigures::storeId($filters);
 
         $summary = $this->getSummary();
         $actionRequired = $this->getActionRequired();
         $breakdown = $this->getMasterDataBreakdown();
         $categoryChart = $this->getProductsByCategoryChart();
         $recentProducts = $this->getRecentlyAddedProducts(10);
-        $stores = $this->getAvailableStores($user);
+        $stores = DashboardFigures::stores($user);
 
         return [
             'summary' => $summary,
@@ -232,22 +210,5 @@ class MastersDashboardService
             ->get();
 
         return $rows->toArray();
-    }
-
-    public function getAvailableStores($user): array
-    {
-        $role = strtolower((string) ($user->role ?? ''));
-        $isSuperAdmin = in_array($role, ['super_admin', 'superadmin'], true);
-
-        if ($isSuperAdmin) {
-            return Store::select('id', 'name', 'code')->orderBy('name')->get()->toArray();
-        }
-
-        $storeId = (int) ($user?->store_id ?: $user?->company_id ?: 0);
-        if ($storeId) {
-            return Store::where('id', $storeId)->select('id', 'name', 'code')->get()->toArray();
-        }
-
-        return [];
     }
 }

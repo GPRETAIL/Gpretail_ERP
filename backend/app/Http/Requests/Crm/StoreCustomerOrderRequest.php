@@ -16,6 +16,18 @@ class StoreCustomerOrderRequest extends ApiFormRequest
     {
         return [
             'items' => 'required|array|min:1',
+            'items.*.productId' => 'required_without:items.*.product_id',
+            'payments' => 'nullable|array',
+            'communications' => 'nullable|array',
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'items.required' => 'Add at least one item.',
+            'items.min' => 'Add at least one item.',
+            'items.*.productId.required_without' => 'Choose a product for every item.',
         ];
     }
 }

@@ -20,11 +20,17 @@ class SummaryDatasets
     private const MONTH_NAMES = ['01' => 'January', '02' => 'February', '03' => 'March', '04' => 'April', '05' => 'May', '06' => 'June',
         '07' => 'July', '08' => 'August', '09' => 'September', '10' => 'October', '11' => 'November', '12' => 'December'];
 
+    /** SQL: the change given back, taken off a bill's first cash payment (as Cash Closing does), so cash is what stayed in the drawer. */
+    public static function changeOff(string $payment, string $sale): string
+    {
+        return "CASE WHEN {$payment}.id = (SELECT MIN(cp.id) FROM pos_payments cp WHERE cp.pos_sale_id = {$sale}.id AND UPPER(cp.payment_mode) = 'CASH') THEN COALESCE({$sale}.change_amount, 0) ELSE 0 END";
+    }
+
     public static function all(): array
     {
         $all = [...self::warehouse(), ...self::sales(), ...self::finance()];
         // Purchase Return Report (Cancelled) lists only cancelled returns.
-        $all['cancelled_purchase_returns'] = [...$all['purchase_returns'], 'where' => ["h.status = 'CANCELLED'"]];
+        $all['cancelled_purchase_returns'] = self::cancelled('warehouse', 'purchase_returns', 'Returns', 'Return no');
         // Warehouse Reports has its own Stock Audit tab over the same audits.
         $all['warehouse_stock_audits'] = [...$all['stock_audits'], 'module' => 'warehouse'];
         // Birthday and anniversary wishes list the customers who have that date.
@@ -45,6 +51,25 @@ class SummaryDatasets
         return [
             'date' => self::layout('Date', "{date:$date}", order: 'key'),
             'month' => self::layout('Month', "{month:$date}", order: 'key'),
+        ];
+    }
+
+    /** Documents that were cancelled, from the Change Log: cancelling removes the document itself. The date is the day it was cancelled. */
+    private static function cancelled(string $module, string $table, string $label, string $number): array
+    {
+        return [
+            'module' => $module, 'table' => 'audit_logs as h', 'stores' => ['h.store_id'], 'date' => 'h.created_at',
+            'where' => ["h.subject = '$table'", "h.action IN ('".implode("', '", CancelledDocuments::ACTIONS)."')"],
+            'measures' => [
+                'documents' => ['label' => $label, 'expr' => 'COUNT(*)', 'type' => 'count'],
+                'amount' => ['label' => 'Amount', 'expr' => 'SUM(COALESCE(h.amount, 0))', 'type' => 'money'],
+            ],
+            'layouts' => [
+                ...self::dated('h.created_at'),
+                'document' => self::layout($number, 'h.id', 'MAX(h.label)', order: 'key'),
+                'cancelled_by' => self::layout('Cancelled by', 'h.user_id', 'MAX(h.user_name)'),
+                'location' => self::location('h.store_id'),
+            ],
         ];
     }
 
@@ -301,7 +326,7 @@ class SummaryDatasets
         $notCancelled = "(h.status IS NULL OR h.status NOT IN ('CANCELLED', 'CANCELED'))";
         $item = self::layout('Item', 'i.product_id', 'MAX(p.name)', ['code' => ['label' => 'Code', 'expr' => 'MAX(p.code)']], [$product]);
         $bill = self::layout('Bill', 'h.id', 'MAX(h.invoice_no)', [
-            'bill_date' => ['label' => 'Date', 'expr' => 'MAX(h.sale_date)'],
+            'bill_date' => ['label' => 'Date', 'expr' => 'MAX({date:h.sale_date})'],
             'customer' => ['label' => 'Customer', 'expr' => 'MAX(cu.name)'],
             'counter' => ['label' => 'Counter', 'expr' => 'MAX(h.counter_name)'],
         ], [$customer], 'Bill no', 'key');
@@ -347,7 +372,7 @@ class SummaryDatasets
         ];
         $billLayouts = [
             'bill' => self::layout('Bill', 'h.id', 'MAX(h.invoice_no)', [
-                'bill_date' => ['label' => 'Date', 'expr' => 'MAX(h.sale_date)'],
+                'bill_date' => ['label' => 'Date', 'expr' => 'MAX({date:h.sale_date})'],
                 'customer' => ['label' => 'Customer', 'expr' => 'MAX(cu.name)'],
             ], [$customer], 'Bill no', 'key'),
             ...self::dated('h.sale_date'),
@@ -432,7 +457,7 @@ class SummaryDatasets
                 'joins' => [['pos_payments as pp', 'pp.pos_sale_id', 'h.id', 'inner']],
                 'where' => [$notCancelled],
                 'measures' => [
-                    'amount' => ['label' => 'Amount', 'expr' => 'SUM(pp.amount)', 'type' => 'money'],
+                    'amount' => ['label' => 'Amount', 'expr' => 'SUM(pp.amount - '.self::changeOff('pp', 'h').')', 'type' => 'money'],
                     'bills' => ['label' => 'Bills', 'expr' => 'COUNT(DISTINCT h.id)', 'type' => 'count'],
                 ],
                 'layouts' => [
@@ -446,7 +471,7 @@ class SummaryDatasets
             ],
             'unsettled_bills' => $saleBills($open),
             'credit_bills' => $saleBills("$open AND (h.is_credit = 1 OR h.status = 'CREDIT')"),
-            'cancelled_bills' => $saleBills("h.status IN ('CANCELLED', 'CANCELED')"),
+            'cancelled_bills' => self::cancelled('sales', 'pos_sales', 'Bills', 'Bill no'),
             'approvals' => [
                 'module' => 'sales', 'table' => 'sales_approvals as h', 'stores' => ['h.store_id'], 'date' => 'h.approval_date',
                 'where' => ["LOWER(h.status) = 'approved'"],
@@ -458,6 +483,21 @@ class SummaryDatasets
                     'customer' => self::layout('Customer', 'COALESCE(cu.name, h.customer_name)', extras: ['mobile' => ['label' => 'Mobile', 'expr' => 'MAX(h.customer_mobile)']], joins: [$customer]),
                     ...self::dated('h.approval_date'),
                     'approved_by' => self::layout('Approved by', 'h.decided_by', 'MAX(u.name)', joins: [['users as u', 'u.id', 'h.decided_by']]),
+                    'location' => self::location('h.store_id'),
+                ],
+            ],
+            'deliveries' => [
+                'module' => 'sales', 'table' => 'deliveries as h', 'stores' => ['h.store_id'], 'date' => 'h.delivered_at',
+                'measures' => [
+                    'deliveries' => ['label' => 'Deliveries', 'expr' => 'COUNT(*)', 'type' => 'count'],
+                    'billed' => ['label' => 'Billed qty', 'expr' => 'SUM(h.expected_qty)', 'type' => 'qty'],
+                    'delivered' => ['label' => 'Delivered qty', 'expr' => 'SUM(h.delivered_qty)', 'type' => 'qty'],
+                ],
+                'layouts' => [
+                    'status' => self::layout('Status', 'h.status', labels: ['delivered' => 'Delivered', 'short' => 'Short delivered']),
+                    ...self::dated('h.delivered_at'),
+                    'customer' => self::layout('Customer', 'h.customer_id', 'MAX(cu.name)', joins: [$customer]),
+                    'delivered_by' => self::layout('Delivered by', 'h.delivered_by', 'MAX(u.name)', joins: [['users as u', 'u.id', 'h.delivered_by']]),
                     'location' => self::location('h.store_id'),
                 ],
             ],
@@ -521,7 +561,7 @@ class SummaryDatasets
                 'layouts' => [
                     ...self::dated('h.return_date'),
                     'customer' => self::layout('Customer', 'h.customer_id', 'MAX(cu.name)', joins: [$customer]),
-                    'bill' => self::layout('Return', 'h.id', 'MAX(h.return_no)', ['return_date' => ['label' => 'Date', 'expr' => 'MAX(h.return_date)']], header: 'Return no', order: 'key'),
+                    'bill' => self::layout('Return', 'h.id', 'MAX(h.return_no)', ['return_date' => ['label' => 'Date', 'expr' => 'MAX({date:h.return_date})']], header: 'Return no', order: 'key'),
                     'reason' => self::layout('Reason', 'h.return_reason_name'),
                     'item' => $item,
                     'location' => self::location('h.store_id'),
