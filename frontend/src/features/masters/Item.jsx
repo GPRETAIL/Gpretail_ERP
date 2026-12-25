@@ -12,6 +12,8 @@ import PageHeader from "@/shared/components/PageHeader";
 import { fieldBaseSx } from "@/shared/theme/formControlSizes";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
+import optionsWith, { isSwitchedOff } from "@/shared/utils/optionsWith";
 import { deleteManyQuestion, deleteQuestion, deleteRecords } from "@/shared/utils/deleteRecords";
 import { apiErrorMessage } from "@/shared/api/apiErrorMessage";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
@@ -26,7 +28,7 @@ import { normalizeFormSignature } from "@/shared/utils/formSignature";
 
 // items/ is backed by the Product model and reuses the 'products' pagination resource --
 // matches config('pagination.resources.products.groupable_columns') on the backend.
-const { onFetchGroupSummaries: fetchItemGroupSummaries, onFetchGroupRows: fetchItemGroupRows } =
+const { onFetchGroupSummaries: fetchItemGroupSummaries, onFetchGroupRows: fetchItemGroupRows, onFetchAllRows: fetchEveryItem } =
   createGroupFetchers("/items", { active: "is_active", brand: "brand_id" }, undefined, { mapRow: (row) => normalizeItemRow(row) });
 
 const API_BASE_URL =
@@ -159,7 +161,7 @@ const TInput = ({ value, onChange, disabled = false, placeholder = "", type = "t
 const TSelect = ({ value, onChange, options, disabled = false }) => (
   <Box component="select" value={value} onChange={onChange} disabled={disabled} sx={{ width: "100%", minWidth: 0, ...fieldBaseSx(disabled) }}>
     <option value="">-- Select --</option>
-    {options.map((o) => (
+    {optionsWith(options, value).map((o) => (
       <option key={o.value} value={o.value}>{o.label}</option>
     ))}
   </Box>
@@ -266,11 +268,12 @@ export default function Item() {
   // ─── Load all dropdown data on mount ─────────────────────────────────────
   useEffect(() => {
     const load = (url, setter, transform) =>
-      api.get(url).then((r) => setter((r.data?.data || []).map(transform))).catch(() => {});
+      (url.includes("?") ? api.get(url).then((r) => r.data?.data || []) : fetchAllRows(url))
+        .then((rows) => setter(rows.map((row) => ({ ...transform(row), off: isSwitchedOff(row) })))).catch(() => {});
 
     load("/products?limit=300", setProducts, (p) => ({ value: String(p.id), label: p.name }));
-    load("/brands?limit=300", setBrands,  (b) => ({ value: String(b.id), label: b.name }));
-    load("/suppliers?limit=300", setSuppliers, (s) => ({ value: String(s.id), label: s.name }));
+    load("/brands", setBrands,  (b) => ({ value: String(b.id), label: b.name }));
+    load("/suppliers", setSuppliers, (s) => ({ value: String(s.id), label: s.name }));
     load("/sizes",             setSizes,   (s) => ({ value: String(s.id), label: s.size_name }));
     load("/attributes/type",     setTypes,    (a) => ({ value: String(a.id), label: a.name }));
     load("/attributes/style",    setStyles,   (a) => ({ value: String(a.id), label: a.name }));
@@ -576,10 +579,7 @@ export default function Item() {
                 columns={itemTableColumns}
                 rows={searchResults}
                 selectedRowKeys={selectedRows}
-                onExportRows={async () => {
-                  const res = await api.get("/items", { params: { page: 1, limit: 100000 } });
-                  return (res.data?.data || []).map(normalizeItemRow);
-                }}
+                onExportRows={() => fetchEveryItem()}
                 fileName="items"
                 buttonClassName="topbar-action-btn topbar-action-export"
               />
@@ -621,6 +621,7 @@ export default function Item() {
               }}
               onFetchGroupSummaries={fetchItemGroupSummaries}
               onFetchGroupRows={fetchItemGroupRows}
+              onExportRows={fetchEveryItem}
               enableVirtualization
               onRowClick={handleEdit}
               enableSelection
@@ -761,7 +762,7 @@ export default function Item() {
               name="brand_id"
               value={form.brand_id}
               onChange={set("brand_id")}
-              options={brands}
+              options={optionsWith(brands, form.brand_id)}
               onAsyncSearch={handleAsyncBrandSearch}
               placeholder="Select Brand"
               searchPlaceholder="Search brands..."

@@ -24,15 +24,16 @@ const { onFetchGroupSummaries: fetchDirectPurchaseGroupSummaries, onFetchGroupRo
     company: "company_name",
     supplier: "supplier_name",
     transport: "transport_name",
+    status: "invoice_workflow_status",
   });
 
 const DIRECT_PURCHASE_IMPORT_CONFIG = {
   aliases: {
-    companyid: "company_id", company: "company_id", store: "company_id",
-    supplierid: "supplier_id", supplier: "supplier_id", suppliername: "supplier_name",
+    companyid: "company_id", company: "company", store: "company",
+    supplierid: "supplier_id", supplier: "supplier_name", suppliername: "supplier_name",
     purchasetype: "purchase_type",
     pono: "po_no",
-    transportid: "transport_id", transport: "transport_id", transportname: "transport_name",
+    transportid: "transport_id", transport: "transport_name", transportname: "transport_name",
     lrno: "lr_no",
     lrdate: "lr_date",
     bundles: "bundles",
@@ -60,34 +61,6 @@ const DIRECT_PURCHASE_IMPORT_CONFIG = {
 const toNumber = (val) => {
   const n = parseFloat(val);
   return Number.isFinite(n) ? n : 0;
-};
-
-const round2 = (value) => Math.round((Number(value) || 0) * 100) / 100;
-
-const getDirectPurchaseItemSummary = (row) => {
-  const items = Array.isArray(row?.items) ? row.items : [];
-
-  return items.reduce(
-    (acc, item) => {
-      const qty = Math.max(0, parseInt(item?.qty, 10) || 0);
-      const cost = Math.max(0, toNumber(item?.cost));
-      const marginPerc = toNumber(item?.margin_perc ?? item?.marginPerc);
-      const discount = Math.max(0, toNumber(item?.discount));
-      const baseRate = round2(cost + (cost * marginPerc) / 100);
-      const baseAmount = round2(baseRate * qty);
-      const taxableAmount = round2(Math.max(0, baseAmount - discount));
-      const amount = round2(toNumber(item?.amount) || taxableAmount);
-      const tax = round2(Math.max(0, amount - taxableAmount));
-      const gross = round2(amount + discount);
-
-      return {
-        gross: acc.gross + gross,
-        tax: acc.tax + tax,
-        total: acc.total + amount,
-      };
-    },
-    { gross: 0, tax: 0, total: 0 }
-  );
 };
 
 const formatDate = (dateStr) => {
@@ -182,21 +155,22 @@ const DirectPurchaseSearch = () => {
         render: (value) => <Box sx={{ textAlign: "right" }}>{Number(value || 0)}</Box>,
       },
       {
+        // The supplier's bill, as the form and the print show it. The lines' own amounts are the selling value.
         key: "gross",
         label: "Gross",
-        valueGetter: (row) => getDirectPurchaseItemSummary(row).gross,
+        valueGetter: (row) => toNumber(row.bill_value),
         render: (value) => <Box sx={{ textAlign: "right" }}>{toNumber(value).toFixed(2)}</Box>,
       },
       {
         key: "tax",
         label: "Tax",
-        valueGetter: (row) => getDirectPurchaseItemSummary(row).tax,
+        valueGetter: (row) => toNumber(row.tax_amount),
         render: (value) => <Box sx={{ textAlign: "right" }}>{toNumber(value).toFixed(2)}</Box>,
       },
       {
         key: "total",
         label: "Total",
-        valueGetter: (row) => getDirectPurchaseItemSummary(row).total,
+        valueGetter: (row) => toNumber(row.total),
         render: (value) => <Box sx={{ textAlign: "right" }}>{toNumber(value).toFixed(2)}</Box>,
       },
       {

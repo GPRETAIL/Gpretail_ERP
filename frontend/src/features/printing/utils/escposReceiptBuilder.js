@@ -8,6 +8,7 @@ import {
   buildUpiPaymentUri,
   wrapSalesReceiptText,
 } from "@/features/sales/customisation/utils/salesReceiptCustomisation";
+import { amountStillDue, creditNoteRows, loyaltyRows, refundRows, slipDate, slipQty, slipTime } from "./slipValues";
 
 // ── ESC/POS command bytes ─────────────────────────────────────────────────
 const ESC = 0x1b;
@@ -66,10 +67,8 @@ const padRight = (value, width) => {
   const str = String(value ?? "");
   return str.length >= width ? str.slice(0, width) : str + " ".repeat(width - str.length);
 };
-const padLeft = (value, width) => {
-  const str = String(value ?? "");
-  return str.length >= width ? str.slice(-width) : " ".repeat(width - str.length) + str;
-};
+// Never cut: this is a figure, and 12500.00 without its first digit is a wrong price.
+const padLeft = (value, width) => String(value ?? "").padStart(width);
 
 class ReceiptByteWriter {
   constructor() {
@@ -106,11 +105,13 @@ const twoColLine = (left, right, cpl) => {
 };
 
 // A label column plus N right-justified numeric columns on one line, e.g. item rows
-// ("Name  Qty  Rate  Amount") or tax-summary rows ("Tax Name  %  AMT  Total").
+// ("Name  Qty  Rate  Amount") or tax-summary rows ("Tax Name  %  AMT  Total"). A figure wider than its column takes the
+// room from the label.
+const labelWidthFor = (values, colWidths, cpl) =>
+  Math.max(4, cpl - colWidths.reduce((sum, width, index) => sum + 1 + Math.max(width, String(values[index] ?? "").length), 0));
+
 const tableLine = (label, values, colWidths, cpl) => {
-  const gaps = colWidths.length;
-  const numsWidth = colWidths.reduce((a, b) => a + b, 0) + gaps;
-  const labelWidth = Math.max(4, cpl - numsWidth);
+  const labelWidth = labelWidthFor(values, colWidths, cpl);
   let out = padRight(String(label ?? "").slice(0, labelWidth), labelWidth);
   values.forEach((value, index) => {
     out += ` ${padLeft(value, colWidths[index])}`;
@@ -124,16 +125,11 @@ const TAX_COL_WIDTHS = { percent: 6, amount: 8, total: 8 };
 // Item names can run long; wraps at word boundaries (same algorithm the HTML receipt template
 // uses, imported directly) and prints the numeric columns only on the wrapped line's first row.
 const writeItemRow = (writer, { name, qty, rate, amount }, cpl) => {
-  const nameWidth = Math.max(6, cpl - ITEM_COL_WIDTHS.qty - ITEM_COL_WIDTHS.rate - ITEM_COL_WIDTHS.amount - 3);
+  const values = [qty, rate, amount];
+  const colWidths = [ITEM_COL_WIDTHS.qty, ITEM_COL_WIDTHS.rate, ITEM_COL_WIDTHS.amount];
+  const nameWidth = labelWidthFor(values, colWidths, cpl);
   const wrapped = wrapSalesReceiptText(name || "-", nameWidth).split("\n");
-  writer.line(
-    tableLine(
-      wrapped[0] || "-",
-      [qty, rate, amount],
-      [ITEM_COL_WIDTHS.qty, ITEM_COL_WIDTHS.rate, ITEM_COL_WIDTHS.amount],
-      cpl
-    )
-  );
+  writer.line(tableLine(wrapped[0] || "-", values, colWidths, cpl));
   for (let i = 1; i < wrapped.length; i++) {
     writer.line(padRight(wrapped[i], nameWidth));
   }
@@ -233,10 +229,22 @@ const buildCode39Bytes = (value) => {
 // visibility/position, column-mode discount, an uploaded QR image, or A4 paper) needs the full
 // HTML/CSS rendering the image-based path already provides correctly - so those cases are turned
 // away here rather than half-reproduced. See graceful-leaping-comet.md's "Scope decision" section.
+//
+// The printer reads one byte per letter, so a text in Tamil or any other script (also "₹" or a curly quote) would come out
+// as wrong letters: a receipt with one prints as the rendered image.
+const PLAIN_TEXT = /^[\x20-\x7e\t\r\n]*$/;
+const hasOnlyPlainText = (receiptData) => [
+  ...["storeName", "storeAddress", "storeGstNo", "storePhone", "billNo", "cashierName", "customerName", "footerNote", "sourceBillNo",
+    "returnReason", "appliedReturnNo", "message"].map((key) => receiptData[key]),
+  ...(receiptData.items || []).flatMap((item) => [item.name, item.taxName, item.taxType]),
+  ...(receiptData.returnItems || []).map((item) => item.name),
+].every((text) => PLAIN_TEXT.test(String(text ?? "")));
+
 export const isEscposReceiptEligible = (receiptData, customization) => {
   if (!receiptData || !customization) return false;
   // A reprint carries its DUPLICATE mark in the HTML, so it always prints as the rendered image.
   if (receiptData.reprint) return false;
+  if (!hasOnlyPlainText(receiptData)) return false;
 
   const isA4 =
     String(receiptData?.paperSize || "").toUpperCase() === "A4"
@@ -295,16 +303,16 @@ export const buildEscposReceiptBytes = (receiptData = {}, customization = {}, { 
   writer.raw(CMD.ALIGN_CENTER).raw(CMD.BOLD_ON).raw(CMD.DOUBLE_HEIGHT_ON);
   writer.line(storeName);
   writer.raw(CMD.DOUBLE_HEIGHT_OFF).raw(CMD.BOLD_OFF);
-  if (storeAddress) writer.line(storeAddress);
+  // A line longer than the paper is broken between words, not wherever the printer runs out of room.
+  if (storeAddress) writer.line(storeAddress.split("\n").map((line) => (line.length > cpl ? wrapSalesReceiptText(line, cpl) : line)).join("\n"));
   if (storeGstNo) writer.line(storeGstNo.startsWith("GST") ? storeGstNo : `GST No: ${storeGstNo}`);
   if (storePhone) writer.line(`Contact: ${storePhone}`);
   writer.line("-".repeat(cpl));
 
   // Meta rows (default line grouping: Sales No + Date, Cashier + Time, Customer alone)
   writer.raw(CMD.ALIGN_LEFT);
-  const dateTime = receiptData.dateTime ? new Date(receiptData.dateTime) : null;
-  const dateStr = dateTime ? dateTime.toLocaleDateString() : "";
-  const timeStr = dateTime ? dateTime.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+  const dateStr = slipDate(receiptData.dateTime);
+  const timeStr = slipTime(receiptData.dateTime);
   const salesNoLeft = `Sales No: ${receiptData.billNo || ""}`;
   const dateRight = `Date: ${dateStr}`;
   const cashierLeft = `Cashier: ${receiptData.cashierName || "Admin"}`;
@@ -344,7 +352,7 @@ export const buildEscposReceiptBytes = (receiptData = {}, customization = {}, { 
         writer,
         {
           name: item.name,
-          qty: Number(item.qty || 0).toFixed(0),
+          qty: slipQty(item.qty),
           rate: Number(item.rate || 0).toFixed(2),
           amount: Number(item.grossAmount || 0).toFixed(2),
         },
@@ -364,12 +372,14 @@ export const buildEscposReceiptBytes = (receiptData = {}, customization = {}, { 
   writer.line(twoColLine("Net Amount", Number(receiptData.total || 0).toFixed(2), cpl));
   writer.raw(CMD.DOUBLE_HEIGHT_OFF).raw(CMD.BOLD_OFF);
 
+  if (!isSale) refundRows(receiptData).forEach(([label, value]) => writer.line(twoColLine(label, value, cpl)));
   if (isSale) {
     if (receiptData.generalTaxVisible) writer.line(twoColLine("Tax", Number(receiptData.taxAmount || 0).toFixed(2), cpl));
     if (receiptData.generalPaidVisible) writer.line(twoColLine("Paid", Number(receiptData.paidAmount || 0).toFixed(2), cpl));
     if (receiptData.generalReceivedVisible) writer.line(twoColLine("Received Amount", Number(receiptData.receivedAmount || 0).toFixed(2), cpl));
     if (receiptData.generalBalanceVisible) writer.line(twoColLine("Balance Amount", Number(receiptData.balanceAmount || 0).toFixed(2), cpl));
     if (receiptData.generalYouSavedVisible) writer.line(twoColLine("You Saved", discountAmount.toFixed(2), cpl));
+    loyaltyRows(receiptData.loyalty).forEach(([label, value]) => writer.line(twoColLine(label, value, cpl)));
     for (const used of Array.isArray(receiptData.vouchers) ? receiptData.vouchers : []) {
       const label = used.kind === "COUPON" ? "Coupon" : used.kind === "GIFT_VOUCHER" ? "Gift Voucher" : "Credit Note";
       writer.line(twoColLine(`${label} ${used.display_number || used.number || ""}`.slice(0, cpl - 10), Number(used.amount || 0).toFixed(2), cpl));
@@ -401,7 +411,7 @@ export const buildEscposReceiptBytes = (receiptData = {}, customization = {}, { 
           writer,
           {
             name: item.name,
-            qty: Number(item.qty || 0).toFixed(0),
+            qty: slipQty(item.qty),
             rate: "",
             amount: Math.abs(toNum(item.amount, 0)).toFixed(2),
           },
@@ -431,6 +441,15 @@ export const buildEscposReceiptBytes = (receiptData = {}, customization = {}, { 
     });
   }
 
+  // A return paid as a credit note: the customer needs its number to use it.
+  if (!isSale && receiptData.creditNote) {
+    writer.line("-".repeat(cpl));
+    writer.raw(CMD.BOLD_ON);
+    writer.line("Credit Note");
+    writer.raw(CMD.BOLD_OFF);
+    creditNoteRows(receiptData.creditNote).forEach(([label, value]) => writer.line(twoColLine(label, value, cpl)));
+  }
+
   // Bill code (default receiptCodeType: qr_code) and, for sale receipts, the UPI "Scan to Pay" QR
   const codeVisible = isSale
     ? customization?.showBarcodeOnBill !== false
@@ -443,12 +462,14 @@ export const buildEscposReceiptBytes = (receiptData = {}, customization = {}, { 
   });
 
   // No UPI ID saved means no QR: a placeholder ID would send the customer's payment to a stranger.
+  // The code asks for what is still due, so a paid bill has none.
   const upiId = String(customization?.paymentUpiId || "").trim();
-  if (isSale && upiId && (customization?.paymentQrMode || "upi") === "upi") {
+  const due = amountStillDue(receiptData);
+  if (isSale && upiId && due > 0 && (customization?.paymentQrMode || "upi") === "upi") {
     const upiUri = buildUpiPaymentUri({
       upiId,
       payeeName: storeName,
-      amount: receiptData.total,
+      amount: due,
       transactionNote: receiptData.billNo ? `Bill ${receiptData.billNo}` : "",
     });
     if (upiUri) {

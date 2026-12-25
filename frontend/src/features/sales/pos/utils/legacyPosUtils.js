@@ -1,19 +1,7 @@
-import { DEFAULT_SALES_RECEIPT_MESSAGE, getPosBillBarcodeValue } from "@/features/sales/customisation/utils/salesReceiptCustomisation";
+import { DEFAULT_SALES_RECEIPT_MESSAGE, getPosBillBarcodeValue, getPosReturnBarcodeValue } from "@/features/sales/customisation/utils/salesReceiptCustomisation";
+import { saleInvoiceDetails } from "@/features/printing/utils/slipValues";
 import { getReceiptCompanyId, requireReceiptStoreName } from "@/features/printing/utils/receiptCompanyInfo";
-
-export const POS_OLD_SALE_IMPORT_CONFIG = {
-  aliases: {
-    companyid: "company_id", company: "company_id", store: "company_id",
-    saleat: "saleAt", saledate: "saleAt", date: "saleAt",
-    amount: "amount", billamount: "amount",
-    customerid: "customerId",
-    customername: "customerName", customer: "customerName",
-    customermobile: "customerMobile", mobile: "customerMobile",
-  },
-  required: ["amount"],
-  sampleFileName: "pos_old_sale_sample.xlsx",
-  sampleHeaders: ["company", "saleAt", "amount", "customerName", "customerMobile"],
-};
+import { getSaleReceiptPaymentMethod, receiptReturnItems } from "@/features/printing/utils/posSaleReceiptPrinter";
 
 export const mapCustomerRow = (r) => ({
   value: String(r.id),
@@ -63,16 +51,6 @@ export const formatQty = (v) => {
   const n = toNum(v, 0);
   return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2)));
 };
-export const formatReturnDocNo = (value, prefix = "RR") => `${String(prefix || "RR").toUpperCase()}/${toInt(value, 0)}`;
-export const formatPosSaleBillNo = (value) => `SB/${toInt(value, 0)}`;
-export const parseBillNoFromInput = (raw) => {
-  const s = String(raw || "").trim();
-  if (!s) return null;
-  const n = parseInt(s.replace(/^sb\//i, ""), 10);
-  return Number.isInteger(n) && n >= 0 ? n : null;
-};
-/** Same as POS Return: only numeric bill shapes go direct to source-bill; anything else is treated as barcode. */
-export const isLikelySaleBillInput = (value) => /^(?:sb\/)?\d+$/i.test(String(value || "").trim());
 export const stripLeadingBarcodeZeros = (value) => {
   const raw = String(value || "").trim();
   if (!/^\d+$/.test(raw)) return raw;
@@ -100,9 +78,6 @@ export const buildPosOldSaleReceiptPayload = ({
   receiptCustomization,
   companyInfo,
   stockRows = [],
-  returnItems = [],
-  appliedReturnNo = "",
-  paymentMethod = "Cash",
   customerNameOverride = "",
 }) => {
   const receiptCompanyId = getReceiptCompanyId(sale, { company_id: authUser?.company_id });
@@ -118,7 +93,10 @@ export const buildPosOldSaleReceiptPayload = ({
     (sale?.items || []).reduce((sum, item) => sum + Math.max(0, toNum(item.subtotal ?? item.total, 0)), 0)
   );
   const paidCash = round2(Math.max(0, toNum(sale?.paid_amount ?? sale?.paid_cash ?? sale?.paidCash, 0)));
-  const balanceAmount = round2(Math.max(0, totalAmount - paidCash));
+  // An exchange: the value of the goods given back pays for the bill, and what is over goes back to the customer.
+  const appliedReturn = sale?.applied_return || null;
+  const returnCredit = round2(Math.abs(toNum(appliedReturn?.total_refund, 0)));
+  const balanceAmount = round2(Math.max(0, totalAmount - paidCash - returnCredit));
   const receiptItems = (sale?.items || []).map((item) => {
     // A freshly-saved sale (still in memory) uses the cart-line shape
     // (qty/price/discountAmt/barcode); a re-fetched historical sale (via
@@ -132,16 +110,18 @@ export const buildPosOldSaleReceiptPayload = ({
     const rate = Math.max(0, toNum(item.selling_price ?? item.price, 0));
     const discountAmount = Math.max(0, toNum(item.discount ?? item.discount_amt ?? item.discountAmt, 0));
     const taxPerc = Math.max(0, toNum(item.tax_rate ?? item.taxPerc ?? stockLine?.tax, 0));
-    const grossLineAmount = round2(Math.max(qty * rate - discountAmount, 0));
-    const divisor = 1 + (taxPerc / 100);
-    const baseAmount = taxPerc > 0 ? round2(grossLineAmount / divisor) : grossLineAmount;
-    const taxAmount = round2(grossLineAmount - baseAmount);
+    // The saved amounts, when the bill has them: a bill made on POS Sales adds the tax on top, POS Old has it in the price.
+    const stored = item.subtotal != null && item.tax_amount != null;
+    const lineAmount = stored ? round2(item.subtotal) : round2(Math.max(qty * rate - discountAmount, 0));
+    const taxAmount = stored ? round2(item.tax_amount) : round2(lineAmount - lineAmount / (1 + (taxPerc / 100)));
+    const baseAmount = round2(lineAmount - taxAmount);
+    const label = typeof item.barcode === "string" ? item.barcode : item.barcode?.barcode;
     const productName = String(
       item.product?.name
       ?? item.product_name
       ?? item.productName
       ?? item.barcodeRef?.product_name
-      ?? item.barcode
+      ?? label
       ?? stockLine?.productName
       ?? ""
     ).trim();
@@ -156,8 +136,8 @@ export const buildPosOldSaleReceiptPayload = ({
       baseAmount,
       taxAmount,
       discountAmount,
-      amount: grossLineAmount,
-      code: item.barcode || item.barcodeRef?.barcode || "",
+      amount: lineAmount,
+      code: label || item.barcodeRef?.barcode || item.product?.barcode || "",
     };
   });
   const receiptTaxAmount = round2(receiptItems.reduce((sum, item) => sum + toNum(item.taxAmount, 0), 0));
@@ -171,14 +151,15 @@ export const buildPosOldSaleReceiptPayload = ({
     storeName:
       requireReceiptStoreName(companyInfo),
     storeDetails: companyInfo,
+    ...saleInvoiceDetails(sale),
     storeAddress: companyInfo?.storeAddress || "",
     storePhone: companyInfo?.storePhone || "",
     storeGstNo: companyInfo?.storeGstNo || "",
     billNo: displayBillNo,
     billBarcode: displayBillNo,
-    dateTime: sale?.sale_at || sale?.saleAt || new Date().toISOString(),
-    cashierName: String(authUser?.name || authUser?.email || "POS").trim(),
-    counterName: String(authUser?.counter_name || sale?.counter_name || "").trim(),
+    dateTime: sale?.sale_date || sale?.sale_at || sale?.saleAt || new Date().toISOString(),
+    cashierName: String(sale?.user_name || sale?.user?.name || authUser?.name || authUser?.email || "POS").trim(),
+    counterName: String(sale?.counter_name || authUser?.counter_name || "").trim(),
     customerName: receiptCustomerName,
     items: receiptItems,
     billAmount: round2(totalAmount < 0 ? totalAmount : saleAmount + receiptDiscountAmount),
@@ -188,17 +169,19 @@ export const buildPosOldSaleReceiptPayload = ({
     paidAmount: paidCash,
     receivedAmount: paidCash,
     balanceAmount,
-    changeAmount: 0,
-    refundAmount: balanceAmount,
-    appliedReturnNo: String(appliedReturnNo || "").trim(),
-    returnItems,
-    paymentMethod,
+    changeAmount: Math.max(0, toNum(sale?.change_amount, 0)),
+    refundAmount: round2(Math.max(0, returnCredit - totalAmount)),
+    appliedReturnNo: appliedReturn ? getPosReturnBarcodeValue(appliedReturn.id) : "",
+    returnItems: receiptReturnItems(appliedReturn),
+    paymentMethod: getSaleReceiptPaymentMethod({ payments: sale?.payments }) || (appliedReturn ? "Exchange" : getSaleReceiptPaymentMethod(sale)) || "Cash",
     generalTaxVisible: Boolean(receiptCustomization.generalFields?.tax?.visible),
     generalPaidVisible: Boolean(receiptCustomization.generalFields?.paid?.visible),
     generalReceivedVisible: Boolean(receiptCustomization.generalFields?.receivedAmount?.visible),
     generalBalanceVisible: Boolean(receiptCustomization.generalFields?.balanceAmt?.visible),
     generalYouSavedVisible: Boolean(receiptCustomization.generalFields?.youSaved?.visible),
     loyalty: sale?.loyalty || null, // points redeemed / earned / balance (sale response)
+    vouchers: sale?.vouchers || [], // gift vouchers, credit notes and coupons the bill used (sale response)
+    couponsIssued: sale?.coupons_issued || [], // coupons the bill earned (sale response)
     message: receiptCustomization.thankYouMessage || DEFAULT_SALES_RECEIPT_MESSAGE,
   };
 };

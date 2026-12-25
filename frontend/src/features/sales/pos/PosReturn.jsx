@@ -3,7 +3,9 @@ import { browserPrintHtml } from "./utils/posSalesUtils";
 import ApprovalDialog from "@/features/sales/approvals/components/ApprovalDialog";
 import { approvalRequirementFrom, isApprovalRequired } from "@/features/sales/approvals/utils/approvals";
 import { buildPosReturnReceiptHtml } from "@/features/printing/utils/posReceiptHtml";
-import { formatSaleBillNo } from "./utils/posBillNumbers";
+import { formatReturnNo, formatSaleBillNo, isSaleBillInput } from "./utils/posBillNumbers";
+import { billLineMoney, returnLineMoney, returnSavedText, splitRefund } from "./utils/returnRefund";
+import { buildSimplePosReturnReceiptData } from "@/features/printing/utils/posSaleReceiptPrinter";
 import InfoHint from "@/shared/components/InfoHint";
 import PageHeader from "@/shared/components/PageHeader";
 import useStoreDisplayName from "@/shared/hooks/useStoreDisplayName";
@@ -21,10 +23,9 @@ import { useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import api from "@/shared/api/apiClient";
 import fetchAllRows from "@/shared/api/fetchAllRows";
-import { fetchReceiptCompanyInfo, requireReceiptStoreName, getReceiptCompanyId } from "@/features/printing/utils/receiptCompanyInfo";
+import { fetchReceiptCompanyInfo, getReceiptCompanyId } from "@/features/printing/utils/receiptCompanyInfo";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
-import UploadImportButton from "@/shared/components/UploadImportButton";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import { usePrintContext } from "@/features/printing/context/PrintContext";
 import DeleteLastDocumentButton from "@/features/sales/pos/components/DeleteLastDocumentButton";
@@ -33,10 +34,7 @@ import {
   loadLatestPosDocument,
 } from "./utils/posLatestDocument";
 import {
-  buildReceiptCodeMarkupAsync,
   DEFAULT_SALES_RECEIPT_MESSAGE,
-  getPosReturnBarcodeValue,
-  getSalesReceiptPaperSize,
   loadSalesReceiptCustomization,
   fetchSalesReceiptCustomization,
   RECEIPT_QR_CODE_DISPLAY_PX,
@@ -47,22 +45,6 @@ import { muiFieldSx } from "@/shared/theme/formControlSizes";
 // Matches config('pagination.resources.pos_returns.groupable_columns') on the backend.
 const { onFetchGroupSummaries: fetchPosReturnGroupSummaries, onFetchGroupRows: fetchPosReturnGroupRows } =
   createGroupFetchers("/pos-returns", { customer_name: "customer_id", user_name: "created_by" });
-
-// Header-only historical import: no line items, no stock restored, no source-sale linkage.
-// The backend records each row as a standalone unsettled return (see PosReturnService.bulkCreate).
-const POS_RETURN_IMPORT_CONFIG = {
-  aliases: {
-    companyid: "company_id", company: "company_id", store: "company_id",
-    returnat: "returnAt", returndate: "returnAt", date: "returnAt",
-    amount: "amount", returnamount: "amount",
-    customerid: "customerId",
-    customername: "customerName", customer: "customerName",
-    customermobile: "customerMobile", mobile: "customerMobile",
-  },
-  required: ["amount"],
-  sampleFileName: "pos_return_sample.xlsx",
-  sampleHeaders: ["company", "returnAt", "amount", "customerName", "customerMobile"],
-};
 
 const toNum = (value, fallback = 0) => {
   const parsed = Number(value);
@@ -80,18 +62,8 @@ const formatMoney = (value) =>
     maximumFractionDigits: 2,
   });
 
-
-// SB/165 or 165, the printed bill number (261031-0001, C for credit), or the full INV-… invoice no.
-// Printed bill numbers: 261031-0001, 261031-C0001 (cloud failover), 261031-F2-0001 (billed offline).
-const isLikelySaleBillInput = (value) => /^(?:(?:sb\/)?\d+|\d{6}-(?:c?\d+|f\d+-\d+)|inv-\S+)$/i.test(String(value || "").trim());
 const isLikelyReturnNoInput = (value) => /^(?:rr|ro)\/?\d+$/i.test(String(value || "").trim());
-const formatReturnNo = (value) => {
-  const raw = String(value || "").trim().toUpperCase();
-  if (raw.startsWith("RR/") || raw.startsWith("RO/")) return raw;
-  return `RR/${toInt(value, 0)}`;
-};
 const WALKING_CUSTOMER_NAME = "Walking customer";
-const round2 = (value) => Math.round((toNum(value, 0) + Number.EPSILON) * 100) / 100;
 
 /** Upper bound for barcode-only returns (no source bill); server recomputes price/tax anyway. */
 const STANDALONE_MAX_QTY = 999999;
@@ -126,7 +98,7 @@ const PosReturn = () => {
   const [now, setNow] = useState(new Date());
   // After cash closing the return is dated the next business day (BusinessDate on the server); show that date.
   const { state: billingDate } = useBillingDate();
-  const [returnNo, setReturnNo] = useState(1);
+  const [returnNo, setReturnNo] = useState("");
   const [existingCustomerId, setExistingCustomerId] = useState("");
   const [newCustomer, setNewCustomer] = useState({ ...blankCustomer });
   const [customers, setCustomers] = useState([]);
@@ -198,16 +170,10 @@ const PosReturn = () => {
     () =>
       cart.map((line) => {
         const qty = Math.max(0, toInt(line.qty, 0));
-        const price = Math.max(0, toNum(line.price, 0));
-        const tax = Math.max(0, toNum(line.tax, 0));
-        // The bill line's discount is shared per unit, and tax applies after it, as on the sale.
-        const discount = round2(Math.max(0, toNum(line.unitDiscount, 0)) * qty);
-        const subtotal = qty * price;
-        const taxAmount = round2((Math.max(subtotal - discount, 0) * tax) / 100);
-        const rawTotal = Math.max(subtotal - discount, 0) + taxAmount;
-        const total = -rawTotal;
+        const { discount, refund } = returnLineMoney(line, qty);
+        const total = -refund;
         const gross = Math.max(0, toNum(line.cost, 0)) * qty;
-        return { ...line, subtotal, taxAmount, rawTotal, total, gross, discount };
+        return { ...line, total, gross, discount };
       }),
     [cart]
   );
@@ -220,12 +186,16 @@ const PosReturn = () => {
     return { amount, totalQty, grossValue, totalDiscount };
   }, [cartWithTotals]);
 
+  const costShown = cart.every((line) => line.cost !== null);
+  // Goods of a bill that is not fully paid come off what the customer owes first; only the rest is paid back.
+  const refund = splitRefund(summary.amount, sourceSale?.dueAmount);
+
   const loadNextReturnNo = useCallback(async () => {
     try {
       const res = await api.get("/pos-returns/next-return-no");
-      setReturnNo(toNum(res.data?.data?.returnNo, 1));
+      setReturnNo(typeof res.data?.data === "string" ? res.data.data : "");
     } catch {
-      setReturnNo(1);
+      setReturnNo("");
     }
   }, []);
 
@@ -251,10 +221,10 @@ const PosReturn = () => {
       setCustomers(
         customerRows.map((row) => ({
           value: String(row.id),
-          label: `${row.name || "Unnamed"}${row.mobile_no ? ` (${row.mobile_no})` : ""}`,
+          label: `${row.name || "Unnamed"}${row.phone ? ` (${row.phone})` : ""}`,
           id: String(row.id),
           name: row.name || "",
-          mobileNo: row.mobile_no || "",
+          mobileNo: row.phone || "",
         }))
       );
       setReturnReasons(returnReasonRows);
@@ -313,7 +283,7 @@ const PosReturn = () => {
         ? STANDALONE_MAX_QTY
         : Math.max(1, toInt(item.maxQty, 1));
       return {
-        lineId: `${item.productId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        lineId: `${item.saleItemId ?? item.productId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         stockId: item.productId,
         variantId: item.variantId ?? null,
         barcodeId: item.barcodeId ?? null,
@@ -327,8 +297,8 @@ const PosReturn = () => {
         returnedQty: isStandalone ? 0 : Math.max(0, toInt(item.returnedQty, 0)),
         price: Math.max(0, toNum(item.price, 0)),
         tax: Math.max(0, toNum(item.tax, 0)),
-        cost: Math.max(0, toNum(item.cost, 0)),
-        unitDiscount: isStandalone || !(toNum(item.originalQty, 0) > 0) ? 0 : Math.max(0, toNum(item.discount, 0)) / toNum(item.originalQty, 0),
+        cost: item.cost == null ? null : Math.max(0, toNum(item.cost, 0)), // Not sent to a role that may not see costs.
+        ...(isStandalone ? {} : billLineMoney(item)),
       };
     });
   }, []);
@@ -343,6 +313,7 @@ const PosReturn = () => {
       setSourceSale({
         id: data?.id,
         billNo: data?.billNo,
+        dueAmount: Math.max(0, toNum(data?.dueAmount, 0)),
         standalone: false,
       });
       applyCustomerFromSource(data);
@@ -431,7 +402,7 @@ const PosReturn = () => {
           return ok;
         };
 
-        if (isLikelySaleBillInput(trimmed)) {
+        if (isSaleBillInput(trimmed)) {
           try {
             const loaded = await tryLoadBill();
             if (loaded) return;
@@ -504,97 +475,20 @@ const PosReturn = () => {
 
   const printReturnReceipt = useCallback(
     async (savedReturn) => {
-      const savedItems = savedReturn?.items || [];
       const receiptCustomization = loadSalesReceiptCustomization(authUser?.company_id || "default");
-      const [companyInfo] = await Promise.all([fetchReceiptCompanyInfo(getReceiptCompanyId(savedReturn, { company_id: authUser?.company_id }))]);
-      const displayReturnNo = getPosReturnBarcodeValue(
-        savedReturn?.display_return_no || savedReturn?.return_no || returnNo
-      );
-      const sourceBillNo = savedReturn?.source_bill_no
-        ? formatSaleBillNo(savedReturn.source_bill_no)
-        : sourceSale?.billNo
-          ? formatSaleBillNo(sourceSale.billNo)
-          : "";
-      const storeName =
-        requireReceiptStoreName(companyInfo);
-      const cashierName = String(authUser?.name || authUser?.email || "").trim();
-      const receiptCustomerName =
-        String(savedReturn?.customer?.name || "").trim()
-        || String(newCustomer.name || "").trim()
-        || WALKING_CUSTOMER_NAME;
-      // PosReturnItem's own columns (quantity/refund_price/tax_rate/subtotal/discount/product
-      // relation) are always present whether savedReturn just came back from store() or was
-      // re-fetched later - no live cart fallback needed for these.
-      const receiptItems = savedItems.map((item) => {
-        const qty = Math.max(0, toNum(item.quantity, 0));
-        const rate = Math.max(0, toNum(item.refund_price, 0));
-        const taxPerc = Math.max(0, toNum(item.tax_rate, 0));
-        const discount = round2(Math.max(0, toNum(item.discount, 0)));
-        const taxAmount = round2(toNum(item.tax_amount, 0));
-        const amount = round2(Math.abs(toNum(item.subtotal, qty * rate - discount + taxAmount)));
-        const subtotal = round2(amount - taxAmount);
-
-        return {
-          name: String(item.product?.name || "-").trim(),
-          qty,
-          rate,
-          taxPerc,
-          taxName: item.tax_name || "",
-          taxType: item.tax_type || "",
-          baseAmount: subtotal,
-          taxAmount,
-          discountAmount: discount,
-          amount,
-          code: item.product?.barcode || "",
-        };
+      const companyInfo = await fetchReceiptCompanyInfo(getReceiptCompanyId(savedReturn, { company_id: authUser?.company_id }));
+      const receiptData = await buildSimplePosReturnReceiptData(savedReturn, {
+        cashierName: authUser?.name || authUser?.email,
+        counterName: authUser?.counter_name || savedReturn?.counter_name,
+        receiptCustomization,
+        companyInfo,
       });
-      const receiptTotalDiscount = round2(
-        receiptItems.reduce((sum, item) => sum + toNum(item.discountAmount, 0), 0)
-      );
-      const receiptNetAmount = round2(-Math.abs(toNum(savedReturn?.total_refund, 0)));
-
-      const receiptData = {
-        storeName,
-        storeAddress: companyInfo.storeAddress,
-        storePhone: companyInfo.storePhone,
-        storeGstNo: companyInfo.storeGstNo,
-        billNo: displayReturnNo,
-        billBarcode: displayReturnNo,
-        dateTime: savedReturn?.return_date || now.toISOString(),
-        cashierName,
-        counterName: String(authUser?.counter_name || "").trim(),
-        customerName: receiptCustomerName,
-        sourceBillNo,
-        returnReason:
-          returnReasons.find((row) => row.value === String(selectedReturnReasonId || ""))?.label
-          || String(savedReturn?.return_reason_name || "").trim(),
-        paperSize: getSalesReceiptPaperSize(receiptCustomization.receiptWidthInches),
-        items: receiptItems,
-        billAmount: round2(receiptNetAmount - receiptTotalDiscount),
-        discountAmount: receiptTotalDiscount,
-        taxAmount: round2(
-          receiptItems.reduce((sum, item) => sum + toNum(item.taxAmount, 0), 0)
-        ),
-        total: receiptNetAmount,
-        paidAmount: 0,
-        receivedAmount: 0,
-        balanceAmount: 0,
-        paymentMethod: savedReturn?.credit_note ? "Credit note" : "Return",
-        creditNote: savedReturn?.credit_note || null,
-        generalTaxVisible: Boolean(receiptCustomization.generalFields?.tax?.visible),
-        generalPaidVisible: Boolean(receiptCustomization.generalFields?.paid?.visible),
-        generalReceivedVisible: Boolean(receiptCustomization.generalFields?.receivedAmount?.visible),
-        generalBalanceVisible: Boolean(receiptCustomization.generalFields?.balanceAmt?.visible),
-        generalYouSavedVisible: Boolean(receiptCustomization.generalFields?.youSaved?.visible),
-        message: receiptCustomization.thankYouMessage || DEFAULT_SALES_RECEIPT_MESSAGE,
-        returnCodeMarkup: await buildReceiptCodeMarkupAsync(displayReturnNo, receiptCustomization, "return"),
-      };
       const browserReceiptHtml = buildPosReturnReceiptHtml(receiptData, receiptCustomization);
       const isDirectPrint = receiptCustomization.printMode !== "browser";
 
       if (isDirectPrint) {
         await queuePrintHtml(browserReceiptHtml, {
-          label: `POSReturn-${displayReturnNo}`,
+          label: `POSReturn-${receiptData.billNo}`,
           docType: "pos_return_receipt",
           copies: 1,
           companyId: authUser?.company_id,
@@ -605,7 +499,7 @@ const PosReturn = () => {
 
       browserPrintHtml(browserReceiptHtml, { copies: 1 });
     },
-    [authUser?.company_id, authUser?.counter_name, authUser?.email, authUser?.name, newCustomer.name, now, queuePrintHtml, returnNo, returnReasons, selectedReturnReasonId, sourceSale]
+    [authUser?.company_id, authUser?.counter_name, authUser?.email, authUser?.name, queuePrintHtml]
   );
 
   const { print: reprintDocument } = useBillReprint();
@@ -647,6 +541,7 @@ const PosReturn = () => {
       ...(isStandalone ? { standalone: true } : { sourcePosSaleId: sourceSale.id, sourceBillNo: sourceSale.billNo }),
       returnAt: now.toISOString(),
       items: activeItems.map((line) => ({
+        saleItemId: line.saleItemId ?? null,
         productId: line.stockId,
         variantId: line.variantId ?? null,
         barcodeId: line.barcodeId ?? null,
@@ -656,8 +551,6 @@ const PosReturn = () => {
         maxQty: line.maxQty,
         price: line.price,
         tax: line.tax,
-        cost: line.cost,
-        discount: line.discount,
       })),
       ...(typeof approvalToken === "string" ? { approvalToken } : {}),
     };
@@ -669,9 +562,7 @@ const PosReturn = () => {
       setLatestPosDocument(saved ? { type: "return", ...saved } : null);
       try { await printReturnReceipt(saved); }
       catch (error) { toast.error(`Return saved, but receipt was not printed. ${error.message || "Please retry printing."}`); }
-      toast.success(saved?.credit_note
-        ? `Return saved. Credit note ${saved.credit_note.display_number} for ₹${formatMoney(saved.credit_note.amount)}${saved.credit_note.expires_on ? `, valid until ${saved.credit_note.expires_on}` : ""}.`
-        : `POS return saved successfully (Return #${saved?.display_return_no || formatReturnNo(saved?.return_no)})`);
+      toast.success(returnSavedText(saved, formatMoney));
       handleResetEntry();
       await Promise.all([loadMasterData(), loadNextReturnNo(), refreshLatestPosDocument()]);
     } catch (err) {
@@ -829,7 +720,7 @@ const PosReturn = () => {
                       {sourceSale.billNo ? (
                         <>
                           <p>Source bill #{formatSaleBillNo(sourceSale.billNo)}. Change the line qty (up to sold minus prior returns), remove the items that are not coming back, then save.</p>
-                          <p>The return slip prints and the return stays unsettled until settled.</p>
+                          <p>If the customer has not paid the whole bill, the return comes off what they owe first. Only the rest is paid back, as cash or a credit note.</p>
                         </>
                       ) : (
                         <>
@@ -939,7 +830,7 @@ const PosReturn = () => {
                       </Box>
                       <Box sx={{ px: 0.75, py: 0.5, width: 80, flexShrink: 0, borderRight: 1, borderColor: "divider", textAlign: "right" }}>{formatMoney(line.price)}</Box>
                       <Box sx={{ px: 0.75, py: 0.5, width: 64, flexShrink: 0, borderRight: 1, borderColor: "divider", textAlign: "right" }}>{formatMoney(line.tax)}</Box>
-                      <Box sx={{ px: 0.75, py: 0.5, width: 80, flexShrink: 0, borderRight: 1, borderColor: "divider", textAlign: "right" }}>{formatMoney(line.cost)}</Box>
+                      <Box sx={{ px: 0.75, py: 0.5, width: 80, flexShrink: 0, borderRight: 1, borderColor: "divider", textAlign: "right" }}>{line.cost === null ? "-" : formatMoney(line.cost)}</Box>
                       <Box sx={{ px: 0.75, py: 0.5, width: 80, flexShrink: 0, borderRight: 1, borderColor: "divider", textAlign: "right" }}>{formatMoney(line.discount)}</Box>
                       <Box sx={{ px: 0.75, py: 0.5, width: 96, flexShrink: 0, borderRight: 1, borderColor: "divider", textAlign: "right", fontWeight: 500 }}>{formatMoney(line.total)}</Box>
                       <Box sx={{ px: 0.5, py: 0.5, width: 48, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -964,7 +855,7 @@ const PosReturn = () => {
                 <Box sx={{ px: 0.75, py: 0.75, width: 80, flexShrink: 0, borderRight: 1, borderColor: "divider", textAlign: "center", color: "error.main" }}>{summary.totalQty}</Box>
                 <Box sx={{ px: 0.75, py: 0.75, width: 80, flexShrink: 0, borderRight: 1, borderColor: "divider" }} />
                 <Box sx={{ px: 0.75, py: 0.75, width: 64, flexShrink: 0, borderRight: 1, borderColor: "divider" }} />
-                <Box sx={{ px: 0.75, py: 0.75, width: 80, flexShrink: 0, borderRight: 1, borderColor: "divider", textAlign: "right", color: "error.main" }}>{formatMoney(summary.grossValue)}</Box>
+                <Box sx={{ px: 0.75, py: 0.75, width: 80, flexShrink: 0, borderRight: 1, borderColor: "divider", textAlign: "right", color: "error.main" }}>{costShown ? formatMoney(summary.grossValue) : "-"}</Box>
                 <Box sx={{ px: 0.75, py: 0.75, width: 80, flexShrink: 0, borderRight: 1, borderColor: "divider", textAlign: "right", color: "error.main" }}>{formatMoney(summary.totalDiscount)}</Box>
                 <Box sx={{ px: 0.75, py: 0.75, width: 96, flexShrink: 0, borderRight: 1, borderColor: "divider", textAlign: "right", color: "error.main" }}>{formatMoney(summary.amount)}</Box>
                 <Box sx={{ px: 0.75, py: 0.75, width: 48, flexShrink: 0 }} />
@@ -979,7 +870,7 @@ const PosReturn = () => {
           <Stack spacing={0.5} sx={{ borderBottom: 1, borderColor: "divider", pb: 1 }}>
             <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", fontSize: 12.25 }}>
               <Box component="span" sx={{ fontWeight: 600, color: "text.secondary" }}>Return Number</Box>
-              <Box component="span" sx={{ fontWeight: 700, color: "text.primary" }}>{formatReturnNo(returnNo)}</Box>
+              <Box component="span" sx={{ fontWeight: 700, color: "text.primary" }}>{formatReturnNo(returnNo) || "-"}</Box>
             </Stack>
             <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", fontSize: 12.25 }}>
               <Box component="span" sx={{ fontWeight: 600, color: "text.secondary" }}>Date</Box>
@@ -1071,13 +962,25 @@ const PosReturn = () => {
               <Box component="span" sx={{ fontWeight: 600, color: "text.secondary" }}>Amount</Box>
               <Box component="span" sx={{ fontWeight: 700, color: "text.primary" }}>{formatMoney(summary.amount)}</Box>
             </Stack>
+            {refund.offDue > 0 ? (
+              <>
+                <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
+                  <Box component="span" sx={{ fontWeight: 600, color: "text.secondary" }}>Off what is owed</Box>
+                  <Box component="span" sx={{ fontWeight: 700, color: "warning.dark" }}>{formatMoney(refund.offDue)}</Box>
+                </Stack>
+                <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
+                  <Box component="span" sx={{ fontWeight: 600, color: "text.secondary" }}>{refundMode === "CREDIT_NOTE" ? "Credit note" : "Pay back"}</Box>
+                  <Box component="span" sx={{ fontWeight: 700, color: "text.primary" }}>{formatMoney(refund.payBack)}</Box>
+                </Stack>
+              </>
+            ) : null}
             <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
               <Box component="span" sx={{ fontWeight: 600, color: "text.secondary" }}>Total Qty/Pcs</Box>
               <Box component="span" sx={{ fontWeight: 700, color: "text.primary" }}>{summary.totalQty.toFixed(2)}/{cartWithTotals.length}</Box>
             </Stack>
             <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
               <Box component="span" sx={{ fontWeight: 600, color: "text.secondary" }}>Gross Value</Box>
-              <Box component="span" sx={{ fontWeight: 700, color: "text.primary" }}>{formatMoney(summary.grossValue)}</Box>
+              <Box component="span" sx={{ fontWeight: 700, color: "text.primary" }}>{costShown ? formatMoney(summary.grossValue) : "-"}</Box>
             </Stack>
             <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
               <Box component="span" sx={{ fontWeight: 600, color: "text.secondary" }}>Addl Discount</Box>
@@ -1159,10 +1062,6 @@ const PosReturn = () => {
         </>}
         actions={<>
           <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-          <UploadImportButton
-            endpoint="/pos-returns/bulk"
-            fieldConfig={POS_RETURN_IMPORT_CONFIG}
-          />
           <Button
             onClick={() => handleSaveReturn()}
             disabled={saving || showSearchPage}

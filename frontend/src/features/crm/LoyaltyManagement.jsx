@@ -1,12 +1,13 @@
 import { TYPE } from "@/shared/theme/typeScale";
 import PageHeader from "@/shared/components/PageHeader";
+import useResetOnChange from "@/shared/hooks/useResetOnChange";
 import useAsyncQuery from "@/shared/hooks/useAsyncQuery";
 import { EMPTY_ARRAY } from "@/shared/utils/emptyValues";
 import React, { useCallback, useState } from "react";
 
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "react-toastify";
-import { Box, Button, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
+import { Box, Button, Stack, Table, TableBody, TableCell, TableHead, TablePagination, TableRow, TextField, Typography } from "@mui/material";
 import api from "@/shared/api/apiClient";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import { muiFieldSx } from "@/shared/theme/formControlSizes";
@@ -49,13 +50,18 @@ const LoyaltyManagement = () => {
   const [adjusting, setAdjusting] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
 
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(50);
+  useResetOnChange([activeTab, search], () => setPage(1));
+
   const fetchLoyalty = useCallback(async ({ signal }) => {
     if (OWN_TABS.includes(activeTab)) return null;
+    const paging = { page, limit, pagination_mode: "offset" };
     const response = activeTab === "balances"
-      ? await api.get("/loyalty/balances", { params: { search, limit: 50 }, signal })
-      : await api.get("/loyalty/transactions", { params: { limit: 50, reload: reloadKey || undefined }, signal });
+      ? await api.get("/loyalty/balances", { params: { search, ...paging }, signal })
+      : await api.get("/loyalty/transactions", { params: { ...paging, reload: reloadKey || undefined }, signal });
     return response.data;
-  }, [activeTab, search, reloadKey]);
+  }, [activeTab, search, reloadKey, page, limit]);
   const { data, loading } = useAsyncQuery(fetchLoyalty, { onError: () => toast.error("Failed to load loyalty data") });
   const balances = activeTab === "balances" ? data?.data || EMPTY_ARRAY : EMPTY_ARRAY;
   const transactions = activeTab === "balances" ? EMPTY_ARRAY : data?.data || EMPTY_ARRAY;
@@ -208,6 +214,11 @@ const LoyaltyManagement = () => {
             </Table>
           )}
         </Box>
+        {!OWN_TABS.includes(activeTab) && data ? (
+          <TablePagination component="div" count={toNum(data.total ?? data.pagination?.total, -1)} page={page - 1} rowsPerPage={limit}
+            rowsPerPageOptions={[50, 100, 200]} onPageChange={(_, next) => setPage(next + 1)}
+            onRowsPerPageChange={(event) => { setLimit(Number(event.target.value)); setPage(1); }} sx={{ flexShrink: 0 }} />
+        ) : null}
       </Stack>
       {adjusting && (
         <AdjustPointsDialog customer={adjusting} onClose={() => setAdjusting(null)}

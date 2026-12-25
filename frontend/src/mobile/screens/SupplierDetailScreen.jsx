@@ -40,7 +40,7 @@ export default function SupplierDetailScreen({ supplierId, onOpenBill }) {
   const open = bills.filter((bill) => bill.totals.balance > 0);
   const message = supplierMessage({ store, supplier, bills: open });
   const share = () => run({ html: supplierStatementHtml({ store, supplier, bills: open }), filename: `Statement-${String(supplier.name).replace(/\s+/g, "-")}.pdf`, text: message, phone: supplier.phone });
-  const address = [supplier.address, supplier.city, supplier.state, supplier.pincode].filter(Boolean).join(", ");
+  const address = [supplier.address, supplier.city_name || supplier.city, supplier.state_name || supplier.state, supplier.pincode].filter(Boolean).join(", ");
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>

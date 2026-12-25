@@ -542,6 +542,7 @@ export default function PurchaseInvoiceImport() {
           igst: Number(invoice.igst),
           round_off: Number(invoice.round_off),
           discount_amount: Number(invoice.discount_amount || 0),
+          other_charges: Number(invoice.other_charges || 0),
           grand_total: Number(invoice.grand_total),
           notes: invoice.notes,
         },
@@ -960,6 +961,7 @@ export default function PurchaseInvoiceImport() {
                 </Stack>
                 <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
                   {executionResult.inventory_entry?.entry_no || "—"}
+                  {executionResult.inventory_entries_count > 1 ? ` and ${executionResult.inventory_entries_count - 1} more (one for each product)` : ""}
                 </Typography>
                 <Typography variant="caption" sx={{ color: "text.secondary" }}>
                   {executionResult.total_items_processed} Items Processed
@@ -1026,7 +1028,7 @@ export default function PurchaseInvoiceImport() {
               <Button
                 variant="outlined"
                 onClick={() =>
-                  navigate(`/warehouse/inventory-entry?id=${executionResult.inventory_entry?.id || ""}`)
+                  navigate(`/warehouse/inventory-entry?edit=${executionResult.inventory_entry?.id || ""}`)
                 }
                 startIcon={<Package size={16} />}
                 sx={{ borderRadius: "8px", textTransform: "none", fontWeight: 500, width: { xs: "100%", sm: "auto" } }}
@@ -1906,7 +1908,7 @@ export default function PurchaseInvoiceImport() {
                               <Typography sx={{ fontWeight: 600, fontSize: 13 }}>
                               Generate Barcodes Automatically
                             </Typography>
-                              <InfoHint label="About Generate Barcodes Automatically">Automatically creates stickers and inventory barcodes for all items upon flow approval.</InfoHint>
+                              <InfoHint label="About Generate Barcodes Automatically">Makes one barcode for each product and size when you approve the invoice.</InfoHint>
                             </Box>
                           </Box>
                         }

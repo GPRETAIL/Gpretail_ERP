@@ -42,6 +42,11 @@ export default function MoneyToday() {
       </Stack>
 
       {home.error ? <Alert severity="info">{home.error}</Alert> : null}
+      {data?.salaries_not_posted?.length ? (
+        <Alert severity="warning" action={<Button component={Link} to="/finance/manage-ledger" size="small" color="inherit">Manage Ledger</Button>}>
+          The salaries of {data.salaries_not_posted.join(", ")} are not in the books, so the profit and what you owe are not right. Choose Post pending in Manage Ledger.
+        </Alert>
+      ) : null}
       {!data && !home.error ? (
         <Box sx={GRID}>{[0, 1, 2, 3].map((n) => <Skeleton key={n} variant="rounded" height={110} />)}</Box>
       ) : null}

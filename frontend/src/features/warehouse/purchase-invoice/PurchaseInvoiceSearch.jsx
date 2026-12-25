@@ -6,14 +6,11 @@ import { useMemo, useState } from "react";
 import { Trash2, Pencil } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import api from "@/shared/api/apiClient";
-import fetchAllRows from "@/shared/api/fetchAllRows";
 import Toast from "@/shared/components/Toast";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
-import ExportBottomSheet from "@/shared/components/ExportBottomSheet";
-import UploadImportButton from "@/shared/components/UploadImportButton";
 import { Box, Stack, IconButton, Button } from "@mui/material";
 
 // Matches config('pagination.resources.purchase_invoices.groupable_columns') on the backend
@@ -23,41 +20,8 @@ import { Box, Stack, IconButton, Button } from "@mui/material";
 // Matches config('pagination.resources.purchase_invoices.groupable_columns') on the backend
 // (the /invoices route is backed by PurchaseInvoiceController, which pages the
 // 'purchase_invoices' resource key, not the unused 'invoices' key).
-const { onFetchGroupSummaries: fetchInvoiceGroupSummaries, onFetchGroupRows: fetchInvoiceGroupRows } =
+const { onFetchGroupSummaries: fetchInvoiceGroupSummaries, onFetchGroupRows: fetchInvoiceGroupRows, onFetchAllRows: fetchEveryInvoice } =
   createGroupFetchers("/invoices", { supplier: "supplier_id" });
-
-const INVOICE_IMPORT_CONFIG = {
-  aliases: {
-    companyid: "company_id", company: "company_id", store: "company_id",
-    transportentryid: "transport_entry_id", transportentry: "transport_entry_id", lrentryno: "transport_entry_id",
-    supplierid: "supplier_id", supplier: "supplier_id", suppliername: "supplier_name",
-    invoiceno: "invoice_no",
-    entrydate: "entry_date",
-    invoicedate: "invoice_date",
-    lrno: "lr_no",
-    lrexpense: "lr_expense",
-    billvalue: "bill_value",
-    expenseperc: "expense_perc",
-    expenseamt: "expense_amt",
-    pieces: "pieces",
-    bundles: "bundles",
-    baseamount: "base_amount",
-    discount: "discount",
-    taxcharges: "tax_charges",
-    grossamount: "gross_amount",
-    netamount: "net_amount",
-    interstate: "interstate",
-    creditnote: "credit_note",
-  },
-  required: ["transport_entry_id", "supplier_id", "invoice_no", "entry_date", "invoice_date"],
-  boolFields: ["interstate", "credit_note"],
-  sampleFileName: "invoice_sample.xlsx",
-  sampleHeaders: [
-    "company", "transport_entry_id", "supplier_id", "invoice_no", "entry_date", "invoice_date",
-    "lr_no", "bill_value", "pieces", "bundles", "base_amount", "discount", "tax_charges",
-    "gross_amount", "net_amount",
-  ],
-};
 
 const formatDate = (dateStr) => {
   if (!dateStr) return "-";
@@ -218,30 +182,6 @@ const PurchaseInvoiceSearch = () => {
             </Box>
           </Stack>
         </>}
-        actions={<>
-          <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-          <UploadImportButton
-            endpoint="/invoices/bulk"
-            fieldConfig={INVOICE_IMPORT_CONFIG}
-            onDone={() => fetchResults({ pageOverride: 1 })}
-          />
-          <ExportBottomSheet
-            columns={tableColumns}
-            rows={results}
-            selectedRowKeys={selectedRows}
-            onExportRows={async () => {
-              try {
-                return fetchAllRows("/invoices");
-              } catch {
-                const res = await api.get("/invoices");
-                return res.data?.data || [];
-              }
-            }}
-            fileName="invoice_search"
-            buttonClassName="topbar-action-btn topbar-action-export"
-          />
-        </Stack>
-        </>}
       />
 
       <Box sx={masterSearchAreaSx}>
@@ -253,7 +193,8 @@ const PurchaseInvoiceSearch = () => {
             loadingText="Loading invoices..."
             emptyText="No invoices found."
             searchPlaceholder="Search in invoice fields..."
-            showExport={false}
+            onExportRows={fetchEveryInvoice}
+            exportFileName="invoice_search"
             enableColumnResize
             tablePreferenceKey="warehouse.invoice_search.list"
             onRefresh={fetchResults}

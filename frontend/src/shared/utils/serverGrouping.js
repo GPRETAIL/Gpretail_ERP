@@ -1,4 +1,5 @@
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 
 // Generic default, used by pages that don't have their own buildActiveColumnFilters helper
 // (i.e. pages with no column-filter UI wired at all yet -- grouping still works there, it just
@@ -23,17 +24,29 @@ const defaultBuildActiveColumnFilters = (filters = {}) =>
  * `mapRow` is the page's own row mapper (the one its list adapter uses), so a group's rows show
  * the same values as the ungrouped list.
  *
+ * The third function, onFetchAllRows, reads every row of the list for the same search. A page whose endpoint
+ * sends its whole list in batches (WholeList on the backend) gives it to the table as `onExportRows`: the table
+ * then filters all rows itself, by the text each column shows, and not only the page on screen.
+ *
  * @param {string} resourcePath e.g. "/products"
  * @param {Record<string,string>} columnMap frontend key -> real DB column, e.g. { active: "is_active" }
  * @param {(filters: object) => Array<{field:string,operator:string,value:string}>} buildActiveColumnFilters
- * @param {{ inline?: boolean, baseParams?: object, mapRow?: (row: object) => object }} options
+ * @param {{ inline?: boolean, baseParams?: object, mapRow?: (row: object, index: number) => object }} options
  */
 export function createGroupFetchers(resourcePath, columnMap, buildActiveColumnFilters = defaultBuildActiveColumnFilters, options = {}) {
   const { inline = false, baseParams = {}, mapRow = null } = options;
   const realColumn = (key) => columnMap[key] || key;
+  // Sent with the summary and with a group's rows alike, so a group opens with as many rows as it was counted with.
+  const narrowedBy = ({ search, field, columnFilters }, group = []) => {
+    const filters = [...buildActiveColumnFilters(columnFilters || {}), ...group];
+    return {
+      search: search ? search.trim() : undefined,
+      field: search && field && field !== "all" ? field : undefined,
+      column_filters: filters.length ? JSON.stringify(filters) : undefined,
+    };
+  };
 
-  const onFetchGroupSummaries = async ({ groupByColumn, page, limit, search, field, columnFilters }) => {
-    const activeFilters = buildActiveColumnFilters(columnFilters || {});
+  const onFetchGroupSummaries = async ({ groupByColumn, page, limit, ...narrowing }) => {
     const res = await api.get(inline ? resourcePath : `${resourcePath}/grouped`, {
       params: {
         ...baseParams,
@@ -41,9 +54,7 @@ export function createGroupFetchers(resourcePath, columnMap, buildActiveColumnFi
         group_by: groupByColumn,
         page,
         limit,
-        search: search ? search.trim() : undefined,
-        field: search && field && field !== "all" ? field : undefined,
-        column_filters: activeFilters.length ? JSON.stringify(activeFilters) : undefined,
+        ...narrowedBy(narrowing),
       },
     });
     // A list that answered with rows instead of a summary (e.g. a fallback branch that never reaches
@@ -53,18 +64,24 @@ export function createGroupFetchers(resourcePath, columnMap, buildActiveColumnFi
     return res.data;
   };
 
-  const onFetchGroupRows = async ({ groupByColumn, groupValue, page, limit }) => {
+  const onFetchGroupRows = async ({ groupByColumn, groupValue, page, limit, ...narrowing }) => {
     const column = realColumn(groupByColumn);
     const isBlank = groupValue === "__blank__" || groupValue === null || groupValue === "";
     const filter = isBlank
       ? { field: column, operator: "blank", value: "" }
       : { field: column, operator: "equals", value: String(groupValue) };
     const res = await api.get(resourcePath, {
-      params: { ...baseParams, column_filters: JSON.stringify([filter]), page, limit },
+      params: { ...baseParams, ...narrowedBy(narrowing, [filter]), page, limit },
     });
     if (!mapRow) return res.data;
-    return { ...res.data, data: (res.data?.data || []).map((row) => mapRow(row)) };
+    return { ...res.data, data: (res.data?.data || []).map((row, index) => mapRow(row, (page - 1) * limit + index)) };
   };
 
-  return { onFetchGroupSummaries, onFetchGroupRows };
+  const onFetchAllRows = async ({ query, field } = {}) => {
+    // `paginate` asks some endpoints for one page.
+    const rows = await fetchAllRows(resourcePath, { params: { ...baseParams, paginate: undefined, ...narrowedBy({ search: query, field }) } });
+    return mapRow ? rows.map((row, index) => mapRow(row, index)) : rows;
+  };
+
+  return { onFetchGroupSummaries, onFetchGroupRows, onFetchAllRows };
 }

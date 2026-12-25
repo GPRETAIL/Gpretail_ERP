@@ -14,7 +14,7 @@ import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
 
 // Matches config('pagination.resources.employees.groupable_columns') on the backend.
-const { onFetchGroupSummaries: fetchEmployeeGroupSummaries, onFetchGroupRows: fetchEmployeeGroupRows } =
+const { onFetchGroupSummaries: fetchEmployeeGroupSummaries, onFetchGroupRows: fetchEmployeeGroupRows, onFetchAllRows: fetchEveryEmployee } =
   createGroupFetchers("/employees", { is_active: "is_active" });
 import { Box, Button, Card, Stack, Typography, IconButton, Table, TableHead, TableBody, TableRow, TableCell } from "@mui/material";
 import { fieldBaseSx } from "@/shared/theme/formControlSizes";
@@ -1196,6 +1196,7 @@ const Employee = () => {
         onPreviousCursor={handleEmployeePreviousCursor}
         onFetchGroupSummaries={fetchEmployeeGroupSummaries}
         onFetchGroupRows={fetchEmployeeGroupRows}
+        onExportRows={fetchEveryEmployee}
         onLimitChange={(value) => {
           setLimit(value);
           setPage(1);

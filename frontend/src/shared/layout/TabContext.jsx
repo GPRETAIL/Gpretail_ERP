@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { navItems } from "./navItems";
+import { askBeforeLeaving } from "./posFocus";
+import LeaveQuestion from "./LeaveQuestion";
 
 const TabContext = createContext(null);
 
@@ -132,24 +134,27 @@ export const TabProvider = ({ children }) => {
   const addTab = useCallback(() => {
     if (tabs.length >= MAX_TABS) return;
 
-    const newId = `tab-${++tabIdCounter}`;
-    const currentPath = getLocationPath(location);
-    const newTab = {
-      id: newId,
-      name: getNameForPath(currentPath),
-      path: currentPath,
-    };
+    // Tabs remember only the address, so the open page is rebuilt and what was typed in it is gone.
+    askBeforeLeaving(() => {
+      const newId = `tab-${++tabIdCounter}`;
+      const currentPath = getLocationPath(location);
+      const newTab = {
+        id: newId,
+        name: getNameForPath(currentPath),
+        path: currentPath,
+      };
 
-    setTabs((prev) => [...prev, newTab]);
-    setActiveTabId(newId);
-    activeTabIdRef.current = newId;
+      setTabs((prev) => [...prev, newTab]);
+      setActiveTabId(newId);
+      activeTabIdRef.current = newId;
+    });
   }, [location, tabs.length]);
 
   const closeTab = useCallback(
     (id) => {
       if (id === "dashboard") return;
 
-      setTabs((prev) => {
+      const close = () => setTabs((prev) => {
         const idx = prev.findIndex((t) => t.id === id);
         if (idx === -1) return prev;
 
@@ -165,6 +170,8 @@ export const TabProvider = ({ children }) => {
         }
         return next;
       });
+      if (id === activeTabIdRef.current) askBeforeLeaving(close);
+      else close();
     },
     [navigate]
   );
@@ -173,7 +180,7 @@ export const TabProvider = ({ children }) => {
     (id) => {
       if (id === activeTabIdRef.current) return;
 
-      setTabs((prev) => {
+      askBeforeLeaving(() => setTabs((prev) => {
         const tab = prev.find((t) => t.id === id);
         if (!tab) return prev;
 
@@ -181,7 +188,7 @@ export const TabProvider = ({ children }) => {
         activeTabIdRef.current = id;
         navigate(tab.path);
         return prev;
-      });
+      }));
     },
     [navigate]
   );
@@ -202,8 +209,10 @@ export const TabProvider = ({ children }) => {
   }, []);
 
   const navigateActiveTab = useCallback((to, options) => {
-    navigate(to, options);
-  }, [navigate]);
+    // The page that is already open stays as it is.
+    if (to === getLocationPath(location)) navigate(to, options);
+    else askBeforeLeaving(() => navigate(to, options));
+  }, [navigate, location]);
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) || tabs[0] || DASHBOARD_TAB;
   const activeTabPath = activeTab?.path || "/dashboard";
@@ -222,6 +231,7 @@ export const TabProvider = ({ children }) => {
       }}
     >
       {children}
+      <LeaveQuestion />
     </TabContext.Provider>
   );
 };

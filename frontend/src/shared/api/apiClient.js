@@ -110,6 +110,12 @@ api.interceptors.response.use(
       window.dispatchEvent(new CustomEvent("vx-auth-expired"));
     }
 
+    // A refused form gives its reason in `errors`; some answers put only "Validation error" in `message`, or nothing,
+    // and most pages show just the message. Give them the reason.
+    const refused = error.response?.status === 422 ? error.response.data : null;
+    const reason = refused && typeof refused === "object" ? Object.values(refused.errors || {}).flat().find((text) => typeof text === "string" && text) : null;
+    if (reason && (!refused.message || /^validation (error|failed)\.?$/i.test(refused.message))) refused.message = reason;
+
     let message =
       error.response?.data?.message || error.message || "Network error";
     handleStoreSelectionError(error);

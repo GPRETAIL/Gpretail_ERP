@@ -57,13 +57,25 @@ describe("fetchReceiptCompanyInfo", () => {
     expect(getMock).toHaveBeenCalledWith("/companies/7");
     expect(info).toEqual({
       storeName: "SRI BALAJI TEXTILE",
-      storeAddress: "Main Bazaar",
+      storeAddress: "Main Bazaar, Tamil Nadu",
       storePhone: "9876543210",
       storeGstNo: "33AAAAA0000A1Z5",
       storeEmail: "shop@example.test",
       storePan: "AAAAA0000A", // the box held a TAN, so the PAN comes from the GSTIN
       storeState: "Tamil Nadu",
     });
+  });
+
+  it.each([
+    ["12 Bazaar St", "Erode", "Tamil Nadu", "638001", "12 Bazaar St, Erode, Tamil Nadu, 638001"],
+    ["12 Bazaar St,\nERODE - 638 001", "Erode", "Tamil Nadu", "638001", "12 Bazaar St,\nERODE - 638 001, Tamil Nadu"],
+    ["12 Bazaar St, Erode, Tamilnadu 638001", "Erode", "Tamil Nadu", "638001", "12 Bazaar St, Erode, Tamilnadu 638001"],
+    ["12 Bazaar St,", "Erode", null, null, "12 Bazaar St, Erode"],
+    ["12 Bazaar St,", null, null, null, "12 Bazaar St,"],
+  ])("adds the city, state and pincode the typed address does not have: %j", async (address, city, state, pincode, printed) => {
+    getMock.mockResolvedValue({ data: { data: { name: "Coffee", address, city, state, pincode } } });
+    const { fetchReceiptCompanyInfo } = await importFresh();
+    expect((await fetchReceiptCompanyInfo(7)).storeAddress).toBe(printed);
   });
 
   it("falls back through the camelCase field variants when the snake_case ones are absent", async () => {

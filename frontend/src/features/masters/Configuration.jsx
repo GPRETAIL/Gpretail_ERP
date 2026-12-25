@@ -3,11 +3,11 @@ import useMasterBulkDelete from "./hooks/useMasterBulkDelete";
 import MasterSearchPanel from "./components/MasterSearchPanel";
 import { masterSearchAreaSx } from "@/shared/theme/erpUi";
 import { ArrowLeft, Pencil, PlusCircle, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Box, Stack, Card, Typography, Button } from "@mui/material";
-import api from "@/shared/api/apiClient";
+import { deleteManyQuestion, deleteQuestion, deleteRecords } from "@/shared/utils/deleteRecords";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import SearchableSelect from "@/shared/components/SearchableSelect";
@@ -81,7 +81,11 @@ const Configuration = () => {
     enabled: Boolean(configType), scopeKey: configType,
     onError: err => toast.error(err.response?.data?.message || "Failed to load configuration"),
   });
-  const { rows, setRows, loading, page: tablePage, setPage: setTablePage, limit: tableLimit, setLimit: setTableLimit } = grid;
+  const { rows, loading, page: tablePage, setPage: setTablePage, limit: tableLimit, setLimit: setTableLimit } = grid;
+  const { onFetchAllRows, ...groupFetchers } = useMemo(
+    () => createGroupFetchers(`/configurations/${configType.toLowerCase()}`, { name: "value" }, undefined, { inline: true, baseParams: { paginate: true } }),
+    [configType]
+  );
   const bulkDelete = useMasterBulkDelete({ endpoint: `/configurations/${configType.toLowerCase()}`, setSelectedRows, onDeleted: grid.refresh });
 
   const handleNew = () => {
@@ -94,16 +98,11 @@ const Configuration = () => {
   };
 
   const handleDeleteConfirmed = async () => {
-    const { id, name } = confirm;
+    const { id } = confirm;
     setConfirm({ open: false, id: null, name: "" });
-    try {
-      await api.delete(`/configurations/${configType.toLowerCase()}/${id}`);
-      toast.success(`"${name}" deleted successfully.`);
-      setRows((prev) => prev.filter((r) => r.id !== id));
-      setSelectedRows((prev) => prev.filter((key) => key !== id));
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to delete record");
-    }
+    if (!await deleteRecords([{ url: `/configurations/${configType.toLowerCase()}/${id}` }])) return;
+    setSelectedRows((prev) => prev.filter((key) => key !== id));
+    grid.refresh();
   };
 
   const configColumns = [
@@ -129,13 +128,13 @@ const Configuration = () => {
     <Box sx={{ height: "100%", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", bgcolor: "background.default", color: "text.primary" }}>
       <ConfirmDialog
         open={Boolean(bulkDelete.confirmation)}
-        message={`Delete ${bulkDelete.confirmation?.keys.length ?? 0} selected record(s)? This action cannot be undone.`}
+        message={deleteManyQuestion(bulkDelete.confirmation?.keys.length ?? 0)}
         onConfirm={bulkDelete.confirmDelete}
         onCancel={bulkDelete.cancelDelete}
       />
       <ConfirmDialog
         open={confirm.open}
-        message={`Are you sure you want to delete "${confirm.name}"? This action cannot be undone.`}
+        message={deleteQuestion(confirm.name)}
         onConfirm={handleDeleteConfirmed}
         onCancel={() => setConfirm({ open: false, id: null, name: "" })}
       />
@@ -199,7 +198,8 @@ const Configuration = () => {
             showExport={false}
             tablePreferenceKey="masters.configuration.list"
             paginationMode="server"
-            {...createGroupFetchers(`/configurations/${configType.toLowerCase()}`, { name: "value" }, undefined, { inline: true, baseParams: { paginate: true } })}
+            {...groupFetchers}
+            onExportRows={configType ? onFetchAllRows : null}
               enableServerSearch
               onServerSearch={grid.onServerSearch}
               pagination={grid.rawPagination}

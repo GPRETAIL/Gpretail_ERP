@@ -2,18 +2,26 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   barcodeMatchesReturnScan,
   buildPosOldSaleReceiptPayload,
-  isLikelySaleBillInput,
-  parseBillNoFromInput,
 } from "@/features/sales/pos/utils/legacyPosUtils";
+import { isSaleBillInput } from "@/features/sales/pos/utils/posBillNumbers";
 
 describe("legacyPosUtils", () => {
   beforeEach(() => sessionStorage.clear());
-  it("parses numeric and SB/ prefixed bill numbers", () => {
-    expect(parseBillNoFromInput("SB/42")).toBe(42);
-    expect(parseBillNoFromInput("108")).toBe(108);
-    expect(parseBillNoFromInput("")).toBeNull();
-    expect(isLikelySaleBillInput("SB/42")).toBe(true);
-    expect(isLikelySaleBillInput("KURTA-XL")).toBe(false);
+  it("tells a bill number, also the printed one, from a barcode", () => {
+    for (const number of ["SB/42", "108", "261031-0001", "261031-C0001", "261031-F2-0001", "INV-MAIN-20261031-0001"]) expect(isSaleBillInput(number)).toBe(true);
+    for (const code of ["", "KURTA-XL", "RR/42"]) expect(isSaleBillInput(code)).toBe(false);
+  });
+
+  it("prints the last bill with its own date, biller, payment and saved amounts", () => {
+    const payload = buildPosOldSaleReceiptPayload({
+      // Made on POS Sales: 5% on top of 100.
+      sale: { bill_no: "261031-0001", sale_date: "2026-10-31T10:00:00Z", user_name: "Ravi", counter_name: "Till 2", grand_total: "105.00", paid_amount: "105.00", tax_amount: "5.00", payments: [{ payment_mode: "UPI" }],
+        items: [{ quantity: "1.000", selling_price: "100.00", tax_rate: "5.00", tax_amount: "5.00", subtotal: "105.00", product: { name: "Beans" }, barcode: { id: 9, barcode: "LABEL-9" } }] },
+      authUser: { name: "Cashier", counter_name: "Till 1" }, receiptCustomization: {}, companyInfo: { storeName: "Coffee" },
+    });
+    expect(payload).toMatchObject({ dateTime: "2026-10-31T10:00:00Z", cashierName: "Ravi", counterName: "Till 2", taxAmount: 5, refundAmount: 0 });
+    expect(payload.paymentMethod).toMatch(/^upi$/i);
+    expect(payload.items[0]).toMatchObject({ baseAmount: 100, taxAmount: 5, amount: 105, code: "LABEL-9" });
   });
 
   it("matches barcodes ignoring leading zeros and formatting punctuation", () => {

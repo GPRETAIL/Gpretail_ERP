@@ -63,6 +63,15 @@ export const passesColumnFilter = (rawValue, filter) => {
 
 export const defaultCell = (value) => toText(value);
 
+/** Whether two arrays hold the same rows, even when a page built the row objects again while rendering. */
+export const sameRows = (left, right) =>
+  left.length === right.length && left.every((row, index) => {
+    const other = right[index];
+    if (row === other) return true;
+    const keys = Object.keys(row || {});
+    return keys.length === Object.keys(other || {}).length && keys.every((key) => Object.is(row[key], other[key]));
+  });
+
 export const normalizeFilterMap = (source = {}, schemaColumns = []) => {
   const next = {};
   schemaColumns.forEach((column) => {

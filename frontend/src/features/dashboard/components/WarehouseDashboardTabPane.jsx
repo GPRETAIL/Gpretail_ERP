@@ -21,7 +21,7 @@ import WarehouseLowStockTable from "./warehouse/WarehouseLowStockTable";
 const QUICK_ACTIONS = [
   { label: "+ Direct Purchase", path: "/warehouse/direct-purchase", bg: "#2563eb", hoverBg: "#1d4ed8" },
   { label: "+ Inventory Entry", path: "/warehouse/inventory-entry", bg: "#4f46e5", hoverBg: "#4338ca" },
-  { label: "+ Create GRN", path: "/warehouse/receive-goods", bg: "#059669", hoverBg: "#047857" },
+  { label: "Receive Stock", path: "/store/stock-inward", bg: "#059669", hoverBg: "#047857" },
   { label: "+ Stock Outward", path: "/warehouse/stock-outward", bg: "#9333ea", hoverBg: "#7e22ce" },
   { label: "+ Transport Entry", path: "/warehouse/transport-entry", bg: "#0284c7", hoverBg: "#0369a1" },
   { label: "+ Physical Stock", path: "/warehouse/physical-stock", bg: "#d97706", hoverBg: "#b45309" },

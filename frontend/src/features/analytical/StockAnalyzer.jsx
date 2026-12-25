@@ -94,7 +94,7 @@ const StockAnalyzer = () => {
         </>}
       />
 
-      <Stack direction={{ xs: "column", lg: "row" }} spacing={1} sx={{ flex: 1, minHeight: 0, minWidth: 0, p: 0.75 }}>
+      <Stack direction={{ xs: "column", lg: "row" }} spacing={1} sx={{ flex: 1, minHeight: 0, minWidth: 0, p: 0.75, overflowY: { xs: "auto", lg: "visible" } }}>
         {/* ─── LEFT PANEL: Field selector ──────────────────────────────────── */}
         <Stack
           sx={{
@@ -149,7 +149,7 @@ const StockAnalyzer = () => {
         </Stack>
 
         {/* ─── RIGHT PANEL: Grid ───────────────────────────────────────────── */}
-        <SearchGridPanel sx={{ flex: 1 }}>
+        <SearchGridPanel sx={{ flex: { xs: "none", lg: 1 }, height: { xs: 480, lg: "auto" } }}>
           <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", mb: 0.75 }}>
             <Box>
               <Typography component="h2" sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>360° Stock Analyzer</Typography>

@@ -59,8 +59,8 @@ describe("dashboard card targets", () => {
   it("opens the report a card is about, not the module's main page", () => {
     expect(actionTarget("sales", { key: "overdue_credit", route: "/sales/pos-sales" })).toBe("/sales/reports?report=credit_customer_outstanding_report");
     expect(actionTarget("warehouse", { key: "physical_variance", route: "/warehouse/physical-stock" })).toBe("/warehouse/reports?report=stock_audit_report");
-    expect(actionTarget("finance", { key: "pending_returns", route: "/warehouse/purchase-return" })).toBe("/warehouse/reports?report=purchase_return_report");
-    expect(actionTarget("sales", { key: "pending_returns", route: "/sales/pos-sales-return" })).toBe("/sales/reports?report=sales_return_report");
+    expect(actionTarget("finance", { key: "overdue_payables", route: "/warehouse/direct-purchase" })).toBe("/warehouse/reports?report=supplier_pending_bills");
+    expect(actionTarget("warehouse", { key: "grn_pending", route: "/warehouse/direct-purchase" })).toBe("/warehouse/direct-purchase/search");
   });
 
   it("keeps a page where the work is done there, and falls back to the backend route for an item it does not know", () => {

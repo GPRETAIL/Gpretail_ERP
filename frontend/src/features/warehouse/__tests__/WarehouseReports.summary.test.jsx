@@ -51,3 +51,24 @@ it("Summary layouts run the tab's breakdown on the server and Standard view goes
   fireEvent.click(screen.getByRole("button", { name: "Standard view" }));
   expect(JSON.parse(screen.getByTestId("report-rows").textContent)).toHaveLength(2);
 });
+
+it.each([
+  ["Stock Reports", "Stock - Transactions", "/warehouse-reports/data/stock_transactions"],
+  ["Other Reports", "Product Master Report", "/products"],
+])("%s / %s shows its rows", async (group, report, url) => {
+  api.get.mockImplementation((asked) => Promise.resolve({ data: { data: asked === url ? [{ id: 1 }] : [] } }));
+  expect(await open(group, report)).toEqual([{ id: 1 }]);
+});
+
+it("the cancelled returns say from when they are listed", async () => {
+  await open("Purchase Return Reports", "Purchase Return Report(Cancelled)");
+  expect(screen.getByText(/since the Change Log was added/)).toBeInTheDocument();
+});
+
+it("leaves out reports that have no data behind them", () => {
+  const store = configureStore({ reducer: { auth: authReducer }, preloadedState: { auth: { user: { id: 1, role: "admin", store_id: 2 }, token: "t" } } });
+  render(<Provider store={store}><MemoryRouter><WarehouseReports /></MemoryRouter></Provider>);
+  fireEvent.click(screen.getByText("Outward Reports (4)"));
+  expect(screen.queryByText(/Job Work/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Not available yet/)).not.toBeInTheDocument();
+});

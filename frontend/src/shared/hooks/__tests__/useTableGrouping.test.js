@@ -20,6 +20,15 @@ describe("buildClientGroups", () => {
     expect(buildClientGroups(rows, { key: "active" }).map((g) => g.label)).toEqual(["Yes", "No"]);
   });
 
+  it("groups an id by the name its column shows, and a dash as blank", () => {
+    const names = { 4: "Chennai", 7: "Madurai" };
+    const rows = [{ id: 1, city_id: 4 }, { id: 2, city_id: 7 }, { id: 3, city_id: 4 }, { id: 4, city_id: null }];
+    const groups = buildClientGroups(rows, { key: "city_id", searchValue: (row) => names[row.city_id] || "--" });
+    expect(groups.map((g) => [g.label, g.row_count])).toEqual([["Chennai", 2], ["Madurai", 1], ["(Blank)", 1]]);
+    // Yes and No keep their capitals, whatever the column's filter compares.
+    expect(buildClientGroups([{ active: true }], { key: "active", searchValue: () => "yes" })[0].label).toBe("Yes");
+  });
+
   it("uses the column's valueGetter, and returns no groups without a column", () => {
     const rows = [{ id: 1, amount: 120 }, { id: 2, amount: 80 }];
     const groups = buildClientGroups(rows, { key: "band", valueGetter: (row) => (row.amount >= 100 ? "High" : "Low") });

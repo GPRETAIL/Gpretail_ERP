@@ -48,7 +48,7 @@ const pressEnter = (input, value) => {
 
 it("POS Old: a scan keeps focus in the barcode box, and D opens Discount", async () => {
   inLayout(<LegacyPos />);
-  const barcode = screen.getByPlaceholderText("Barcode_Product_Name");
+  const barcode = screen.getByPlaceholderText("Barcode or product name");
   await waitFor(() => expect(api.get).toHaveBeenCalledWith("/pos-sales/stock-products", expect.anything()));
   await waitFor(() => {
     pressEnter(barcode, "COFFEE");

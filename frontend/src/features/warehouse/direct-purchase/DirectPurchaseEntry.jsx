@@ -1,5 +1,6 @@
 import { TYPE } from "@/shared/theme/typeScale";
 import PageHeader from "@/shared/components/PageHeader";
+import { askBeforeLeaving, useReportUnsavedForm } from "@/shared/layout/posFocus";
 import useResetOnChange from "@/shared/hooks/useResetOnChange";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { Save, Plus, X, Search, ChevronDown, Pencil, Trash2, Eye } from "lucide-react";
@@ -197,10 +198,23 @@ const getOptionalFiniteNumber = (value) => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
+// The product list sends purchaseTax.tax_percentage; the product of a saved line has its taxes as they are stored.
+// eslint-disable-next-line react-refresh/only-export-components -- tested directly
+export const purchaseTaxOf = (product) =>
+  Math.max(0, toFiniteNumber(product?.purchaseTax?.tax_percentage ?? product?.purchase_tax?.rate ?? product?.tax?.rate, 0));
+
+// Rows an edited purchase added to a list stay when the list itself arrives after them.
+const withAdded = (rows) => (prev) => {
+  const ids = new Set(rows.map((row) => String(row.id)));
+  return [...rows, ...(prev || []).filter((row) => !ids.has(String(row.id)))];
+};
+
+const dateOnly = (value) => String(value || "").slice(0, 10);
+
 const getProductPurchaseTaxPerc = (productsById, productId) => {
   if (!productId) return 0;
   const product = productsById.get(String(productId));
-  return Math.max(0, toFiniteNumber(product?.purchaseTax?.tax_percentage, 0));
+  return purchaseTaxOf(product);
 };
 
 const getProductSaleDiscountPerc = (productsById, productId) => {
@@ -1354,11 +1368,11 @@ const LastSavedDialog = ({ open, loading, entry, onClose }) => {
                 </Box>
                 <Box sx={{ borderRadius: "3.5px", border: "1px solid", borderColor: "divider", bgcolor: "action.hover", px: 1.5, py: 1 }}>
                   <Typography sx={{ fontSize: TYPE.small, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.5, color: "text.secondary" }}>Status</Typography>
-                  <Typography sx={{ mt: 0.5, fontWeight: 500, color: "text.primary" }}>{entry.invoice_workflow_status || "-"}</Typography>
+                  <Typography sx={{ mt: 0.5, fontWeight: 500, color: "text.primary" }}>{WORKFLOW_STATUS_OPTIONS.find((option) => option.value === entry.invoice_workflow_status)?.label || entry.invoice_workflow_status || "-"}</Typography>
                 </Box>
                 <Box sx={{ borderRadius: "3.5px", border: "1px solid", borderColor: "divider", bgcolor: "action.hover", px: 1.5, py: 1 }}>
                   <Typography sx={{ fontSize: TYPE.small, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.5, color: "text.secondary" }}>Invoice Date</Typography>
-                  <Typography sx={{ mt: 0.5, fontWeight: 500, color: "text.primary" }}>{entry.invoice_date || "-"}</Typography>
+                  <Typography sx={{ mt: 0.5, fontWeight: 500, color: "text.primary" }}>{entry.invoice_date ? new Date(`${dateOnly(entry.invoice_date)}T00:00:00`).toLocaleDateString("en-GB") : "-"}</Typography>
                 </Box>
                 <Box sx={{ borderRadius: "3.5px", border: "1px solid", borderColor: "divider", bgcolor: "action.hover", px: 1.5, py: 1 }}>
                   <Typography sx={{ fontSize: TYPE.small, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.5, color: "text.secondary" }}>Retail Location</Typography>
@@ -1526,6 +1540,7 @@ const DirectPurchaseEntry = () => {
   // Added items
   const [items, setItems] = useState([]);
   const [saving, setSaving] = useState(false);
+  const markUnchanged = useReportUnsavedForm("this direct purchase", [form, taxDraft, taxLines, currentItem, items]);
 
   const handleAsyncProductSearch = useCallback(async (query) => {
     try {
@@ -1656,13 +1671,13 @@ const DirectPurchaseEntry = () => {
         return [];
       };
 
-      setCompanies(extractData(compRes));
-      setSuppliers(extractData(supRes));
-      setTransports(extractData(trRes));
+      setCompanies(withAdded(extractData(compRes)));
+      setSuppliers(withAdded(extractData(supRes)));
+      setTransports(withAdded(extractData(trRes)));
       setTaxes(extractData(taxRes));
-      setProducts(extractData(prodRes));
-      setBrands(extractData(brandRes));
-      setColors(extractData(colorRes));
+      setProducts(withAdded(extractData(prodRes)));
+      setBrands(withAdded(extractData(brandRes)));
+      setColors(withAdded(extractData(colorRes)));
       setSizes(extractData(sizeRes));
       setSizeGroups(extractData(sgRes));
     } finally {
@@ -1703,13 +1718,13 @@ const DirectPurchaseEntry = () => {
           poNo: entry.po_no || "",
           purchaseOrderId: entry.purchase_order_id ? String(entry.purchase_order_id) : "",
           lrNo: entry.lr_no || "",
-          lrDate: entry.lr_date || "",
+          lrDate: dateOnly(entry.lr_date),
           bundles: entry.bundles ? String(entry.bundles) : "",
           companyId: entry.company_id ? String(entry.company_id) : "",
           retailLocation: entry.retail_location || "",
           transportId: entry.transport_id ? String(entry.transport_id) : "",
           invoiceNo: entry.invoice_no || "",
-          invoiceDate: entry.invoice_date || "",
+          invoiceDate: dateOnly(entry.invoice_date),
           supplierId: entry.supplier_id ? String(entry.supplier_id) : "",
           igst: !!entry.igst,
           iDiscount: !!entry.i_discount,
@@ -1846,6 +1861,7 @@ const DirectPurchaseEntry = () => {
               cost: parseFloat(item.cost) || 0,
               discount: parseFloat(item.discount) || 0,
               marginPerc: parseFloat(item.margin_perc) || 0,
+              ...(item.product ? { purchaseTaxPerc: purchaseTaxOf(item.product) } : {}),
               price: parseFloat(item.price) || 0,
               amount: parseFloat(item.amount) || 0,
               jumpChangePrice: Boolean(item.jump_change_price),
@@ -2610,6 +2626,7 @@ const DirectPurchaseEntry = () => {
       }
       showToast("success", "Direct purchase saved without stock update");
       // Reset
+      markUnchanged();
       setForm(createDefaultForm(authUser));
       setTaxDraft(createEmptyTaxLine());
       setTaxLines([]);
@@ -2633,6 +2650,7 @@ const DirectPurchaseEntry = () => {
   };
 
   const handleNew = () => {
+    markUnchanged();
     setForm(createDefaultForm(authUser));
     setTaxDraft(createEmptyTaxLine());
     setTaxLines([]);
@@ -2675,7 +2693,7 @@ const DirectPurchaseEntry = () => {
             <Save size={16} style={{marginRight: 4}} /> {saving ? "Saving..." : editId ? "Update" : "Save"}
           </Button>
           <Button onClick={handleOpenLastSaved} className="glass-btn glass-btn-secondary">Last Saved</Button>
-          <Button onClick={() => navigate("/warehouse/direct-purchase/search")} className="glass-btn glass-btn-primary" sx={{ display: "flex", alignItems: "center" }}>
+          <Button onClick={() => askBeforeLeaving(() => navigate("/warehouse/direct-purchase/search"))} className="glass-btn glass-btn-primary" sx={{ display: "flex", alignItems: "center" }}>
             <Search size={16} style={{marginRight: 4}} /> Search
           </Button>
         </Stack>

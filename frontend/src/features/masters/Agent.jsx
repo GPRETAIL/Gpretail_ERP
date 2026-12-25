@@ -9,6 +9,7 @@ import { toast } from "react-toastify";
 import { Box, Stack, Card, Typography, Button } from "@mui/material";
 import api from "@/shared/api/apiClient";
 import fetchAllRows from "@/shared/api/fetchAllRows";
+import { deleteManyQuestion, deleteQuestion, deleteRecords } from "@/shared/utils/deleteRecords";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import PageHeader from "@/shared/components/PageHeader";
@@ -17,8 +18,8 @@ import { TextInput, TextareaInput, CheckboxInput } from "@/shared/components/Cus
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
 
 // Matches config('pagination.resources.agents.groupable_columns') on the backend.
-const { onFetchGroupSummaries: fetchAgentGroupSummaries, onFetchGroupRows: fetchAgentGroupRows } =
-  createGroupFetchers("/agents", { is_active: "is_active" });
+const { onFetchGroupSummaries: fetchAgentGroupSummaries, onFetchGroupRows: fetchAgentGroupRows, onFetchAllRows: fetchEveryAgent } =
+  createGroupFetchers("/agents", { is_active: "is_active" }, undefined, { mapRow: (row, index) => ({ ...row, __serial: index + 1 }) });
 import ExportBottomSheet from "@/shared/components/ExportBottomSheet";
 import SearchableSelect from "@/shared/components/SearchableSelect";
 import AsyncSearchSelect from "@/shared/components/AsyncSearchSelect";
@@ -210,7 +211,7 @@ const Agent = () => {
     enabled: showSearch,
     onError: (err) => toast.error(err.response?.data?.message || "Failed to load agent records"),
   });
-  const { rows: searchResults, setRows: setSearchResults, loading: searchLoading, page, setPage, limit, setLimit, pagination, rawPagination } = grid;
+  const { rows: searchResults, loading: searchLoading, page, setPage, limit, setLimit, pagination, rawPagination } = grid;
   const fetchSearchResults = grid.refresh;
   const handleAgentNextCursor = grid.navigateCursor;
   const handleAgentPreviousCursor = grid.navigateCursor;
@@ -247,15 +248,9 @@ const Agent = () => {
   };
 
   const handleDeleteConfirmed = async () => {
-    const { id, name } = confirm;
+    const { id } = confirm;
     setConfirm({ open: false, id: null, name: "" });
-    try {
-      await api.delete(`/agents/${id}`);
-      toast.success(`"${name}" deleted successfully`);
-      setSearchResults((prev) => prev.filter((r) => r.id !== id));
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to delete agent");
-    }
+    if (await deleteRecords([{ url: `/agents/${id}` }])) fetchSearchResults();
   };
 
   const handleBulkDelete = (keys) => {
@@ -265,14 +260,8 @@ const Agent = () => {
   const handleBulkDeleteConfirmed = async () => {
     const { keys } = bulkConfirm;
     setBulkConfirm({ open: false, keys: [] });
-    try {
-      await Promise.all(keys.map((id) => api.delete(`/agents/${id}`)));
-      toast.success(`${keys.length} record(s) deleted`);
-      setSelectedRows([]);
-      fetchSearchResults();
-    } catch {
-      toast.error("Failed to delete some records");
-    }
+    if (await deleteRecords(keys.map((id) => ({ url: `/agents/${id}` })))) setSelectedRows([]);
+    fetchSearchResults();
   };
 
   const labelOf = (options, id) =>
@@ -313,13 +302,13 @@ const Agent = () => {
     <Box sx={{ height: "100%", display: "flex", flexDirection: "column", bgcolor: "background.default", color: "text.primary" }}>
       <ConfirmDialog
         open={confirm.open}
-        message={`Are you sure you want to delete "${confirm.name}"? This action cannot be undone.`}
+        message={deleteQuestion(confirm.name)}
         onConfirm={handleDeleteConfirmed}
         onCancel={() => setConfirm({ open: false, id: null, name: "" })}
       />
       <ConfirmDialog
         open={bulkConfirm.open}
-        message={`Are you sure you want to delete ${bulkConfirm.keys.length} selected record(s)? This action cannot be undone.`}
+        message={deleteManyQuestion(bulkConfirm.keys.length)}
         onConfirm={handleBulkDeleteConfirmed}
         onCancel={() => setBulkConfirm({ open: false, keys: [] })}
       />
@@ -418,8 +407,8 @@ const Agent = () => {
                 <TextareaInput label="Address"     name="address"                 value={formData.address}         onChange={handleChange} rows={3} />
                 <TextInput label="PAN"             name="pan"                     value={formData.pan}             onChange={handleChange} />
                 <TextInput label="GST"             name="gst"                     value={formData.gst}             onChange={handleChange} />
-                <TextInput label="Commission Amt"  name="commissionAmt"           value={formData.commissionAmt}   onChange={handleChange} />
-                <TextInput label="Commission %"    name="commissionPct"           value={formData.commissionPct}   onChange={handleChange} />
+                <TextInput label="Commission Amt"  name="commissionAmt" type="number"           value={formData.commissionAmt}   onChange={handleChange} />
+                <TextInput label="Commission %"    name="commissionPct" type="number"           value={formData.commissionPct}   onChange={handleChange} />
               </Box>
 
               <Box sx={{ gridColumn: { xs: "span 12", lg: "span 6" }, display: "flex", flexDirection: "column", gap: 1 }}>
@@ -468,6 +457,7 @@ const Agent = () => {
               onPreviousCursor={handleAgentPreviousCursor}
               onFetchGroupSummaries={fetchAgentGroupSummaries}
               onFetchGroupRows={fetchAgentGroupRows}
+              onExportRows={fetchEveryAgent}
               onLimitChange={(value) => {
                 setLimit(value);
                 setPage(1);

@@ -8,6 +8,8 @@ import { toast } from "react-toastify";
 
 import { Box, Button, Checkbox, IconButton, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
+import optionsWith from "@/shared/utils/optionsWith";
 import SearchableSelect from "@/shared/components/SearchableSelect";
 import AsyncSearchSelect from "@/shared/components/AsyncSearchSelect";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
@@ -100,6 +102,9 @@ const InputLabel = ({ text, required = false }) => (
   </Typography>
 );
 
+// Every choice of a list, in the shape api.get gives; an empty list when this user may not open it.
+const wholeList = (url) => fetchAllRows(url).catch(() => []).then((rows) => ({ data: { data: rows } }));
+
 const CustomerOrderForm = () => {
   const navigate = useNavigate();
   const { printHtml } = usePrintContext();
@@ -114,7 +119,9 @@ const CustomerOrderForm = () => {
     ...initialForm,
     companyId: sessionStorage.getItem("activeStoreId") || "",
   }));
-  const [orderNo, setOrderNo] = useState(1);
+  const [nextOrderNo, setNextOrderNo] = useState(1);
+  const [savedOrderNo, setSavedOrderNo] = useState("");
+  const orderNo = isEdit ? savedOrderNo : nextOrderNo;
   const [saving, setSaving] = useState(false);
   const [loadingSource, setLoadingSource] = useState(Boolean(sourceOrderId));
   const [customerSelectionMode, setCustomerSelectionMode] = useState("manual-mobile");
@@ -165,18 +172,18 @@ const CustomerOrderForm = () => {
         nextOrderNoRes,
       ] = await Promise.all([
         api.get("/companies", { params: { limit: 500 } }).catch(() => ({ data: { data: [] } })),
-        api.get("/configurations/location").catch(() => ({ data: { data: [] } })),
-        api.get("/configurations/city").catch(() => ({ data: { data: [] } })),
-        api.get("/suppliers", { params: { limit: 300 } }).catch(() => ({ data: { data: [] } })),
+        wholeList("/configurations/location"),
+        wholeList("/configurations/city"),
+        wholeList("/suppliers"),
         api.get("/customer-orders/stock-products").catch(() => ({ data: { data: [] } })),
         api.get("/products", { params: { limit: 300 } }).catch(() => ({ data: { data: [] } })),
-        api.get("/brands", { params: { limit: 300 } }).catch(() => ({ data: { data: [] } })),
-        api.get("/attributes/style").catch(() => ({ data: { data: [] } })),
-        api.get("/sizes").catch(() => ({ data: { data: [] } })),
-        api.get("/attributes/colour").catch(() => ({ data: { data: [] } })),
-        api.get("/configurations/counter").catch(() => ({ data: { data: [] } })),
-        api.get("/employees", { params: { limit: 300 } }).catch(() => ({ data: { data: [] } })),
-        api.get("/configurations/bank").catch(() => ({ data: { data: [] } })),
+        wholeList("/brands"),
+        wholeList("/attributes/style"),
+        wholeList("/sizes"),
+        wholeList("/attributes/colour"),
+        wholeList("/configurations/counter"),
+        wholeList("/employees"),
+        wholeList("/configurations/bank"),
         api.get("/customer-orders/next-order-no").catch(() => ({ data: { data: { orderNo: 1 } } })),
       ]);
 
@@ -219,7 +226,7 @@ const CustomerOrderForm = () => {
       }, orderNo: toNum(nextOrderNoRes.data?.data?.orderNo, 1) };
   }, []);
   const { loading: loadingMasters } = useAsyncQuery(fetchMasterData, {
-    onSuccess: data => { setOptions(data.options); setOrderNo(data.orderNo); },
+    onSuccess: data => { setOptions(data.options); setNextOrderNo(data.orderNo); },
     onError: error => toast.error(error.response?.data?.message || "Failed to load customer order master data"),
   });
 
@@ -305,6 +312,7 @@ const CustomerOrderForm = () => {
           return;
         }
 
+        setSavedOrderNo(o.order_no || "");
         setForm((prev) => ({
           ...prev,
           locationId: o.location_id ? String(o.location_id) : "",
@@ -551,9 +559,7 @@ const CustomerOrderForm = () => {
       const productName = getLabelByValue(options.products, itemDraft.productId);
       const sizeName = getLabelByValue(options.sizes, itemDraft.sizeId);
 
-      const params = {
-        productName,
-      };
+      const params = { productId: itemDraft.productId };
 
       const res = await api.get("/customer-orders/stock-availability", { params });
       const availableQty = toNum(res.data?.data?.availableQty, 0);
@@ -598,6 +604,9 @@ const CustomerOrderForm = () => {
   const removeItem = (id) => {
     setItems((prev) => prev.filter((row) => row.id !== id));
   };
+
+  // A saved payment keeps the number of whoever received it.
+  const cashierOf = (row) => row.cashier || getLabelByValue(options.employees, row.receivedById) || "--";
 
   const addPayment = () => {
     const amount = Math.max(0, toNum(paymentDraft.amount, 0));
@@ -804,7 +813,7 @@ const CustomerOrderForm = () => {
             items={[
               { label: "CRM", onClick: () => navigate("/crm") },
               { label: "Customer Orders", onClick: () => navigate("/crm/customer-orders") },
-              { label: "New" },
+              { label: isEdit ? "Edit" : "New" },
             ]}
           />
         </>}
@@ -822,11 +831,11 @@ const CustomerOrderForm = () => {
         </>}
       />
 
-      <Box sx={{ flex: 1, minHeight: 0, p: 1, overflow: "hidden" }}>
-        <Box sx={{ height: "100%", display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1 }}>
+      <Box sx={{ flex: 1, minHeight: 0, p: 1, overflow: { xs: "auto", md: "hidden" } }}>
+        <Box sx={{ height: { xs: "auto", md: "100%" }, display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(3, minmax(0, 1fr))" }, gap: 1 }}>
           <Stack spacing={1} sx={{ minHeight: 0 }}>
             <Box sx={{ bgcolor: "background.paper", boxShadow: 1, borderRadius: "7px", px: 1.5, py: 1, border: "1px solid", borderColor: "divider", flexShrink: 0 }}>
-              <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 1 }}>
+              <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 1 }}>
                 <Box>
                   <InputLabel text="Company" required />
                   <SearchableSelect
@@ -843,7 +852,7 @@ const CustomerOrderForm = () => {
                     name="locationId"
                     value={form.locationId}
                     onChange={(e) => updateForm("locationId", e.target.value)}
-                    options={options.locations}
+                    options={optionsWith(options.locations, form.locationId)}
                     placeholder="Select"
                   />
                 </Box>
@@ -879,7 +888,7 @@ const CustomerOrderForm = () => {
 
             <Box sx={{ bgcolor: "background.paper", boxShadow: 1, borderRadius: "7px", px: 1.5, py: 1, border: "1px solid", borderColor: "divider", flexShrink: 0 }}>
               <Typography component="h2" sx={{ fontSize: TYPE.small, fontWeight: 700, color: "text.primary", mb: 1 }}>Customer</Typography>
-              <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: { md: "repeat(2, 1fr)" }, alignItems: "end" }}>
+              <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: { md: "repeat(2, minmax(0, 1fr))" }, alignItems: "end" }}>
                 <Box>
                   <InputLabel text="Mobile No" required />
                   <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
@@ -939,7 +948,7 @@ const CustomerOrderForm = () => {
                     name="cityId"
                     value={form.cityId}
                     onChange={(e) => updateForm("cityId", e.target.value)}
-                    options={options.cities}
+                    options={optionsWith(options.cities, form.cityId)}
                     placeholder="Select"
                   />
                 </Box>
@@ -948,7 +957,7 @@ const CustomerOrderForm = () => {
 
             <Stack sx={{ bgcolor: "background.paper", boxShadow: 1, borderRadius: "7px", px: 1.5, py: 1, border: "1px solid", borderColor: "divider", minHeight: 0 }}>
               <Typography component="h2" sx={{ fontSize: TYPE.small, fontWeight: 700, color: "text.primary", mb: 1 }}>Communication</Typography>
-              <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1, alignItems: "end" }}>
+              <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 1, alignItems: "end" }}>
                 <Box>
                   <InputLabel text="Date" />
                   <TextField
@@ -1039,14 +1048,14 @@ const CustomerOrderForm = () => {
           <Stack sx={{ minHeight: 0 }}>
             <Stack sx={{ bgcolor: "background.paper", boxShadow: 1, borderRadius: "7px", px: 1.5, py: 1, border: "1px solid", borderColor: "divider", minHeight: 0 }}>
               <Typography component="h2" sx={{ fontSize: TYPE.small, fontWeight: 700, color: "text.primary", mb: 1 }}>Items</Typography>
-              <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1, alignItems: "end" }}>
+              <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 1, alignItems: "end" }}>
                 <Box>
                   <InputLabel text="Supplier" />
                   <AsyncSearchSelect
                     name="supplierId"
                     value={form.supplierId}
                     onChange={(e) => updateForm("supplierId", e.target.value)}
-                    options={options.suppliers}
+                    options={optionsWith(options.suppliers, form.supplierId)}
                     onAsyncSearch={handleAsyncSupplierSearch}
                     placeholder="Select"
                   />
@@ -1070,7 +1079,7 @@ const CustomerOrderForm = () => {
                     name="itemBrandId"
                     value={itemDraft.brandId}
                     onChange={(e) => setItemDraft((prev) => ({ ...prev, brandId: e.target.value }))}
-                    options={options.brands}
+                    options={optionsWith(options.brands, itemDraft.brandId)}
                     onAsyncSearch={handleAsyncBrandSearch}
                     placeholder="Select"
                   />
@@ -1082,7 +1091,7 @@ const CustomerOrderForm = () => {
                     name="itemStyleId"
                     value={itemDraft.styleId}
                     onChange={(e) => setItemDraft((prev) => ({ ...prev, styleId: e.target.value }))}
-                    options={options.styles}
+                    options={optionsWith(options.styles, itemDraft.styleId)}
                     placeholder="Select"
                   />
                 </Box>
@@ -1093,7 +1102,7 @@ const CustomerOrderForm = () => {
                     name="itemSizeId"
                     value={itemDraft.sizeId}
                     onChange={(e) => setItemDraft((prev) => ({ ...prev, sizeId: e.target.value }))}
-                    options={options.sizes}
+                    options={optionsWith(options.sizes, itemDraft.sizeId)}
                     placeholder="Select"
                   />
                 </Box>
@@ -1104,7 +1113,7 @@ const CustomerOrderForm = () => {
                     name="itemColourId"
                     value={itemDraft.colourId}
                     onChange={(e) => setItemDraft((prev) => ({ ...prev, colourId: e.target.value }))}
-                    options={options.colours}
+                    options={optionsWith(options.colours, itemDraft.colourId)}
                     placeholder="Select"
                   />
                 </Box>
@@ -1215,14 +1224,14 @@ const CustomerOrderForm = () => {
             <Stack sx={{ bgcolor: "background.paper", boxShadow: 1, borderRadius: "7px", px: 1.5, py: 1, border: "1px solid", borderColor: "divider", minHeight: 0 }}>
               <Typography component="h2" sx={{ fontSize: TYPE.small, fontWeight: 700, color: "text.primary", mb: 1 }}>Payment Info</Typography>
 
-              <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1 }}>
+              <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 1 }}>
                 <Box>
                   <InputLabel text="Counter" />
                   <SearchableSelect
                     name="counterId"
                     value={form.counterId}
                     onChange={(e) => updateForm("counterId", e.target.value)}
-                    options={options.counters}
+                    options={optionsWith(options.counters, form.counterId)}
                     placeholder="Select"
                   />
                 </Box>
@@ -1233,7 +1242,7 @@ const CustomerOrderForm = () => {
                     name="receivedById"
                     value={form.receivedById}
                     onChange={(e) => updateForm("receivedById", e.target.value)}
-                    options={options.employees}
+                    options={optionsWith(options.employees, form.receivedById)}
                     onAsyncSearch={handleAsyncEmployeeSearch}
                     placeholder="Select"
                   />
@@ -1290,7 +1299,7 @@ const CustomerOrderForm = () => {
                     name="bankId"
                     value={paymentDraft.bankId}
                     onChange={(e) => setPaymentDraft((prev) => ({ ...prev, bankId: e.target.value }))}
-                    options={options.banks}
+                    options={optionsWith(options.banks, paymentDraft.bankId)}
                     placeholder="Select"
                   />
                 </Box>
@@ -1365,7 +1374,7 @@ const CustomerOrderForm = () => {
                         <TableRow key={row.id} sx={{ borderTop: "1px solid", borderColor: "divider" }}>
                           <TableCell sx={{ px: 1, py: 0.75 }}>{row.date || "--"}</TableCell>
                           <TableCell align="right" sx={{ px: 1, py: 0.75 }}>{formatMoney(row.amount)}</TableCell>
-                          <TableCell sx={{ px: 1, py: 0.75 }}>{row.cashier || "--"}</TableCell>
+                          <TableCell sx={{ px: 1, py: 0.75 }}>{cashierOf(row)}</TableCell>
                           <TableCell sx={{ px: 1, py: 0.75 }}>{row.paymentMode || "--"}</TableCell>
                           <TableCell align="center" sx={{ px: 1, py: 0.75 }}>
                             <IconButton

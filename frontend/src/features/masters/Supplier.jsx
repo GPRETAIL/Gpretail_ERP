@@ -7,16 +7,18 @@ import { ArrowLeft, Pencil, PlusCircle, Save, Search, Trash2 } from "lucide-reac
 import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
 import api from "@/shared/api/apiClient";
-import { deleteManyQuestion, deleteQuestion, deleteRecords } from "@/shared/utils/deleteRecords";
 import fetchAllRows from "@/shared/api/fetchAllRows";
+import optionsWith, { isSwitchedOff } from "@/shared/utils/optionsWith";
+import { deleteManyQuestion, deleteQuestion, deleteRecords } from "@/shared/utils/deleteRecords";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
 
 // Matches config('pagination.resources.suppliers.groupable_columns') on the backend.
-const { onFetchGroupSummaries: fetchSupplierGroupSummaries, onFetchGroupRows: fetchSupplierGroupRows } =
+const { onFetchGroupSummaries: fetchSupplierGroupSummaries, onFetchGroupRows: fetchSupplierGroupRows, onFetchAllRows: fetchEverySupplier } =
   createGroupFetchers("/suppliers", { city_id: "city" });
 import { Box, Button, Card, Stack, Typography, IconButton, Table, TableHead, TableBody, TableRow, TableCell } from "@mui/material";
 import PageHeader from "@/shared/components/PageHeader";
+import { askBeforeLeaving, useReportUnsavedForm } from "@/shared/layout/posFocus";
 import { fieldBaseSx } from "@/shared/theme/formControlSizes";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
@@ -183,15 +185,15 @@ const MsmeRow = ({ label, inputName, selectName, inputValue, selectValue, onChan
   </Stack>
 );
 
-const RenamedRow = ({ label, name, checked, selectName, selectValue, onChange, options = [] }) => (
+const RenamedRow = ({ label, name, checked, selectName, selectValue, onChange, onAsyncSearch }) => (
   <Stack direction="row" sx={{ alignItems: "center" }}>
     <Stack component="label" direction="row" sx={{ width: "30%", fontSize: TYPE.label, fontWeight: 500, color: "text.secondary", pr: 1.5, alignItems: "center" }}>
       <Box component="input" type="checkbox" name={name} checked={checked} onChange={onChange} sx={{ width: 14, height: 14, m: 0, mr: 1, accentColor: "#2563eb" }} />
       {label}
     </Stack>
-    <Box component="select" name={selectName} value={selectValue} onChange={onChange} disabled={!checked} sx={{ width: "70%", minWidth: 0, ...fieldBaseSx(!checked) }}>
-      <option value="">Select Renamed</option>
-      {options.map((o, i) => <option key={i} value={o.value ?? o.label}>{o.label}</option>)}
+    <Box sx={{ width: "70%", minWidth: 0 }}>
+      <AsyncSearchSelect name={selectName} value={selectValue} onChange={onChange} disabled={!checked} options={optionsWith([], selectValue)}
+        onAsyncSearch={onAsyncSearch} placeholder="Select Renamed" searchPlaceholder="Search suppliers..." />
     </Box>
   </Stack>
 );
@@ -288,7 +290,7 @@ const Supplier = ({ initialCreate = false }) => {
   const savingRef = useRef(false); // synchronous double-submit guard
   const [selectedRows, setSelectedRows] = useState([]);
 
-  const handleSearchClick = () => setShowSearchPage(true);
+  const handleSearchClick = () => askBeforeLeaving(() => setShowSearchPage(true));
   const handleBackClick = () => {
     if (showSearchPage) {
       navigate("/masters");
@@ -330,39 +332,39 @@ const Supplier = ({ initialCreate = false }) => {
   });
 
   // ─── Dropdown data from API ──────────────────────────────────────────────
+  const markUnchanged = useReportUnsavedForm("this supplier", formData);
   const [opts, setOpts] = useState({
     cities: [], states: [], transports: [], locations: [], companies: [],
     supplierGroups: [], buyerGroups: [], deliveryLocations: [],
     banks: [], agents: [], tdsGroups: [], addressTypes: [],
-    products: [], brands: [], documentTypes: [],
+    products: [], brands: [], countries: [],
   });
 
   useEffect(() => {
-    const cfg = (type) =>
-      api.get(`/configurations/${type}`)
-        .then((r) => (r.data?.data || []).map((x) => ({ value: String(x.id), label: x.name })))
-        .catch(() => []);
+    // Every choice of a list; an empty list when this user may not open it.
+    const whole = (url) => fetchAllRows(url).then((rows) => rows.map((x) => ({ value: String(x.id), label: x.name, off: isSwitchedOff(x) }))).catch(() => []);
+    const cfg = (type) => whole(`/configurations/${type}`);
 
     Promise.all([
       cfg("city"),
       cfg("state"),
-      api.get("/transports", { params: { limit: 100 } }).then((r) => (r.data?.data || []).map((x) => ({ value: String(x.id), label: x.name }))).catch(() => []),
+      whole("/transports"),
       cfg("location"),
       api.get("/companies").then((r) => (r.data?.data || []).map((x) => ({ value: String(x.id), label: x.name }))).catch(() => []),
       cfg("supplier_group"),
       cfg("buyer_group"),
       cfg("delivery_location"),
       cfg("bank"),
-      cfg("vendor"),
+      whole("/agents"),
       cfg("tds_group"),
       cfg("address_type"),
       api.get("/products", { params: { limit: 300 } }).then((r) => (r.data?.data || []).map((x) => ({ value: String(x.id), label: x.name }))).catch(() => []),
-      api.get("/brands", { params: { limit: 300 } }).then((r) => (r.data?.data || []).map((x) => ({ value: String(x.id), label: x.name }))).catch(() => []),
-      cfg("document_type"),
+      whole("/brands"),
+      cfg("country"),
     ]).then(([cities, states, transports, locations, companies, supplierGroups, buyerGroups,
-      deliveryLocations, banks, agents, tdsGroups, addressTypes, products, brands, documentTypes]) => {
+      deliveryLocations, banks, agents, tdsGroups, addressTypes, products, brands, countries]) => {
       setOpts({ cities, states, transports, locations, companies, supplierGroups, buyerGroups,
-        deliveryLocations, banks, agents, tdsGroups, addressTypes, products, brands, documentTypes });
+        deliveryLocations, banks, agents, tdsGroups, addressTypes, products, brands, countries });
     });
   }, []);
 
@@ -383,6 +385,10 @@ const Supplier = ({ initialCreate = false }) => {
       return [];
     }
   }, []);
+
+  // "Renamed" keeps the other supplier's name.
+  const searchSupplierNames = useCallback((query) => api.get("/suppliers", { params: { search: query, limit: 50 } })
+    .then((res) => (res.data?.data || []).map((x) => ({ value: x.name, label: x.name }))).catch(() => []), []);
 
   const handleAsyncProductSearch = useCallback(async (query) => {
     try {
@@ -440,6 +446,7 @@ const Supplier = ({ initialCreate = false }) => {
   };
 
   const handleNew = () => {
+    markUnchanged();
     setCurrentId(null);
     setFormData(blankForm);
     initialFormRef.current = { id: null, sig: null };
@@ -465,13 +472,15 @@ const Supplier = ({ initialCreate = false }) => {
       if (currentId) {
         await api.put(`/suppliers/${currentId}`, formData);
         initialFormRef.current = { id: currentId, sig: normalizeFormSignature(formData) };
-        toast.success("Supplier updated successfully");
+        markUnchanged();
+        toast.success("Supplier updated.");
       } else {
         const res = await api.post("/suppliers", formData);
         const newId = res.data.data.id;
         setCurrentId(newId);
         initialFormRef.current = { id: newId, sig: normalizeFormSignature(formData) };
-        toast.success("Supplier saved successfully");
+        markUnchanged();
+        toast.success("Supplier saved.");
       }
     } catch (err) {
       toast.error(err?.response?.data?.message || "Failed to save supplier");
@@ -480,9 +489,6 @@ const Supplier = ({ initialCreate = false }) => {
       setSaving(false);
     }
   };
-
-  const labelOf = (options, id) =>
-    options.find((o) => o.value === String(id))?.label || "—";
 
   const grid = useSearchGrid({
     adapter: createSearchGridAdapter("/suppliers"),
@@ -497,6 +503,7 @@ const Supplier = ({ initialCreate = false }) => {
 
 
   const loadSupplierForEdit = (row) => {
+    markUnchanged();
     setCurrentId(row.id);
     const loadedData = {
       ...blankForm,
@@ -599,14 +606,14 @@ const Supplier = ({ initialCreate = false }) => {
     {
       key: "city_id",
       label: "City",
-      render: (value) => labelOf(opts.cities, value),
-      searchValue: (row) => labelOf(opts.cities, row.city_id),
+      render: (value, row) => row.city_name || "—",
+      searchValue: (row) => row.city_name || "—",
     },
     {
       key: "state_id",
       label: "State",
-      render: (value) => labelOf(opts.states, value),
-      searchValue: (row) => labelOf(opts.states, row.state_id),
+      render: (value, row) => row.state_name || "—",
+      searchValue: (row) => row.state_name || "—",
     },
     {
       key: "is_active",
@@ -636,17 +643,15 @@ const Supplier = ({ initialCreate = false }) => {
         <Stack direction="row" sx={{ alignItems: "center" }}>
           <Typography component="label" sx={LABEL_SX}>Code</Typography>
           <Stack direction="row" sx={{ flex: 1, minWidth: 0, alignItems: "center", gap: 1 }}>
-            <Box component="select" defaultValue="Supplier" sx={{ width: "33.33%", minWidth: 0, ...fieldBaseSx(false) }}>
-                <option value="Supplier">Supplier</option>
-                <option value="Job Worker">Job Worker</option>
-                <option value="Agent">Agent</option>
+            <Box component="select" name="codeType" value={formData.codeType} onChange={handleChange} sx={{ width: "33.33%", minWidth: 0, ...fieldBaseSx(false) }}>
+                {CODE_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </Box>
             <Box component="input" type="text" name="code" value={formData.code} onChange={handleChange} sx={{ width: "100%", minWidth: 0, ...fieldBaseSx(false) }} />
           </Stack>
         </Stack>
 
         {/* GST */}
-        <TextInput label="GST" name="gst" value={formData.gst} onChange={handleChange} icon={<PlusCircle size={16} />} />
+        <TextInput label="GST" name="gst" value={formData.gst} onChange={handleChange} />
 
         {/* Name */}
         <TextInput label="Name" name="name" required value={formData.name} onChange={handleChange} />
@@ -663,13 +668,13 @@ const Supplier = ({ initialCreate = false }) => {
         {/* Address */}
         <TextInput label="Address" name="address" required value={formData.address} onChange={handleChange} />
 
-        <SelectInput label="City" name="city" value={formData.city} onChange={handleChange} options={opts.cities} />
+        <SelectInput label="City" name="city" value={formData.city} onChange={handleChange} options={optionsWith(opts.cities, formData.city)} />
 
         <DualSelectInput label="State / Country"
           name1="state" value1={formData.state}
           name2="country" value2={formData.country}
           onChange={handleChange}
-          options1={opts.states} options2={[]}
+          options1={optionsWith(opts.states, formData.state)} options2={optionsWith(opts.countries, formData.country)}
           placeholder1="State" placeholder2="Country" />
 
         <TextInput label="Pincode" name="pincode" value={formData.pincode} onChange={handleChange} />
@@ -682,7 +687,7 @@ const Supplier = ({ initialCreate = false }) => {
               name="transport"
               value={formData.transport}
               onChange={handleChange}
-              options={opts.transports}
+              options={optionsWith(opts.transports, formData.transport)}
               onAsyncSearch={handleAsyncTransportSearch}
               placeholder="Select Transport"
               searchPlaceholder="Search transports..."
@@ -694,10 +699,10 @@ const Supplier = ({ initialCreate = false }) => {
           name1="supplierGroup" value1={formData.supplierGroup}
           name2="buyerGroup" value2={formData.buyerGroup}
           onChange={handleChange}
-          options1={opts.supplierGroups} options2={opts.buyerGroups}
+          options1={optionsWith(opts.supplierGroups, formData.supplierGroup)} options2={optionsWith(opts.buyerGroups, formData.buyerGroup)}
           placeholder1="Supplier Group" placeholder2="Buyer Group" />
 
-        <SelectInput label="Delivery Location" name="deliveryLocation" value={formData.deliveryLocation} onChange={handleChange} options={opts.deliveryLocations} />
+        <SelectInput label="Delivery Location" name="deliveryLocation" value={formData.deliveryLocation} onChange={handleChange} options={optionsWith(opts.deliveryLocations, formData.deliveryLocation)} />
       </Stack>
 
       {/* --- RIGHT COLUMN --- */}
@@ -736,9 +741,9 @@ const Supplier = ({ initialCreate = false }) => {
         
         <MsmeRow label="MSME No / TDS Group" inputName="msmeInput" selectName="msmeGroup"
           inputValue={formData.msmeInput} selectValue={formData.msmeGroup}
-          onChange={handleChange} groupOptions={opts.tdsGroups} />
+          onChange={handleChange} groupOptions={optionsWith(opts.tdsGroups, formData.msmeGroup)} />
 
-        <SelectInputRight label="Agent Name" name="agentName" value={formData.agentName} onChange={handleChange} options={opts.agents} />
+        <SelectInputRight label="Agent Name" name="agentName" value={formData.agentName} onChange={handleChange} options={optionsWith(opts.agents, formData.agentName)} />
 
         <DualTextFieldRight label="TAN / PAN" name1="tanPan1" value1={formData.tanPan1}
           name2="tanPan2" value2={formData.tanPan2} onChange={handleChange}
@@ -747,7 +752,7 @@ const Supplier = ({ initialCreate = false }) => {
         <BankBranchField label="Bank / Branch"
           bankName="bankId" bankValue={formData.bankId}
           branchName="bankBranch" branchValue={formData.bankBranch}
-          onChange={handleChange} bankOptions={opts.banks} />
+          onChange={handleChange} bankOptions={optionsWith(opts.banks, formData.bankId)} />
 
         <SingleInputRight label="Bank Account Name" name="bankAccountName" value={formData.bankAccountName} onChange={handleChange} />
 
@@ -759,7 +764,7 @@ const Supplier = ({ initialCreate = false }) => {
           name2="addedRemovedOn2" value2={formData.addedRemovedOn2} onChange={handleChange} />
 
         <RenamedRow label="Renamed" name="isRenamed" checked={formData.isRenamed}
-          selectName="renamed" selectValue={formData.renamed} onChange={handleChange} />
+          selectName="renamed" selectValue={formData.renamed} onChange={handleChange} onAsyncSearch={searchSupplierNames} />
 
         {/* Interstate Sale / Internal Transfer / Active */}
         <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", pt: 2, pr: 1.5 }}>
@@ -781,7 +786,7 @@ const Supplier = ({ initialCreate = false }) => {
       <Stack sx={{ gridColumn: "span 1", gap: 1.5 }}>
         <Typography component="h3" sx={{ fontSize: 12.25, fontWeight: 600, color: "error.main" }}>Address List</Typography>
         <AdvanceSelectInput label="Address type" name="advanceAddressType" required
-          options={opts.addressTypes} value={formData.advanceAddressType} onChange={handleChange} />
+          options={optionsWith(opts.addressTypes, formData.advanceAddressType)} value={formData.advanceAddressType} onChange={handleChange} />
         <AdvanceTextInput label="Contact No" name="advanceContactNo" required value={formData.advanceContactNo} onChange={handleChange} />
         <Stack direction="row">
           <Typography component="label" sx={{ width: "35%", fontSize: TYPE.label, fontWeight: 500, color: "text.secondary", pr: 1.5, pt: 0.75, textAlign: "left" }}>
@@ -789,34 +794,17 @@ const Supplier = ({ initialCreate = false }) => {
           </Typography>
           <Box component="textarea" name="advanceAddress" value={formData.advanceAddress} onChange={handleChange} rows={3} sx={{ width: "65%", minWidth: 0, ...fieldBaseSx(false), height: "auto", py: 0.75, resize: "vertical", fontFamily: "inherit" }} />
         </Stack>
-        <AdvanceSelectInput label="City" name="advanceCity" options={opts.cities} value={formData.advanceCity} onChange={handleChange} />
+        <AdvanceSelectInput label="City" name="advanceCity" options={optionsWith(opts.cities, formData.advanceCity)} value={formData.advanceCity} onChange={handleChange} />
         <AdvanceDualSelectInput label="State / Country"
           name1="advanceState" value1={formData.advanceState}
           name2="advanceCountry" value2={formData.advanceCountry}
-          onChange={handleChange} options1={opts.states} options2={[]} />
+          onChange={handleChange} options1={optionsWith(opts.states, formData.advanceState)} options2={optionsWith(opts.countries, formData.advanceCountry)} />
         <Stack direction="row" sx={{ alignItems: "center" }}>
           <Typography component="label" sx={{ width: "35%", fontSize: TYPE.label, fontWeight: 500, color: "text.secondary", pr: 1.5, textAlign: "left" }}>Pincode</Typography>
           <Stack direction="row" sx={{ width: "65%", alignItems: "center" }}>
             <Box component="input" type="text" name="advancePincode" value={formData.advancePincode} onChange={handleChange} sx={{ width: "100%", minWidth: 0, ...fieldBaseSx(false) }} />
-            <IconButton className="glass-btn glass-btn-primary" sx={{ ml: 0.5, p: 0.75 }} type="button">
-              <PlusCircle size={16} />
-            </IconButton>
           </Stack>
         </Stack>
-        <Box sx={{ mt: 2, border: 1, borderColor: "grey.300", borderRadius: "3.5px", overflow: "hidden" }}>
-          <Table sx={{ width: "100%" }} size="small">
-            <TableHead sx={{ bgcolor: "action.hover" }}>
-              <TableRow>
-                <TableCell sx={{ borderRight: 1, borderColor: "divider", width: "25%" }}>Type</TableCell>
-                <TableCell sx={{ borderRight: 1, borderColor: "divider", width: "50%" }}>Address</TableCell>
-                <TableCell align="center" sx={{ width: "25%" }}>Action</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              <TableRow><TableCell colSpan={3} sx={{ py: 2, textAlign: "center", color: "text.disabled" }}>No addresses added</TableCell></TableRow>
-            </TableBody>
-          </Table>
-        </Box>
       </Stack>
 
       {/* COLUMN 2: Product & Brand */}
@@ -839,23 +827,7 @@ const Supplier = ({ initialCreate = false }) => {
               </Box>
             </Stack>
           </Box>
-          <IconButton className="glass-btn glass-btn-primary" sx={{ ml: 0.5, p: 0.75 }} type="button">
-            <PlusCircle size={16} />
-          </IconButton>
         </Stack>
-        <Box sx={{ mt: 1, border: 1, borderColor: "grey.300", borderRadius: "3.5px", overflow: "hidden" }}>
-          <Table sx={{ width: "100%" }} size="small">
-            <TableHead sx={{ bgcolor: "action.hover" }}>
-              <TableRow>
-                <TableCell sx={{ borderRight: 1, borderColor: "divider", width: "75%" }}>Name</TableCell>
-                <TableCell align="center" sx={{ width: "25%" }}>Action</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              <TableRow><TableCell colSpan={2} sx={{ py: 2, textAlign: "center", color: "text.disabled" }}>No products added</TableCell></TableRow>
-            </TableBody>
-          </Table>
-        </Box>
         <Typography component="h3" sx={{ fontSize: 12.25, fontWeight: 600, color: "error.main", pt: 1.5 }}>Brand</Typography>
         <Stack direction="row" sx={{ alignItems: "center" }}>
           <Box sx={{ flex: 1 }}>
@@ -864,7 +836,7 @@ const Supplier = ({ initialCreate = false }) => {
               <Box sx={{ width: "65%" }}>
                 <AsyncSearchSelect
                   name="advanceBrandName"
-                  options={opts.brands}
+                  options={optionsWith(opts.brands, formData.advanceBrandName)}
                   value={formData.advanceBrandName}
                   onChange={handleChange}
                   onAsyncSearch={handleAsyncBrandSearch}
@@ -874,58 +846,13 @@ const Supplier = ({ initialCreate = false }) => {
               </Box>
             </Stack>
           </Box>
-          <IconButton className="glass-btn glass-btn-primary" sx={{ ml: 0.5, p: 0.75 }} type="button">
-            <PlusCircle size={16} />
-          </IconButton>
         </Stack>
-        <Box sx={{ mt: 1, border: 1, borderColor: "grey.300", borderRadius: "3.5px", overflow: "hidden" }}>
-          <Table sx={{ width: "100%" }} size="small">
-            <TableHead sx={{ bgcolor: "action.hover" }}>
-              <TableRow>
-                <TableCell sx={{ borderRight: 1, borderColor: "divider", width: "75%" }}>Name</TableCell>
-                <TableCell align="center" sx={{ width: "25%" }}>Action</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              <TableRow><TableCell colSpan={2} sx={{ py: 2, textAlign: "center", color: "text.disabled" }}>No brands added</TableCell></TableRow>
-            </TableBody>
-          </Table>
-        </Box>
       </Stack>
 
       {/* COLUMN 3: Remarks & Attachments */}
       <Stack sx={{ gridColumn: "span 1", gap: 1.5 }}>
         <Typography component="h3" sx={{ fontSize: 12.25, fontWeight: 600, color: "error.main" }}>Remarks</Typography>
         <Box component="textarea" name="advanceRemarks" value={formData.advanceRemarks} onChange={handleChange} rows={6} sx={{ width: "100%", minWidth: 0, ...fieldBaseSx(false), height: "auto", py: 0.75, resize: "vertical", fontFamily: "inherit" }} />
-        <Typography component="h3" sx={{ fontSize: 12.25, fontWeight: 600, color: "error.main", pt: 1.5 }}>File Attachments</Typography>
-        <Stack direction="row" sx={{ alignItems: "center", gap: 1 }}>
-          <Box sx={{ width: "45%" }}>
-            <AdvanceSelectInput label="Type" name="advanceAttachmentType" required
-              options={opts.documentTypes} value={formData.advanceAttachmentType} onChange={handleChange} />
-          </Box>
-          <Button className="glass-btn glass-btn-success" startIcon={
-            <Box component="svg" sx={{ width: 16, height: 16 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-            </Box>
-          }>
-            Upload Files
-          </Button>
-          <Button className="glass-btn glass-btn-primary">ADD</Button>
-        </Stack>
-        <Box sx={{ mt: 1, border: 1, borderColor: "grey.300", borderRadius: "3.5px", overflow: "hidden" }}>
-          <Table sx={{ width: "100%" }} size="small">
-            <TableHead sx={{ bgcolor: "action.hover" }}>
-              <TableRow>
-                <TableCell sx={{ borderRight: 1, borderColor: "divider", width: "33.33%" }}>Image</TableCell>
-                <TableCell sx={{ borderRight: 1, borderColor: "divider", width: "33.33%" }}>Type</TableCell>
-                <TableCell align="center" sx={{ width: "33.33%" }}>Action</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              <TableRow><TableCell colSpan={3} sx={{ py: 2, textAlign: "center", color: "text.disabled" }}>No attachments</TableCell></TableRow>
-            </TableBody>
-          </Table>
-        </Box>
       </Stack>
     </Box>
   );
@@ -973,6 +900,7 @@ const Supplier = ({ initialCreate = false }) => {
                   onPreviousCursor={handleSupplierPreviousCursor}
                   onFetchGroupSummaries={fetchSupplierGroupSummaries}
                   onFetchGroupRows={fetchSupplierGroupRows}
+                  onExportRows={fetchEverySupplier}
                   onLimitChange={(value) => {
                     setLimit(value);
                     setPage(1);

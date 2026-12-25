@@ -8,6 +8,7 @@ import { toast } from "react-toastify";
 import { Box, Button, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
 import api from "@/shared/api/apiClient";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
+import { TYPE_LABELS } from "./loyalty/utils/loyaltyTypes";
 import LoadingSkeleton from "@/shared/components/LoadingSkeleton";
 import CustomerSpecialPrices from "./CustomerSpecialPrices";
 
@@ -194,7 +195,7 @@ const CustomerProfile = () => {
                           <TableRow key={row.id} sx={{ borderTop: "1px solid", borderColor: "divider" }}>
                             <TableCell sx={{ px: 1.5, py: 1 }}>{formatDate(row.order_date)}</TableCell>
                             <TableCell sx={{ px: 1.5, py: 1 }}>{row.order_no}</TableCell>
-                            <TableCell align="right" sx={{ px: 1.5, py: 1 }}>{formatMoney(row.net_amount)}</TableCell>
+                            <TableCell align="right" sx={{ px: 1.5, py: 1 }}>{formatMoney(row.total_amount)}</TableCell>
                             <TableCell sx={{ px: 1.5, py: 1 }}>{row.status}</TableCell>
                           </TableRow>
                         ))}
@@ -228,7 +229,7 @@ const CustomerProfile = () => {
                     {(data.loyaltyTransactions || []).map((row) => (
                       <TableRow key={row.id} sx={{ borderTop: "1px solid", borderColor: "divider" }}>
                         <TableCell sx={{ px: 1.5, py: 1 }}>{formatDate(row.created_at)}</TableCell>
-                        <TableCell sx={{ px: 1.5, py: 1 }}>{row.type}</TableCell>
+                        <TableCell sx={{ px: 1.5, py: 1 }}>{TYPE_LABELS[row.type] || row.type}</TableCell>
                         <TableCell align="right" sx={{ px: 1.5, py: 1 }}>{row.points}</TableCell>
                         <TableCell align="right" sx={{ px: 1.5, py: 1 }}>{formatMoney(row.amount)}</TableCell>
                         <TableCell align="right" sx={{ px: 1.5, py: 1 }}>{row.balance_after}</TableCell>

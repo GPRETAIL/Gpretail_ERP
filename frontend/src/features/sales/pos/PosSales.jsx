@@ -43,10 +43,10 @@ import { useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import api from "@/shared/api/apiClient";
 import fetchAllRows from "@/shared/api/fetchAllRows";
+import { buildSimplePosSaleReceiptData } from "@/features/printing/utils/posSaleReceiptPrinter";
 import { fetchReceiptCompanyInfo, requireReceiptStoreName, getReceiptCompanyId } from "@/features/printing/utils/receiptCompanyInfo";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
-import UploadImportButton from "@/shared/components/UploadImportButton";
 import CounterAssignmentDialog from "./components/CounterAssignmentDialog";
 import { DiscountDialog, PaymentDialog, QuickCustomerDialog, SalesManDialog } from "./components/PosSalesDialogs";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
@@ -56,6 +56,7 @@ import { Box, Stack, Typography, TextField, MenuItem, IconButton, Button, Checkb
 import { downloadHtmlAsPdf } from "@/features/printing/utils/htmlToPdf";
 import { buildPosSaleReceiptHtml } from "@/features/printing/utils/posReceiptHtml";
 
+import { saleInvoiceDetails } from "@/features/printing/utils/slipValues";
 import { openNativeSelect } from "@/shared/utils/enterToNextField";
 import {
   formatLatestPosDocumentNumber,
@@ -93,7 +94,6 @@ const { onFetchGroupSummaries: fetchPosSaleGroupSummaries, onFetchGroupRows: fet
   createGroupFetchers("/pos-sales", { customer_name: "customer_id", user_name: "user_id" });
 
 import {
-  POS_SALE_IMPORT_CONFIG,
   isFullMobileNumber,
   mapCustomerRow,
   shouldAutoLookupCustomer,
@@ -333,6 +333,11 @@ const PosSales = () => {
         valueGetter: (row) => toNum(row.amount || 0),
         render: (value) => <Box sx={{ textAlign: "right" }}>{formatMoney(value || 0)}</Box>,
       },
+      {
+        key: "remarks",
+        label: "Remarks",
+        valueGetter: (row) => row.remarks || "-",
+      },
     ],
     []
   );
@@ -540,7 +545,6 @@ const PosSales = () => {
       customerCategoryId: row.customerCategoryId || "",
       emailId: row.emailId || "",
       areaId: row.areaId || "",
-      sectionReligion: row.sectionReligion || "",
       active: true,
     }));
   }, []);
@@ -1123,6 +1127,10 @@ const PosSales = () => {
       return;
     }
 
+    // A customer has no area of its own: the chosen area is written at the end of the address.
+    const areaName = customerConfigOptions.areas.find((row) => String(row.value) === String(quickCustomer.areaId))?.label || "";
+    const address = [String(quickCustomer.address || "").trim(), areaName].filter(Boolean).join(", ");
+
     setQuickCustomerSaving(true);
     try {
       const payload = {
@@ -1130,15 +1138,13 @@ const PosSales = () => {
         name,
         dateOfBirth: quickCustomer.dateOfBirth || null,
         billingName: quickCustomer.billingName || null,
-        cardNo: quickCustomer.cardNo || null,
+        loyaltyCardNumber: String(quickCustomer.cardNo || "").trim() || null,
         gstNo: quickCustomer.gstNo || null,
-        address: quickCustomer.address || null,
+        address: address || null,
         cityId: quickCustomer.cityId || null,
         stateId: quickCustomer.stateId || null,
         customerCategoryId: quickCustomer.customerCategoryId || null,
-        sectionReligion: quickCustomer.sectionReligion || null,
         emailId: quickCustomer.emailId || null,
-        areaId: quickCustomer.areaId || null,
         active: true,
       };
       const res = await api.post("/customers", payload);
@@ -1150,17 +1156,16 @@ const PosSales = () => {
         mobileNo: createdCustomer?.mobile_no || mobileNo,
         dateOfBirth: createdCustomer?.date_of_birth || quickCustomer.dateOfBirth || "",
         billingName: createdCustomer?.billing_name || quickCustomer.billingName || "",
-        cardNo: createdCustomer?.card_no || quickCustomer.cardNo || "",
+        cardNo: createdCustomer?.loyalty_card_number || quickCustomer.cardNo || "",
         gstId: createdCustomer?.gst_id ? String(createdCustomer.gst_id) : "",
-        address: createdCustomer?.address || quickCustomer.address || "",
+        address: createdCustomer?.address || address || "",
         cityId: createdCustomer?.city_id ? String(createdCustomer.city_id) : quickCustomer.cityId || "",
         stateId: createdCustomer?.state_id ? String(createdCustomer.state_id) : quickCustomer.stateId || "",
         customerCategoryId: createdCustomer?.customer_category_id
           ? String(createdCustomer.customer_category_id)
           : quickCustomer.customerCategoryId || "",
         emailId: createdCustomer?.email_id || quickCustomer.emailId || "",
-        areaId: createdCustomer?.area_id ? String(createdCustomer.area_id) : quickCustomer.areaId || "",
-        sectionReligion: createdCustomer?.section_religion || quickCustomer.sectionReligion || "",
+        areaId: quickCustomer.areaId || "",
       });
       setQuickCustomerDialogOpen(false);
       setQuickCustomer({ ...blankQuickCustomer });
@@ -2083,6 +2088,7 @@ const PosSales = () => {
             }
           : null,
       isCredit: creditEnabled,
+      remarks: creditEnabled ? String(creditRemarks || "").trim() || null : null,
       igst: igstEnabled,
       placeOfSupplyStateId: igstEnabled ? placeOfSupplyStateId || null : null,
       addnlLines: sanitizedAddnlLines,
@@ -2217,6 +2223,7 @@ const PosSales = () => {
       storePhone: companyInfo.storePhone,
       storeGstNo: companyInfo.storeGstNo,
       storeDetails: companyInfo,
+      ...saleInvoiceDetails(savedSale),
       billNo: displayBillNo,
       billBarcode: displayBillNo,
       dateTime: saleAt,
@@ -2249,6 +2256,7 @@ const PosSales = () => {
       generalYouSavedVisible: Boolean(receiptCustomization.generalFields?.youSaved?.visible),
       loyalty: savedSale?.loyalty || null, // points redeemed / earned / balance (sale response)
       vouchers: savedSale?.vouchers || [], // gift vouchers, credit notes and coupons the bill used (sale response)
+      couponsIssued: savedSale?.coupons_issued || [], // coupons the bill earned (sale response), printed at the foot of the receipt
       footerNote: commonSalesMan ? `Salesman: ${commonSalesMan}` : "",
       message: receiptCustomization.thankYouMessage || DEFAULT_SALES_RECEIPT_MESSAGE,
       billCodeMarkup: await buildReceiptCodeMarkupAsync(displayBillNo, receiptCustomization, "bill"),
@@ -2307,79 +2315,13 @@ const PosSales = () => {
       const receiptCustomization = loadSalesReceiptCustomization(authUser?.company_id || "default");
       const companyInfo = await fetchReceiptCompanyInfo(getReceiptCompanyId(saved, { company_id: authUser?.company_id }));
       const savedBillNo = saved.bill_no ?? billNo;
-      const displayBillNo = getPosBillBarcodeValue(savedBillNo);
 
-      const receiptItems = items.map((item) => {
-        const qty = Math.max(0, toNum(item.quantity, 0));
-        const rate = Math.max(0, toNum(item.selling_price, 0));
-        const taxPerc = Math.max(0, toNum(item.tax_rate, 0));
-        const discountAmount = Math.max(0, toNum(item.discount, 0));
-        const amount = round2(toNum(item.subtotal, qty * rate - discountAmount));
-        const baseAmount = taxPerc > 0 ? round2(amount / (1 + taxPerc / 100)) : amount;
-        const taxAmount = round2(toNum(item.tax_amount, amount - baseAmount));
-
-        return {
-          name: String(item.product?.name || item.barcode?.product_name || "-").trim(),
-          qty,
-          rate,
-          taxPerc,
-          taxName: item.tax_name || "",
-          taxType: item.tax_type || "",
-          baseAmount,
-          taxAmount,
-          discountAmount,
-          amount,
-          code: item.barcode?.barcode || item.product?.barcode || "",
-          hsnCode: item.product?.hsn_code || "",
-        };
-      });
-
-      const storeName =
-        requireReceiptStoreName(companyInfo);
-
-      const receiptData = {
-        storeName,
-        storeAddress: companyInfo.storeAddress,
-        storePhone: companyInfo.storePhone,
-        storeGstNo: companyInfo.storeGstNo,
-        storeDetails: companyInfo,
-        billNo: displayBillNo,
-        billBarcode: displayBillNo,
-        dateTime: saved.sale_date || new Date().toISOString(),
-        cashierName: String(saved.user?.name || authUser?.name || authUser?.email || "").trim(),
-        counterName: String(authUser?.counter_name || "").trim(),
+      const receiptData = await buildSimplePosSaleReceiptData(saved, {
+        authUser: { name: saved.user?.name || saved.user_name || authUser?.name || authUser?.email, counter_name: saved.counter_name || authUser?.counter_name },
         customerName: String(saved.customer?.name || "").trim() || WALKING_CUSTOMER_NAME,
-        paperSize: getSalesReceiptPaperSize(receiptCustomization.receiptWidthInches),
-        items: receiptItems,
-        billAmount: round2(toNum(saved.subtotal, 0)),
-        discountAmount: round2(toNum(saved.discount_amount, 0)),
-        taxAmount: round2(toNum(saved.tax_amount, 0)),
-        returnAdjustment: 0,
-        refundAmount: 0,
-        appliedReturnNo: "",
-        returnItems: [],
-        total: round2(toNum(saved.grand_total, 0)),
-        paidAmount: round2(toNum(saved.paid_amount, 0)),
-        receivedAmount: round2(toNum(saved.paid_amount, 0)),
-        balanceAmount: Math.max(0, round2(toNum(saved.grand_total, 0) - toNum(saved.paid_amount, 0))),
-        changeAmount: round2(toNum(saved.change_amount, 0)),
-        paymentMethod: String(saved.payment_mode || "Cash").trim(),
-        generalTaxVisible: Boolean(receiptCustomization.generalFields?.tax?.visible),
-        generalPaidVisible: Boolean(receiptCustomization.generalFields?.paid?.visible),
-        generalReceivedVisible: Boolean(receiptCustomization.generalFields?.receivedAmount?.visible),
-        generalBalanceVisible: Boolean(receiptCustomization.generalFields?.balanceAmt?.visible),
-        generalYouSavedVisible: Boolean(receiptCustomization.generalFields?.youSaved?.visible),
-        loyalty: saved?.loyalty || null, // points redeemed / earned / balance (sale response)
-        vouchers: saved?.vouchers || [], // gift vouchers, credit notes and coupons the bill used (sale response)
-        footerNote: "",
-        message: receiptCustomization.thankYouMessage || DEFAULT_SALES_RECEIPT_MESSAGE,
-        billCodeMarkup: await buildReceiptCodeMarkupAsync(displayBillNo, receiptCustomization, "bill"),
-        paymentQrMarkup: await buildPaymentQrMarkup(receiptCustomization, {
-          billAmount: round2(toNum(saved.grand_total, 0)),
-          billNo: displayBillNo,
-          storeName,
-        }),
-      };
+        receiptCustomization,
+        companyInfo,
+      });
 
       const html = buildPosSaleReceiptHtml(receiptData, receiptCustomization);
       await downloadHtmlAsPdf(html, `pos-sale-${savedBillNo}.pdf`, { paperSize: receiptData.paperSize });
@@ -3328,12 +3270,6 @@ const PosSales = () => {
                 </Button>
               ) : null}
             </>
-          )}
-          {showSearchPage && (
-            <UploadImportButton
-              endpoint="/pos-sales/bulk"
-              fieldConfig={POS_SALE_IMPORT_CONFIG}
-            />
           )}
           <Button
             onClick={showSearchPage ? () => setShowSearchPage(false) : openSearchPage}

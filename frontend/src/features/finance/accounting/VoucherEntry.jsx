@@ -7,6 +7,7 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 import api from "@/shared/api/apiClient";
 import SearchableSelect from "@/shared/components/SearchableSelect";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
+import { useReportUnsavedForm } from "@/shared/layout/posFocus";
 import { DateFilters, FinanceReportLayout } from "./components/FinanceReportLayout";
 import { VOUCHER_TYPES, errorText, money, today, useFinanceReport, voucherTotals } from "./utils/financeUtils";
 
@@ -22,6 +23,12 @@ const blankVoucher = () => ({ id: null, voucher_type: "payment", voucher_date: t
 /** Finance > Voucher Entry: payments, receipts, journals and contras entered by hand, and the list of them. */
 export default function VoucherEntry() {
   const [voucher, setVoucher] = useState(blankVoucher);
+  const markUnchanged = useReportUnsavedForm("this voucher", voucher);
+  // A new blank voucher, or a saved one opened for a change: nothing typed yet.
+  const open = next => {
+    markUnchanged();
+    setVoucher(next);
+  };
   const [saving, setSaving] = useState(false);
   const [range, setRange] = useState({ from: today(), to: today() });
   const [deleting, setDeleting] = useState(null);
@@ -52,7 +59,7 @@ export default function VoucherEntry() {
     try {
       const res = voucher.id ? await api.put(`/accounting/vouchers/${voucher.id}`, payload) : await api.post("/accounting/vouchers", payload);
       toast.success(res.data?.message || "Voucher saved");
-      setVoucher(blankVoucher());
+      open(blankVoucher());
       void daybook.reload();
     } catch (err) {
       toast.error(errorText(err, "Could not save the voucher"));
@@ -61,7 +68,7 @@ export default function VoucherEntry() {
     }
   };
 
-  const edit = row => setVoucher({
+  const edit = row => open({
     id: row.id, voucher_type: row.voucher_type, voucher_date: row.voucher_date, reference_no: row.reference_no || "", narration: row.narration || "",
     lines: row.lines.map(line => ({ ...blankLine(), ledger_account_id: String(line.ledger_account_id), debit: line.debit || "", credit: line.credit || "" })),
   });
@@ -70,7 +77,7 @@ export default function VoucherEntry() {
     try {
       const res = await api.delete(`/accounting/vouchers/${deleting.id}`);
       toast.success(res.data?.message || "Voucher deleted");
-      if (voucher.id === deleting.id) setVoucher(blankVoucher());
+      if (voucher.id === deleting.id) open(blankVoucher());
       void daybook.reload();
     } catch (err) {
       toast.error(errorText(err, "Could not delete the voucher"));
@@ -91,11 +98,11 @@ export default function VoucherEntry() {
               slotProps={{ inputLabel: { shrink: true } }} sx={{ width: 160 }} />
             <TextField size="small" label="Reference (bill / cheque no.)" value={voucher.reference_no} onChange={event => set({ reference_no: event.target.value })}
               slotProps={{ htmlInput: { maxLength: 100 } }} sx={{ minWidth: 200 }} />
-            {voucher.id ? <Chip color="info" label="Editing a saved voucher" onDelete={() => setVoucher(blankVoucher())} /> : null}
+            {voucher.id ? <Chip color="info" label="Editing a saved voucher" onDelete={() => open(blankVoucher())} /> : null}
           </Stack>
           <Typography variant="body2" color="text.secondary">{TYPES[voucher.voucher_type]}</Typography>
           <Box sx={{ overflowX: "auto" }}>
-            <Table size="small">
+            <Table size="small" sx={{ minWidth: 620 }}>
               <TableHead>
                 <TableRow>
                   <TableCell sx={{ minWidth: 260 }}>Ledger</TableCell>
@@ -156,10 +163,10 @@ export default function VoucherEntry() {
             {manual.map(row => (
               <TableRow key={row.id}>
                 <TableCell sx={{ whiteSpace: "nowrap" }}>{row.voucher_date}</TableCell>
-                <TableCell sx={{ whiteSpace: "nowrap" }}>{row.voucher_no}<Typography variant="caption" display="block" color="text.secondary">{VOUCHER_TYPES[row.voucher_type]}</Typography></TableCell>
+                <TableCell sx={{ whiteSpace: "nowrap" }}>{row.voucher_no}<Typography variant="caption" component="div" color="text.secondary">{VOUCHER_TYPES[row.voucher_type]}</Typography></TableCell>
                 <TableCell>
                   {row.lines.map(line => `${line.debit ? "Dr" : "Cr"} ${line.account}`).join(" · ")}
-                  {row.narration ? <Typography variant="caption" display="block" color="text.secondary">{row.narration}</Typography> : null}
+                  {row.narration ? <Typography variant="caption" component="div" color="text.secondary">{row.narration}</Typography> : null}
                 </TableCell>
                 <TableCell align="right">{money(row.amount)}</TableCell>
                 <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>

@@ -104,7 +104,8 @@ const goodsDocument = (type, doc, company) => {
   const tax = round2(lines.reduce((s, l) => s + l.tax, 0));
   const extra = type === "dealer_return" && doc.dealer_invoice?.invoice_no
     ? `<div>Against invoice: <b>${esc(doc.dealer_invoice.bill_no || doc.dealer_invoice.invoice_no)}</b></div>`
-    : type === "customer_order" && doc.delivery_date ? `<div>Delivery by: <b>${esc(dateText(doc.delivery_date))}</b></div>` : "";
+    : type === "customer_order" && doc.delivery_date ? `<div>Delivery by: <b>${esc(dateText(doc.delivery_date))}</b></div>`
+      : type === "dealer_invoice" && doc.so_no ? `<div>SO No: <b>${esc(doc.so_no)}</b></div>` : "";
 
   const totals = [totalRow("Taxable value", subtotal), totalRow("GST", tax)];
   if (num(doc.other_charges)) totals.push(totalRow("Other charges", doc.other_charges));
@@ -116,6 +117,7 @@ const goodsDocument = (type, doc, company) => {
     if (type === "dealer_invoice") {
       totals.push(totalRow("Paid", doc.paid_amount));
       if (num(doc.returned)) totals.push(totalRow("Returned", doc.returned));
+      if (num(doc.credit_used)) totals.push(totalRow("Dealer credit used", doc.credit_used));
       totals.push(totalRow("Balance due", doc.balance, true));
     }
   }
@@ -141,7 +143,7 @@ ${String(doc.status).toUpperCase() === "CANCELLED" ? `<div style="margin-top:10p
 ${doc.notes ? `<div style="margin-top:8px;font-size:11px">Note: ${esc(doc.notes)}</div>` : ""}${signature(company)}`);
 };
 
-const partyOf = (doc) => {
+export const partyOf = (doc) => {
   const c = doc.customer || {};
   return { name: c.billing_name || doc.customer_name || c.name || "", address: c.address ? [c.address, c.city, c.pincode].filter(Boolean).join(", ") : "", phone: c.phone, gstin: c.gstin };
 };
@@ -181,6 +183,7 @@ export const salesDocument = (type, doc, info) => {
   if (type === "dealer_invoice") {
     totals.push(amount("Paid", doc.paid_amount));
     if (num(doc.returned)) totals.push(amount("Returned", doc.returned));
+    if (num(doc.credit_used)) totals.push(amount("Dealer Credit Used", doc.credit_used));
     totals.push(amount("Balance Due", doc.balance, "strong"));
   }
   const payments = type === "dealer_invoice" ? (doc.payments || []).map((p) => `${p.mode} ₹${money(p.amount)}${p.reference_no ? ` (${p.reference_no})` : ""}`).join(", ") : "";
@@ -192,6 +195,7 @@ export const salesDocument = (type, doc, info) => {
     partyLabel: isReturn ? "Credit To" : "Bill To",
     details: [
       ["Against Invoice", isReturn ? doc.dealer_invoice?.bill_no || doc.dealer_invoice?.invoice_no : ""],
+      ["SO No", type === "dealer_invoice" ? doc.so_no : ""],
       ["Delivery By", isOrder ? dateText(doc.delivery_date) : ""],
     ],
     lines: lines.map((l) => ({ name: l.name, detail: l.detail, code: l.code, hsn: l.hsn, qty: l.quantity, rate: l.price, discount: l.discount, taxable: l.taxable, gstRate: l.rate, gst: l.tax, total: l.total })),

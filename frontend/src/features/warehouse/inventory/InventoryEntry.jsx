@@ -1,5 +1,7 @@
 import { TYPE } from "@/shared/theme/typeScale";
 import PageHeader from "@/shared/components/PageHeader";
+import OpenFromDashboard from "@/features/warehouse/OpenFromDashboard";
+import { askBeforeLeaving, useReportUnsavedForm } from "@/shared/layout/posFocus";
 import useResetOnChange from "@/shared/hooks/useResetOnChange";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Save, Search, Plus, X, ArrowLeft, ChevronDown, Pencil, Trash2 } from "lucide-react";
@@ -805,6 +807,13 @@ const matchesItemFilter = (value, filterValue) => {
 
 // ─── Main Component ─────────────────────────────────────────────────────────
 
+// Rows an opened entry added to a list stay when the list itself arrives after them.
+const withAdded = (rows) => (known) => {
+  const list = Array.isArray(rows) ? rows : [];
+  const ids = new Set(list.map((row) => String(row.id)));
+  return [...list, ...(known || []).filter((row) => !ids.has(String(row.id)))];
+};
+
 const InventoryEntry = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -964,6 +973,7 @@ const InventoryEntry = () => {
   // Added items table
   const [items, setItems] = useState([]);
   const [editIndex, setEditIndex] = useState(null);
+  const markUnchanged = useReportUnsavedForm("this inventory entry", [attrs, currentItem, items]);
   const [itemFilters, setItemFilters] = useState(createDefaultItemFilters);
 
   useResetOnChange([queryEditEntryId], () => {
@@ -994,9 +1004,9 @@ const InventoryEntry = () => {
             api.get("/sizes"),
             api.get("/size-groups"),
           ]);
-        setProducts(prodRes.data.data || []);
-        setBrands(brandRes.data.data || []);
-        setTaxes(taxRes.data.data || taxRes.data || []);
+        setProducts(withAdded(prodRes.data.data));
+        setBrands(withAdded(brandRes.data.data));
+        setTaxes(withAdded(taxRes.data.data || taxRes.data));
         setPatterns(patternRes.data.data || []);
         setStyles(styleRes.data.data || []);
         setFits(fitRes.data.data || []);
@@ -1107,6 +1117,12 @@ const InventoryEntry = () => {
           return;
         }
 
+        // The lists hold the first 100 records: the entry's own product, brand and tax are added to them.
+        const addTo = (row) => (rows) => (row && !(rows || []).some((known) => String(known.id) === String(row.id)) ? [...(rows || []), row] : rows);
+        setProducts(addTo(entry.product));
+        setBrands(addTo(entry.brand));
+        setTaxes(addTo(entry.tax && { ...entry.tax, tax_percentage: entry.tax.tax_percentage ?? entry.tax.rate }));
+
         setHasTransportEntry(true);
         setLinkedTransportEntryId(entry.transport_entry_id || null);
         setSupplierName(entry.supplier?.name || entry.supplier_name || "");
@@ -1142,6 +1158,8 @@ const InventoryEntry = () => {
           weight: entry.weight || "",
           wastage: entry.wastage || "",
           workingCharge: entry.working_charge || "",
+          expMargin: entry.exp_margin || "",
+          sTax: entry.s_tax || "",
         }));
 
         const mappedItems = (entry.items || []).map((item, index) => {
@@ -1554,6 +1572,8 @@ const InventoryEntry = () => {
         weight: attrs.weight || null,
         wastage: attrs.wastage || null,
         workingCharge: attrs.workingCharge || null,
+        expMargin: attrs.expMargin || null,
+        sTax: attrs.sTax || null,
         items: items.map((item) => ({
           sNo: item.sNo,
           size: item.size,
@@ -1584,7 +1604,8 @@ const InventoryEntry = () => {
         }
       }
 
-      showToast("success", isEditMode ? "Inventory entry updated successfully!" : "Inventory entry saved successfully!");
+      markUnchanged();
+      showToast("success", isEditMode ? "Inventory entry updated." : "Inventory entry saved.");
       return true;
     } catch (err) {
       console.error("Save failed:", err);
@@ -1595,7 +1616,7 @@ const InventoryEntry = () => {
 
   const handleSave = async () => {
     if (!hasTransportEntry && !isEditMode) {
-      showToast("error", "Cannot save without a transport entry. Open this page from the workflow.");
+      showToast("error", "A transport entry is needed to save. Open the Warehouse Dashboard and choose one first.");
       return false;
     }
     if (!attrs.productId) {
@@ -1629,7 +1650,7 @@ const InventoryEntry = () => {
 
   const handleSaveAndNext = async () => {
     if (!hasTransportEntry && !isEditMode) {
-      showToast("error", "Cannot save without a transport entry. Open this page from the workflow.");
+      showToast("error", "A transport entry is needed to save. Open the Warehouse Dashboard and choose one first.");
       return;
     }
     if (!attrs.productId) {
@@ -1710,14 +1731,14 @@ const InventoryEntry = () => {
             </>
           )}
           <Button
-            onClick={() => navigate("/warehouse/inventory-entry/search")}
+            onClick={() => askBeforeLeaving(() => navigate("/warehouse/inventory-entry/search"))}
             className="glass-btn glass-btn-primary"
             sx={{ display: "flex", alignItems: "center" }}
           >
             <Search size={16} style={{marginRight: 4}} /> Search
           </Button>
           <Button
-            onClick={() => navigate("/warehouse")}
+            onClick={() => askBeforeLeaving(() => navigate("/warehouse"))}
             className="glass-btn glass-btn-secondary"
             sx={{ display: "flex", alignItems: "center" }}
           >
@@ -2286,7 +2307,7 @@ const InventoryEntry = () => {
                     {items.length === 0
                       ? hasTransportEntry
                         ? "No items added yet. Use the entry row above to add items."
-                        : "Open this page from the warehouse workflow to add inventory items."
+                        : <OpenFromDashboard>Items are entered for a transport entry. Choose the entry in the Warehouse Dashboard first.</OpenFromDashboard>
                       : "No items match the current search."}
                   </Box>
                 ) : (

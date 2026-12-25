@@ -15,7 +15,6 @@ import { checkoutPaymentPayload } from "@/features/sales/pos/utils/checkoutPayme
 import { loyaltyRedeemPayload } from "@/features/sales/pos/utils/loyaltyRedeem";
 import { giftCreditPayload, giftCreditTotal } from "@/features/sales/pos/utils/giftCredit";
 import {
-  POS_OLD_SALE_IMPORT_CONFIG,
   mapCustomerRow,
   mapStockProduct,
   normalize,
@@ -27,10 +26,6 @@ import {
   formatMoney,
   formatEditableDecimal,
   formatQty,
-  formatReturnDocNo,
-  formatPosSaleBillNo,
-  parseBillNoFromInput,
-  isLikelySaleBillInput,
   barcodeMatchesReturnScan,
   STANDALONE_MAX_QTY,
   WALKING_CUSTOMER_NAME,
@@ -47,11 +42,13 @@ import { toast } from "react-toastify";
 import { useSelector } from "react-redux";
 import api from "@/shared/api/apiClient";
 import fetchAllRows from "@/shared/api/fetchAllRows";
-import { fetchReceiptCompanyInfo, requireReceiptStoreName, getReceiptCompanyId } from "@/features/printing/utils/receiptCompanyInfo";
+import { fetchReceiptCompanyInfo, getReceiptCompanyId } from "@/features/printing/utils/receiptCompanyInfo";
+import { buildSimplePosReturnReceiptData } from "@/features/printing/utils/posSaleReceiptPrinter";
+import { formatReturnNo, formatSaleBillNo, isSaleBillInput } from "./utils/posBillNumbers";
+import { billLineMoney, returnLineMoney, returnSavedText, splitRefund } from "./utils/returnRefund";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
 import SearchableSelect from "@/shared/components/SearchableSelect";
-import UploadImportButton from "@/shared/components/UploadImportButton";
 import CounterAssignmentDialog from "./components/CounterAssignmentDialog";
 import { DiscountDialog } from "./components/PosSalesDialogs";
 import CashClosingDialog from "@/features/sales/settlement/CashClosingDialog";
@@ -61,9 +58,7 @@ import { Box, Stack, Typography, TextField, MenuItem, IconButton, Button, Table,
 
 
 import {
-  DEFAULT_SALES_RECEIPT_MESSAGE,
   getPosBillBarcodeValue,
-  getPosReturnBarcodeValue,
   loadSalesReceiptCustomization,
   fetchSalesReceiptCustomization,
   paymentDialogOn,
@@ -78,6 +73,12 @@ const { onFetchGroupSummaries: fetchPosOldSaleGroupSummaries, onFetchGroupRows: 
 import { buildPosReturnReceiptHtml, buildPosSaleReceiptHtml } from "@/features/printing/utils/posReceiptHtml";
 import { lastScannedLineId, parseQuantityShortcut } from "@/features/sales/pos/utils/quantityShortcut";
 import { repriceLines, specialPrice, useCustomerPrices } from "./utils/customerPrices";
+
+// One line of the bill, or without a bill one size and label of a product.
+const sameReturnLine = (a, b) =>
+  a.saleItemId || b.saleItemId
+    ? a.saleItemId === b.saleItemId
+    : a.productId === b.productId && a.variantId === b.variantId && a.barcodeId === b.barcodeId;
 
 // mobileNo previously read r.mobile_no, a field the /customers API never actually returns (the
 // real column/response key is `phone`) -- phone lookup on this page never matched anything at all,
@@ -127,8 +128,8 @@ const LegacyPos = () => {
   const [approvalRequirement, setApprovalRequirement] = useState(null);
   const [brands, setBrands] = useState([]); // [{ id, name }]
   const [customers, setCustomers] = useState([]);
-  const [billNo, setBillNo] = useState(1);
-  const [nextReturnNo, setNextReturnNo] = useState(1);
+  const [billNo, setBillNo] = useState("");
+  const [nextReturnNo, setNextReturnNo] = useState("");
 
   // right panel
   const [rightTab, setRightTab] = useState("products"); // products | brands
@@ -272,15 +273,15 @@ const LegacyPos = () => {
   const loadNextBillNo = useCallback(async () => {
     try {
       const res = await api.get("/pos-old-sales/next-bill-no");
-      setBillNo(toNum(res.data?.data?.billNo, 1));
-    } catch { setBillNo(1); }
+      setBillNo(res.data?.data?.billNo || "");
+    } catch { setBillNo(""); }
   }, []);
 
   const loadNextReturnNo = useCallback(async () => {
     try {
       const res = await api.get("/pos-returns/next-return-no");
-      setNextReturnNo(toNum(res.data?.data?.returnNo, 1));
-    } catch { setNextReturnNo(1); }
+      setNextReturnNo(typeof res.data?.data === "string" ? res.data.data : "");
+    } catch { setNextReturnNo(""); }
   }, []);
 
   useEffect(() => {
@@ -293,11 +294,7 @@ const LegacyPos = () => {
     return () => { m = false; };
   }, [loadMasterData, loadNextBillNo, loadNextReturnNo]);
 
-  const posOldReturnPendingDocNo = useMemo(() => {
-    if (!returnSourceSale) return "";
-    const prefix = returnSourceSale.sourceBillSaleType === "pos_old_sale" ? "RO" : "RR";
-    return formatReturnDocNo(nextReturnNo, prefix);
-  }, [nextReturnNo, returnSourceSale]);
+  const posOldReturnPendingDocNo = returnSourceSale ? formatReturnNo(nextReturnNo) : "";
 
   /* ─── cart calculations ─── */
   const usedQtyByBarcode = useMemo(() => {
@@ -323,7 +320,7 @@ const LegacyPos = () => {
         const discPerc = isExchangeReturnLine(line) ? 0 : Math.max(0, toNum(line.discPerc, 0));
         const discAmt = isExchangeReturnLine(line) ? 0 : Math.max(0, toNum(line.discAmt, 0));
         const total = isExchangeReturnLine(line)
-          ? -round2(qty * price)
+          ? -returnLineMoney(line, qty).refund
           : round2(Math.max(qty * price - discAmt, 0));
         return { ...line, price, signedPrice, total, discPerc, discAmt };
       }),
@@ -1048,83 +1045,22 @@ const LegacyPos = () => {
 
     const receiptCustomization = loadSalesReceiptCustomization(authUser?.company_id || "default");
     const companyInfo = await fetchReceiptCompanyInfo(getReceiptCompanyId(savedReturn, { company_id: authUser?.company_id }));
-    const displayReturnNo = getPosReturnBarcodeValue(
-      savedReturn?.display_return_no || savedReturn?.return_no || savedReturn?.id
-    );
-    const sourceBillNo = savedReturn?.source_bill_no
-      ? getPosBillBarcodeValue(savedReturn.source_bill_no)
-      : "";
-    const receiptItems = (savedReturn.items || []).map((item) => {
-      const qty = Math.max(0, toNum(item.qty, 0));
-      const rate = Math.max(0, toNum(item.price ?? item.rate, 0));
-      const taxPerc = Math.max(0, toNum(item.tax_perc ?? item.taxPerc ?? item.tax, 0));
-      const discount = Math.max(0, toNum(item.discount, 0));
-      const subtotal = round2(qty * rate);
-      const taxAmount = round2((subtotal * taxPerc) / 100);
-      const amount = round2(
-        Math.abs(toNum(item.total ?? item.amount, 0)) || Math.max(subtotal + taxAmount - discount, 0)
-      );
-
-      return {
-        name: item.product_name || item.productName || item.barcode || "-",
-        qty,
-        rate,
-        taxPerc,
-        taxName: item.tax_name || item.taxName || "",
-        taxType: item.tax_type || item.taxType || "",
-        baseAmount: subtotal,
-        taxAmount,
-        discountAmount: discount,
-        amount,
-        code: item.barcode || "",
-      };
-    });
-
-    const receiptTotalDiscount = Math.max(0, toNum(savedReturn?.total_discount, 0));
-    const receiptNetAmount = round2(-Math.abs(toNum(savedReturn?.amount, 0)));
-    const reasonLabel =
-      String(printOpts.returnReasonLabel || savedReturn?.return_reason_name || "").trim() || "";
-
     const receiptData = {
+      ...(await buildSimplePosReturnReceiptData(savedReturn, {
+        cashierName: authUser?.name || authUser?.email || "POS",
+        counterName: savedReturn.counter_name || authUser?.counter_name,
+        receiptCustomization,
+        companyInfo,
+      })),
       receiptCustomization,
-      storeName:
-        requireReceiptStoreName(companyInfo),
-      storeAddress: companyInfo.storeAddress,
-      storePhone: companyInfo.storePhone,
-      storeGstNo: companyInfo.storeGstNo,
-      billNo: displayReturnNo,
-      billBarcode: displayReturnNo,
-      dateTime: savedReturn?.return_at || new Date().toISOString(),
-      cashierName: String(authUser?.name || authUser?.email || "POS").trim(),
-      counterName: String(authUser?.counter_name || savedReturn?.counter_name || "").trim(),
-      customerName:
-        String(savedReturn?.customer_name || savedReturn?.customer?.name || "").trim()
-        || "Walking customer",
-      returnReason: reasonLabel,
-      sourceBillNo,
-      items: receiptItems,
-      billAmount: round2(receiptNetAmount - receiptTotalDiscount),
-      discountAmount: receiptTotalDiscount,
-      taxAmount: round2(receiptItems.reduce((sum, item) => sum + toNum(item.taxAmount, 0), 0)),
-      total: receiptNetAmount,
-      paidAmount: 0,
-      receivedAmount: 0,
-      balanceAmount: 0,
-      paymentMethod: "Return",
-      generalTaxVisible: Boolean(receiptCustomization.generalFields?.tax?.visible),
-      generalPaidVisible: Boolean(receiptCustomization.generalFields?.paid?.visible),
-      generalReceivedVisible: Boolean(receiptCustomization.generalFields?.receivedAmount?.visible),
-      generalBalanceVisible: Boolean(receiptCustomization.generalFields?.balanceAmt?.visible),
-      generalYouSavedVisible: Boolean(receiptCustomization.generalFields?.youSaved?.visible),
-      message: receiptCustomization.thankYouMessage || DEFAULT_SALES_RECEIPT_MESSAGE,
-      returnCodeMarkup: await buildReceiptCodeMarkupAsync(displayReturnNo, receiptCustomization, "return"),
     };
+    receiptData.returnReason ||= String(printOpts.returnReasonLabel || "").trim();
     const html = buildPosReturnReceiptHtml(receiptData, receiptCustomization);
 
     const isReturnDirectPrint = receiptCustomization.printMode !== "browser";
     if (isReturnDirectPrint) {
       await queuePrintHtml(html, {
-        label: `POSOldReturn-${displayReturnNo}`,
+        label: `POSOldReturn-${receiptData.billNo}`,
         docType: "pos_return_receipt",
         copies: 1,
         companyId: authUser?.company_id,
@@ -1214,8 +1150,8 @@ const LegacyPos = () => {
       return;
     }
     if (cartWithTotals.length === 0) { toast.error("Add at least one product"); return; }
-    if (activeTab.isExchange) {
-      toast.error("Exchange checkout isn't available yet - please process the return and the new sale separately");
+    if (activeTab.isExchange && positiveCartLines.length === 0) {
+      toast.error("Add the new items the customer takes. For a return alone, use Return.");
       return;
     }
     const customerMobile = String(activeTab.customerMobile || "").trim();
@@ -1245,7 +1181,7 @@ const LegacyPos = () => {
 
     // With the payment dialog on, Save first asks how the bill is paid; an approval retry keeps that answer.
     const pay = payment || (approvalToken || approvalTokens ? lastPaymentRef.current : null);
-    if (paymentDialogMode && !pay) {
+    if (paymentDialogMode && !pay && (!activeTab.isExchange || totalAmount > 0)) {
       setCheckoutOpen(true);
       return;
     }
@@ -1277,8 +1213,11 @@ const LegacyPos = () => {
       ...(activeTab.isExchange
         ? {
             returnItems: exchangeReturnLines.map((l) => ({
-              productId: l.productId ?? l.stockId,
+              saleItemId: l.saleItemId ?? null,
+              productId: l.productId,
               variantId: l.variantId ?? null,
+              barcodeId: l.barcodeId ?? null,
+              barcode: l.barcode || null,
               qty: Math.max(0, toNum(l.qty, 0)),
               price: Math.max(0, toNum(l.price, 0)),
               tax: Math.max(0, toNum(l.tax, 0)),
@@ -1329,14 +1268,6 @@ const LegacyPos = () => {
         receiptCustomization,
         companyInfo,
         stockRows,
-        returnItems: exchangeReturnLines.map((line) => ({
-          name: line.productName || line.barcode || "-",
-          qty: Math.max(0, toNum(line.qty, 0)),
-          amount: Math.abs(toNum(line.total, 0)),
-          code: line.barcode || "",
-        })),
-        appliedReturnNo: activeTab.returnBillNo ? String(activeTab.returnBillNo) : "",
-        paymentMethod: activeTab.isExchange ? "Exchange" : "Cash",
         customerNameOverride: receiptCustomerName,
       }));
 
@@ -1403,81 +1334,16 @@ const LegacyPos = () => {
   /* ─── close register: the same Cash Closing as Sales > Cash Closing, for this till's counter ─── */
   const handleOpenCloseRegister = () => setShowCloseRegister(true);
 
-  const mapLookupSaleItemsToExchangeDraft = useCallback((items) => {
-    return (items || []).map((item, index) => {
-      const qty = Math.max(1, toInt(item.qty, 1));
-      return {
-        lineId: `exchange-draft-${item.id || index}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        stockId: null,
-        // The product and size the exchange returns to stock.
-        productId: item.productId ?? item.product_id ?? null,
-        variantId: item.variantId ?? item.variant_id ?? null,
-        barcode: item.barcode || "",
-        productName: item.productName || item.barcode || "-",
-        standaloneLine: false,
-        qty,
-        maxQty: qty,
-        originalQty: qty,
-        returnedQty: 0,
-        price: Math.max(0, toNum(item.price ?? item.total, 0)),
-        tax: 0,
-        cost: 0,
-        discount: 0,
-      };
-    });
-  }, []);
-
-  const applyExchangeLookupToDraft = useCallback(
-    (data) => {
-      if (!data?.items?.length) {
-        toast.error("No exchangeable lines found");
-        setReturnSourceSale(null);
-        setReturnCartDraft([]);
-        setReturnTemplateSnapshot([]);
-        return;
-      }
-
-      const saleType = String(data.saleType || "pos_sale");
-      const lines = mapLookupSaleItemsToExchangeDraft(data.items);
-      setReturnSourceSale({
-        id: data.saleId,
-        billNo: saleType === "pos_return" ? toInt(data.returnNo, data.saleId) : data.billNo,
-        customerId: "",
-        customerMode: "walking",
-        customerName: data.customerName || "",
-        customerMobile: "",
-        sourceBillSaleType: saleType,
-        exchangeDisplayBillNo: data.billNo,
-      });
-      setReturnTemplateSnapshot(lines.map((line) => ({ ...line })));
-      setReturnCartDraft(lines);
-      setReturnBillLookup("");
-      toast.success(
-        saleType === "pos_return"
-          ? `Return note ${data.billNo} loaded`
-          : `Bill ${formatPosSaleBillNo(data.billNo)} loaded`
-      );
-      setTimeout(() => {
-        const wrap = returnReasonSelectWrapRef.current;
-        const trigger = wrap?.querySelector("[data-searchable-select-trigger]");
-        if (trigger instanceof HTMLElement) {
-          trigger.focus();
-          trigger.click();
-        }
-      }, 0);
-    },
-    [mapLookupSaleItemsToExchangeDraft]
-  );
-
   const mapReturnApiItemsToCartLines = useCallback((items, options = {}) => {
     const isStandalone = options.standalone === true;
     return (items || []).map((item) => {
       const maxQty = isStandalone ? STANDALONE_MAX_QTY : Math.max(1, toInt(item.maxQty, 1));
       return {
-        lineId: `${item.barcodeId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        stockId: item.barcodeId,
+        lineId: `${item.saleItemId ?? item.productId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        stockId: item.productId,
         productId: item.productId ?? null,
         variantId: item.variantId ?? null,
+        barcodeId: item.barcodeId ?? null,
         barcode: item.barcode || "",
         productName: item.productName || "",
         standaloneLine: isStandalone,
@@ -1488,7 +1354,7 @@ const LegacyPos = () => {
         price: Math.max(0, toNum(item.price, 0)),
         tax: Math.max(0, toNum(item.tax, 0)),
         cost: Math.max(0, toNum(item.cost, 0)),
-        discount: isStandalone ? 0 : Math.max(0, toNum(item.discount, 0)),
+        ...(isStandalone ? {} : billLineMoney(item)),
       };
     });
   }, []);
@@ -1502,7 +1368,7 @@ const LegacyPos = () => {
       setReturnCartDraft((cartPrev) => {
         const next = [...cartPrev];
         for (const nl of nextCartLines) {
-          const idx = next.findIndex((l) => String(l.stockId) === String(nl.stockId));
+          const idx = next.findIndex((l) => sameReturnLine(l, nl));
           if (idx >= 0) {
             const existing = next[idx];
             const cap = nl.maxQty;
@@ -1562,13 +1428,13 @@ const LegacyPos = () => {
           customerMode: data.customerMode || "walking",
           customerName: data.customerName || "",
           customerMobile: data.customerMobile || "",
-          sourceBillSaleType: data.sourceBillSaleType || "pos_sale",
+          dueAmount: Math.max(0, toNum(data.dueAmount, 0)),
         });
         const lines = mapReturnApiItemsToCartLines(data.items);
         setReturnTemplateSnapshot(lines.map((l) => ({ ...l })));
         setReturnCartDraft(lines);
         setReturnBillLookup("");
-        toast.success(successMsg || `Bill ${formatPosSaleBillNo(data.billNo)} loaded`);
+        toast.success(successMsg || `Bill ${formatSaleBillNo(data.billNo)} loaded`);
         setTimeout(() => {
           const wrap = returnReasonSelectWrapRef.current;
           const trigger = wrap?.querySelector("[data-searchable-select-trigger]");
@@ -1581,12 +1447,11 @@ const LegacyPos = () => {
 
       setLoadingReturnBill(true);
       try {
-        if (isLikelySaleBillInput(trimmed)) {
-          const billNum = parseBillNoFromInput(trimmed);
-          if (billNum === null || billNum < 1) {
-            toast.error("Enter bill number (e.g. SB/1 or 1)");
-            return;
-          }
+        if (/^(rr|ro)\//i.test(trimmed)) {
+          toast.error("This is a return note. Enter the bill number or scan the product. To pay with a return note, scan it on POS Sales.");
+          return;
+        }
+        if (isSaleBillInput(trimmed)) {
           try {
             const res = await api.get("/pos-returns/source-bill", { params: { billNo: trimmed } });
             applySourceBillPayload(res.data?.data, null);
@@ -1642,35 +1507,6 @@ const LegacyPos = () => {
     [mapReturnApiItemsToCartLines, mergeStandaloneIntoReturnDraft, returnSourceSale]
   );
 
-  const loadExchangeEntryFromInput = useCallback(
-    async (rawInput) => {
-      const trimmed = String(rawInput || "").trim();
-      if (!trimmed) {
-        toast.error("Enter return note, bill number, or product barcode");
-        return;
-      }
-
-      if (/^(rr|ro)\//i.test(trimmed)) {
-        setLoadingReturnBill(true);
-        try {
-          const res = await api.get("/pos-old-sales/lookup-sale", { params: { saleNo: trimmed } });
-          applyExchangeLookupToDraft(res.data?.data || null);
-        } catch (err) {
-          toast.error(err?.response?.data?.message || "Return note not found");
-          setReturnSourceSale(null);
-          setReturnCartDraft([]);
-          setReturnTemplateSnapshot([]);
-        } finally {
-          setLoadingReturnBill(false);
-        }
-        return;
-      }
-
-      await loadReturnEntryFromInput(trimmed);
-    },
-    [applyExchangeLookupToDraft, loadReturnEntryFromInput]
-  );
-
   const handleReturnDraftQtyChange = useCallback((lineId, rawValue) => {
     const enteredQty = Math.max(0, toInt(rawValue, 0));
     setReturnCartDraft((prev) =>
@@ -1687,7 +1523,7 @@ const LegacyPos = () => {
   }, []);
 
   const submitReturnFromPosOldDialog = useCallback(
-    async ({ shouldPrint }) => {
+    async ({ shouldPrint, approvalToken }) => {
       const isStandalone = returnSourceSale?.standalone === true;
       if (!returnSourceSale) {
         toast.error("Load a bill or scan a product first");
@@ -1716,16 +1552,18 @@ const LegacyPos = () => {
         returnReasonName: reasonLabel || null,
         ...(isStandalone ? { standalone: true } : { sourcePosSaleId: returnSourceSale.id, sourceBillNo: returnSourceSale.billNo }),
         returnAt: new Date().toISOString(),
+        ...(typeof approvalToken === "string" ? { approvalToken } : {}),
         items: activeLines.map((line) => ({
-          barcodeId: line.stockId,
+          saleItemId: line.saleItemId ?? null,
+          productId: line.productId,
+          variantId: line.variantId ?? null,
+          barcodeId: line.barcodeId ?? null,
           barcode: line.barcode,
           productName: line.productName,
           qty: toInt(line.qty, 0),
           maxQty: line.maxQty,
           price: line.price,
           tax: line.tax,
-          cost: line.cost,
-          discount: line.discount,
         })),
       };
 
@@ -1733,9 +1571,7 @@ const LegacyPos = () => {
       try {
         const res = await api.post("/pos-returns", payload);
         const data = res.data?.data;
-        toast.success(
-          `Return saved${data?.display_return_no ? ` (${data.display_return_no})` : ""}. Rs.${formatMoney(Math.abs(toNum(data?.amount, 0)))}`
-        );
+        toast.success(returnSavedText(data, formatMoney));
         if (shouldPrint) {
           try { await handlePrintReturnReceipt(data, { returnReasonLabel: reasonLabel }); }
           catch (error) { toast.error(`Return saved, but receipt was not printed. ${error.message || "Please retry printing."}`); }
@@ -1750,6 +1586,10 @@ const LegacyPos = () => {
         setReturnScanInput("");
         await Promise.all([loadMasterData(), loadNextReturnNo()]);
       } catch (err) {
+        if (isApprovalRequired(err)) {
+          setApprovalRequirement({ ...approvalRequirementFrom(err), returnRetry: { shouldPrint } });
+          return;
+        }
         toast.error(err?.response?.data?.message || "Failed to save return");
       } finally {
         setReturnSaving(false);
@@ -1768,7 +1608,7 @@ const LegacyPos = () => {
 
   const bumpReturnScanQty = useCallback((matchLine) => {
     setReturnCartDraft((prev) => {
-      const idx = prev.findIndex((l) => String(l.stockId) === String(matchLine.stockId));
+      const idx = prev.findIndex((l) => sameReturnLine(l, matchLine));
       if (idx >= 0) {
         const line = prev[idx];
         const cap = line.standaloneLine ? STANDALONE_MAX_QTY : Math.max(1, toInt(line.maxQty, 1));
@@ -1779,7 +1619,7 @@ const LegacyPos = () => {
         ...prev,
         {
           ...matchLine,
-          lineId: `${matchLine.stockId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          lineId: `${matchLine.saleItemId ?? matchLine.productId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           qty: 1,
         },
       ];
@@ -1852,21 +1692,17 @@ const LegacyPos = () => {
     let totalQty = 0;
     returnCartDraft.forEach((line) => {
       const qty = Math.max(0, toInt(line.qty, 0));
-      const price = Math.max(0, toNum(line.price, 0));
-      const tax = Math.max(0, toNum(line.tax, 0));
-      const discount = Math.max(0, toNum(line.discount, 0));
-      const subtotal = qty * price;
-      const taxAmount = (subtotal * tax) / 100;
-      const rawTotal = Math.max(subtotal + taxAmount - discount, 0);
-      amount += -rawTotal;
+      amount -= returnLineMoney(line, qty).refund;
       totalQty += qty;
     });
     return { amount: round2(amount), totalQty };
   }, [returnCartDraft]);
+  // Goods of a bill that is not fully paid come off what the customer owes first; only the rest is paid back.
+  const returnRefund = splitRefund(returnDraftSummary.amount, returnSourceSale?.dueAmount);
 
   const applyExchangeFromDraft = useCallback(() => {
     if (!returnSourceSale) {
-      toast.error("Load a bill, return note, or scan a product first");
+      toast.error("Load a bill or scan a product first");
       return;
     }
     const activeLines = returnCartDraft.filter((line) => toInt(line.qty, 0) > 0);
@@ -1883,32 +1719,21 @@ const LegacyPos = () => {
       const qty = Math.max(0, toInt(line.qty, 0));
       const price = Math.max(0, toNum(line.price, 0));
       return {
-        lineId: `exchange-return-${returnSourceSale.id || "draft"}-${line.stockId || index}-${Date.now()}`,
-        stockId: line.stockId,
-        productId: line.productId ?? line.stockId ?? null,
-        variantId: line.variantId ?? null,
+        ...line, // Its place on the bill and what was paid for it, so the credit is what the server gives.
+        lineId: `exchange-return-${returnSourceSale.id || "draft"}-${line.productId || index}-${Date.now()}`,
         barcode: line.barcode || "",
         productName: line.productName || line.barcode || "-",
         mrp: price,
         price,
         tax: Math.max(0, toNum(line.tax, 0)),
         qty,
-        maxQty: qty,
         discPerc: 0,
         discAmt: 0,
         isExchangeReturn: true,
       };
     });
     const returnAmount = round2(
-      activeLines.reduce((sum, line) => {
-        const qty = Math.max(0, toInt(line.qty, 0));
-        const price = Math.max(0, toNum(line.price, 0));
-        const tax = Math.max(0, toNum(line.tax, 0));
-        const discount = Math.max(0, toNum(line.discount, 0));
-        const subtotal = qty * price;
-        const taxAmount = (subtotal * tax) / 100;
-        return sum + Math.max(subtotal + taxAmount - discount, 0);
-      }, 0)
+      activeLines.reduce((sum, line) => sum + returnLineMoney(line, toInt(line.qty, 0)).refund, 0)
     );
 
     setTabs((prev) =>
@@ -1918,8 +1743,8 @@ const LegacyPos = () => {
         return {
           ...tab,
           returnSaleId: returnSourceSale.id,
-          returnBillNo: returnSourceSale.exchangeDisplayBillNo || returnSourceSale.billNo,
-          returnSaleType: returnSourceSale.sourceBillSaleType || "pos_sale",
+          returnBillNo: returnSourceSale.billNo,
+          returnSaleType: "pos_sale",
           returnAmount,
           isExchange: true,
           returnReasonId: selectedReturnReasonId || null,
@@ -1987,36 +1812,15 @@ const LegacyPos = () => {
 
       try {
         const bcRes = await api.get("/pos-returns/return-product-barcode", { params: { barcode: raw } });
+        // Another label of a product on this bill: its size decides the line, or the product when the bill has it once.
         const row = bcRes.data?.data?.items?.[0];
-        const bid = row?.barcodeId ?? row?.stockId;
-        if (bid) {
-          const tpl = returnTemplateSnapshot.find((t) => String(t.stockId) === String(bid));
-          if (tpl) {
-            bumpReturnScanQty(tpl);
-            return;
-          }
-          toast.error("Barcode not on this bill");
+        const ofProduct = returnTemplateSnapshot.filter((t) => row && String(t.productId) === String(row.productId));
+        const ofSize = row?.variantId ? ofProduct.filter((t) => String(t.variantId) === String(row.variantId)) : ofProduct;
+        if (ofSize.length === 1) {
+          bumpReturnScanQty(ofSize[0]);
           return;
         }
-      } catch {
-        /* fall through to bill-scoped sale lookup */
-      }
-
-      try {
-        const res = await api.get("/pos-returns/source-by-barcode", { params: { barcode: raw } });
-        const data = res.data?.data;
-        const row = data?.items?.[0];
-        if (
-          row
-          && toInt(data.billNo, -999) === toInt(returnSourceSale.billNo, -998)
-        ) {
-          const mapped = mapReturnApiItemsToCartLines([row])[0];
-          if (mapped) {
-            bumpReturnScanQty(mapped);
-            return;
-          }
-        }
-        toast.error("Barcode not on this bill");
+        toast.error(ofSize.length > 1 ? "This product is on the bill more than once. Set the quantity on its line." : "Barcode not on this bill");
       } catch (err) {
         toast.error(err?.response?.data?.message || "Product barcode not found in this store");
       }
@@ -2334,7 +2138,6 @@ const LegacyPos = () => {
                       receiptCustomization,
                       companyInfo,
                       stockRows,
-                      paymentMethod: sale?.is_exchange ? "Exchange" : "Cash",
                     }));
                   } catch (err) {
                     toast.error(err?.response?.data?.message || "No previous sale found");
@@ -2350,12 +2153,6 @@ const LegacyPos = () => {
                 Close
               </Button>
             </>
-          )}
-          {showSearchPage && (
-            <UploadImportButton
-              endpoint="/pos-old-sales/bulk"
-              fieldConfig={POS_OLD_SALE_IMPORT_CONFIG}
-            />
           )}
           <Button
             onClick={showSearchPage ? () => setShowSearchPage(false) : openSearchPage}
@@ -2386,7 +2183,7 @@ const LegacyPos = () => {
               size="small"
               sx={{ width: 176, "& .MuiInputBase-input": { fontSize: 12.25, py: 0.75 } }}
             >
-              <MenuItem value="walking">WalkinCustomer</MenuItem>
+              <MenuItem value="walking">Walk-in Customer</MenuItem>
               <MenuItem value="existing">Existing Customer</MenuItem>
               <MenuItem value="new">New Customer</MenuItem>
             </TextField>
@@ -2449,7 +2246,7 @@ const LegacyPos = () => {
                 value={barcodeInput}
                 onChange={(e) => setBarcodeInput(e.target.value)}
                 onKeyDown={handleBarcodeSubmit}
-                placeholder="Barcode_Product_Name"
+                placeholder="Barcode or product name"
                 // Enter here is a scan or the D shortcut; the layout's Enter-to-next-field must not
                 // also move focus away (to CANCEL F4 on an empty bill), so the next scan lands here.
                 slotProps={{ htmlInput: { "data-enter-ignore": "true" } }}
@@ -2590,7 +2387,7 @@ const LegacyPos = () => {
             {/* Row 1: Discount, SubTotal, Total, Balance */}
             <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 1.5, alignItems: "flex-end" }}>
               <Box>
-                <Typography component="label" sx={{ display: "block", fontSize: TYPE.label, fontWeight: 500, color: "text.secondary" }}>Discount_amt</Typography>
+                <Typography component="label" sx={{ display: "block", fontSize: TYPE.label, fontWeight: 500, color: "text.secondary" }}>Discount</Typography>
                 <Typography sx={{ fontSize: 12.25, fontWeight: 600, color: "text.primary" }}>{formatMoney(cartWithTotals.reduce((s, l) => s + l.discAmt, 0))}</Typography>
               </Box>
               <Box>
@@ -2989,6 +2786,9 @@ const LegacyPos = () => {
                   <>
                     <Box component="span" sx={{ color: "text.secondary" }}>{formatMoney(Math.abs(returnDraftSummary.amount))}</Box>
                     <Box component="span" sx={{ color: "text.secondary" }}>Qty: {returnDraftSummary.totalQty}</Box>
+                    {!showExchangeDialog && returnRefund.offDue > 0 ? (
+                      <Box component="span" sx={{ fontWeight: 600, color: "warning.dark" }}>{`Off what is owed: ${formatMoney(returnRefund.offDue)} · Pay back: ${formatMoney(returnRefund.payBack)}`}</Box>
+                    ) : null}
                   </>
                 ) : null}
               </Stack>
@@ -3006,19 +2806,11 @@ const LegacyPos = () => {
                     if (e.key === "Enter") {
                       e.preventDefault();
                       if (!loadingReturnBill) {
-                        if (showExchangeDialog) {
-                          loadExchangeEntryFromInput(e.target.value);
-                        } else {
-                          loadReturnEntryFromInput(e.target.value);
-                        }
+                        loadReturnEntryFromInput(e.target.value);
                       }
                     }
                   }}
-                  placeholder={
-                    showExchangeDialog
-                      ? "RR/12, SB/12, 12, or product barcode"
-                      : "SB/12, 12, or product barcode (same as POS Return)"
-                  }
+                  placeholder="Number on the bill (261225-0001, SB/12) or product barcode"
                   disabled={loadingReturnBill}
                   size="small"
                   fullWidth
@@ -3033,10 +2825,8 @@ const LegacyPos = () => {
                   value={
                     returnSourceSale
                       ? returnSourceSale.standalone
-                        ? "— (barcode / catalogue)"
-                        : showExchangeDialog && returnSourceSale.exchangeDisplayBillNo
-                          ? returnSourceSale.exchangeDisplayBillNo
-                          : formatPosSaleBillNo(returnSourceSale.billNo)
+                        ? "No bill (product scanned)"
+                        : formatSaleBillNo(returnSourceSale.billNo)
                       : ""
                   }
                   placeholder="Load a bill or scan a product first"
@@ -3112,12 +2902,7 @@ const LegacyPos = () => {
                       ) : (
                         returnCartDraft.map((line, idx) => {
                           const qty = Math.max(0, toInt(line.qty, 0));
-                          const price = Math.max(0, toNum(line.price, 0));
-                          const tax = Math.max(0, toNum(line.tax, 0));
-                          const discount = Math.max(0, toNum(line.discount, 0));
-                          const subtotal = qty * price;
-                          const taxAmount = (subtotal * tax) / 100;
-                          const lineTotal = round2(-Math.max(subtotal + taxAmount - discount, 0));
+                          const { refund, discount } = returnLineMoney(line, qty);
                           return (
                             <TableRow key={line.lineId} hover>
                               <TableCell sx={{ border: 1, borderColor: "divider", textAlign: "center", color: "text.primary" }}>{idx + 1}</TableCell>
@@ -3145,8 +2930,8 @@ const LegacyPos = () => {
                               </TableCell>
                               <TableCell sx={{ border: 1, borderColor: "divider", textAlign: "right", color: "text.primary" }}>{formatMoney(line.price)}</TableCell>
                               <TableCell sx={{ border: 1, borderColor: "divider", textAlign: "right", color: "text.primary" }}>{formatMoney(line.tax)}</TableCell>
-                              <TableCell sx={{ border: 1, borderColor: "divider", textAlign: "right", color: "text.primary" }}>{formatMoney(line.discount)}</TableCell>
-                              <TableCell sx={{ border: 1, borderColor: "divider", textAlign: "right", fontWeight: 500, color: "text.primary" }}>{formatMoney(lineTotal)}</TableCell>
+                              <TableCell sx={{ border: 1, borderColor: "divider", textAlign: "right", color: "text.primary" }}>{formatMoney(discount)}</TableCell>
+                              <TableCell sx={{ border: 1, borderColor: "divider", textAlign: "right", fontWeight: 500, color: "text.primary" }}>{formatMoney(-refund)}</TableCell>
                               <TableCell sx={{ border: 1, borderColor: "divider", textAlign: "center" }}>
                                 <IconButton
                                   type="button"
@@ -3205,7 +2990,13 @@ const LegacyPos = () => {
                         {returnSaving ? "Saving…" : "Save & Print"}
                       </Button>
                     </Stack>
-                  ) : null}
+                  ) : (
+                    <Stack direction="row" sx={{ justifyContent: "flex-end" }}>
+                      <Button type="button" onClick={applyExchangeFromDraft} className="glass-btn glass-btn-primary" sx={{ px: 2, py: 1 }}>
+                        Apply to bill
+                      </Button>
+                    </Stack>
+                  )}
                 </Stack>
               </Box>
             </Box>
@@ -3244,8 +3035,13 @@ const LegacyPos = () => {
           requirement={approvalRequirement}
           onClose={() => setApprovalRequirement(null)}
           onApproved={(token) => {
-            const action = approvalRequirement.action;
+            const { action, returnRetry } = approvalRequirement;
             setApprovalRequirement(null);
+            if (returnRetry) {
+              toast.success("Approved. Saving the return…");
+              void submitReturnFromPosOldDialog({ ...returnRetry, approvalToken: token });
+              return;
+            }
             toast.success("Approved. Saving the sale…");
             // A loyalty approval belongs to the redeemed points; the others keep the usual approvalToken.
             void handleSave(action === "loyalty_redeem" ? { approvalTokens: { loyalty_redeem: token } } : { approvalToken: token });

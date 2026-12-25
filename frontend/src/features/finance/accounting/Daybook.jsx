@@ -41,7 +41,7 @@ export default function Daybook() {
                     <b>{voucher.voucher_no}</b>{" "}
                     <Chip size="small" label={VOUCHER_TYPES[voucher.voucher_type] || voucher.voucher_type} sx={{ mx: 0.5 }} />
                     {voucher.automatic ? null : <Chip size="small" variant="outlined" label="Entered by hand" />}
-                    {voucher.narration ? <Typography variant="caption" display="block" color="text.secondary">{voucher.narration}{voucher.created_by_name ? ` · ${voucher.created_by_name}` : ""}</Typography> : null}
+                    {voucher.narration ? <Typography variant="caption" component="div" color="text.secondary">{voucher.narration}{voucher.created_by_name ? ` · ${voucher.created_by_name}` : ""}</Typography> : null}
                   </TableCell>
                 </TableRow>
                 {voucher.lines.map((line, index) => (

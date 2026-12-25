@@ -15,7 +15,7 @@ const Profile = () => {
   // Fallback data
   const userName = user?.name || "Guest User";
   const userEmail = user?.email || "guest@example.com";
-  const userPhone = user?.phone || "+00 000 000 0000";
+  const userPhone = user?.phone || "No phone number saved";
 
   return (
     <Box sx={{ height: "100%", minHeight: 0, display: "flex", flexDirection: "column", bgcolor: "background.default", color: "text.primary" }}>

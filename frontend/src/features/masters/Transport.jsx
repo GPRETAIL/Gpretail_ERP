@@ -18,7 +18,7 @@ import useStoreNameMap from "@/shared/hooks/useStoreNameMap";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
 
 // Matches config('pagination.resources.transports.groupable_columns') on the backend.
-const { onFetchGroupSummaries: fetchTransportGroupSummaries, onFetchGroupRows: fetchTransportGroupRows } =
+const { onFetchGroupSummaries: fetchTransportGroupSummaries, onFetchGroupRows: fetchTransportGroupRows, onFetchAllRows: fetchEveryTransport } =
   createGroupFetchers("/transports", { is_active: "is_active" });
 
 const TRANSPORT_IMPORT_CONFIG = {
@@ -218,6 +218,7 @@ const Transport = () => {
             onPreviousCursor={handleTransportPreviousCursor}
             onFetchGroupSummaries={fetchTransportGroupSummaries}
             onFetchGroupRows={fetchTransportGroupRows}
+            onExportRows={fetchEveryTransport}
             onLimitChange={(value) => {
               setLimit(value);
               setPage(1);

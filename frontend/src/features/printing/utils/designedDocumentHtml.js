@@ -1,4 +1,5 @@
 import { amountInWords } from "./amountInWords";
+import { slipQty as quantity } from "./slipValues";
 import { DOCUMENT_COLUMNS, TEMPLATE_COLORS, normalizeDocumentDesign, pageSetup } from "./documentDesign";
 
 /**
@@ -19,7 +20,6 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const money = (v) => num(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const rupees = (v) => `${num(v) < 0 ? "-" : ""}₹${money(Math.abs(num(v)))}`;
-const quantity = (v) => (Number.isInteger(num(v)) ? String(num(v)) : num(v).toFixed(3));
 const percent = (v) => `${Math.round(num(v) * 100) / 100}%`;
 const sum = (rows, key) => rows.reduce((total, row) => total + num(row[key]), 0);
 const when = (test, html) => (test ? html : "");

@@ -58,6 +58,11 @@ const toNumber = (value) => {
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
+/** A number on the right; without a number of digits a whole one is shown as it is, and part of a metre with up to 3. */
+const rightNumber = (digits) => (value) => (
+  <Box sx={{ textAlign: "right" }}>{value === null || value === undefined || value === "" ? "-" : toNumber(value).toLocaleString("en-IN", { minimumFractionDigits: digits ?? 0, maximumFractionDigits: digits ?? 3 })}</Box>
+);
+
 const round2 = (value) => Math.round(toNumber(value) * 100) / 100;
 
 const buildReportMeta = (key, title) => ({ key, title });
@@ -149,7 +154,7 @@ const buildPosSaleItemRows = async () => {
       const subtotal = round2(Math.max(qty * price - discount, 0));
       const total = round2(item?.subtotal ?? subtotal + taxAmount);
       const cost = Math.max(0, toNumber(item?.cost_price));
-      const gross = round2(cost * qty);
+      const gross = round2(price * qty);
       return {
         id: `${sale.id || saleIndex}-${itemIndex}`,
         sale_id: sale.id || null,
@@ -169,7 +174,7 @@ const buildPosSaleItemRows = async () => {
         discount,
         total,
         gross,
-        margin: round2(total - taxAmount - gross),
+        margin: round2(total - taxAmount - cost * qty),
       };
     })
   );
@@ -192,6 +197,9 @@ const buildApprovedSalesOnApprovalRows = async () => {
         total_discount: summary.discount,
         tax_amount: summary.tax,
         amount: round2(row?.amount),
+        // The columns read a bill's own fields: an approval has only the total and the discount of its lines.
+        grand_total: round2(row?.amount ?? row?.total_amount),
+        discount_amount: round2(getSaleItems(row).reduce((sum, item) => sum + toNumber(item?.discount), 0)),
         payment_mode: "Approval",
         report_status: "approved",
       };
@@ -493,6 +501,7 @@ const buildDayEndSettlementSummaryRows = async () => {
         counters: new Set(),
         cashiers: new Set(),
         opening_amount: 0,
+        expected_amount: 0,
         closing_amount: 0,
         difference: 0,
       });
@@ -500,9 +509,10 @@ const buildDayEndSettlementSummaryRows = async () => {
 
     const entry = grouped.get(key);
     entry.bill_count += 1;
-    entry.counters.add("-");
-    entry.cashiers.add(row?.user?.name || "-");
+    entry.counters.add(row?.counter?.name || row?.counter_id || "-");
+    entry.cashiers.add(row?.cashier?.name || row?.user?.name || "-");
     entry.opening_amount += round2(row?.opening_cash);
+    entry.expected_amount += round2(row?.expected_cash);
     entry.closing_amount += round2(row?.closing_cash);
     entry.difference += round2(row?.difference);
   });
@@ -513,6 +523,7 @@ const buildDayEndSettlementSummaryRows = async () => {
       counter_count: row.counters.size,
       cashier_count: row.cashiers.size,
       opening_amount: round2(row.opening_amount),
+      expected_amount: round2(row.expected_amount),
       closing_amount: round2(row.closing_amount),
       difference: round2(row.difference),
     }))
@@ -524,7 +535,7 @@ const buildCashierSettlementSummaryRows = async () => {
   const grouped = new Map();
 
   rows.forEach((row) => {
-    const key = String(row?.user?.name || "Unassigned");
+    const key = String(row?.cashier?.name || row?.user?.name || "Unassigned");
     if (!grouped.has(key)) {
       grouped.set(key, {
         id: key,
@@ -532,6 +543,7 @@ const buildCashierSettlementSummaryRows = async () => {
         bill_count: 0,
         counters: new Set(),
         opening_amount: 0,
+        expected_amount: 0,
         closing_amount: 0,
         difference: 0,
       });
@@ -539,8 +551,9 @@ const buildCashierSettlementSummaryRows = async () => {
 
     const entry = grouped.get(key);
     entry.bill_count += 1;
-    entry.counters.add("-");
+    entry.counters.add(row?.counter?.name || row?.counter_id || "-");
     entry.opening_amount += round2(row?.opening_cash);
+    entry.expected_amount += round2(row?.expected_cash);
     entry.closing_amount += round2(row?.closing_cash);
     entry.difference += round2(row?.difference);
   });
@@ -550,6 +563,7 @@ const buildCashierSettlementSummaryRows = async () => {
       ...row,
       counter_count: row.counters.size,
       opening_amount: round2(row.opening_amount),
+      expected_amount: round2(row.expected_amount),
       closing_amount: round2(row.closing_amount),
       difference: round2(row.difference),
     }))
@@ -614,7 +628,7 @@ const buildCustomerRows = async (inactiveOnly = false) => {
     .map((row) => ({
       ...row,
       customer_type: row?.customer_type || "-",
-      customer_category: row?.customerCategory?.name || "-",
+      customer_category: row?.customer_category_name || row?.customerCategory?.name || "-",
       city_name: row?.city || "-",
       state_name: row?.state || "-",
       mobile_no: row?.phone || "-",
@@ -766,7 +780,7 @@ const buildMyCustomerSalesRows = async () => {
     const normalizedCustomerName = String(customerName || "").trim().toLowerCase();
     const isWalkingCustomer =
       !customerId
-      && (normalizedCustomerName === "" || normalizedCustomerName === "walking customer");
+      && ["", "-", "walking customer", "walk-in customer"].includes(normalizedCustomerName);
     if (isWalkingCustomer) return;
     const fallbackCustomerKey = `${customerName || "Walking Customer"}__${customerMobile || "-"}`;
     const groupKey = String(customerId || fallbackCustomerKey || `customer_${index}`).trim();
@@ -1024,6 +1038,15 @@ const salesVsSettlementColumns = [
 
 const unsettledBillColumns = [
   { key: "bill_no", label: "Bill No", render: (_, row) => getSaleBillNo(row) },
+  {
+    key: "sale_at",
+    label: "Date",
+    valueGetter: (row) => getSaleDate(row),
+    render: (value) => formatDateTime(value),
+    searchValue: (row) => formatDateTime(getSaleDate(row)),
+  },
+  { key: "customer_name", label: "Customer", valueGetter: (row) => getSaleCustomerName(row) },
+  { key: "customer_mobile", label: "Mobile", valueGetter: (row) => getSaleCustomerMobile(row) },
   { key: "payment_mode", label: "Sale Type", render: (_, row) => (row?.is_credit ? "Credit" : row?.payment_mode || "-") },
   { key: "status", label: "Status" },
   {
@@ -1043,6 +1066,33 @@ const unsettledBillColumns = [
       <Box sx={{ textAlign: "right" }}>{Math.max(0, toNumber(row?.remaining_amount ?? (toNumber(row?.grand_total) - toNumber(row?.paid_amount)))).toFixed(2)}</Box>
     ),
   },
+];
+
+const cancelledSaleColumns = [
+  { key: "bill_no", label: "Bill No" },
+  { key: "sale_date", label: "Bill date", render: (value) => formatDateTime(value), searchValue: (row) => formatDateTime(row.sale_date) },
+  { key: "customer_name", label: "Customer" },
+  { key: "counter_name", label: "Counter" },
+  { key: "cashier", label: "Cashier" },
+  { key: "payment_mode", label: "Payment" },
+  { key: "total_qty", label: "Qty", render: rightNumber() },
+  { key: "discount_amount", label: "Discount", render: rightNumber(2) },
+  { key: "amount", label: "Amount", render: rightNumber(2) },
+  { key: "cancelled_at", label: "Cancelled on", render: (value) => formatDateTime(value), searchValue: (row) => formatDateTime(row.cancelled_at) },
+  { key: "cancelled_by", label: "Cancelled by" },
+];
+
+const creditCollectionColumns = [
+  { key: "received_at", label: "Received on", render: (value) => formatDateTime(value), searchValue: (row) => formatDateTime(row.received_at) },
+  { key: "bill_no", label: "Bill No" },
+  { key: "sale_date", label: "Bill date", render: (value) => formatDateTime(value), searchValue: (row) => formatDateTime(row.sale_date) },
+  { key: "customer_name", label: "Customer" },
+  { key: "customer_mobile", label: "Mobile" },
+  { key: "payment_mode", label: "Payment" },
+  { key: "reference_no", label: "Reference" },
+  { key: "received", label: "Received", render: rightNumber(2) },
+  { key: "bill_amount", label: "Bill amount", render: rightNumber(2) },
+  { key: "balance", label: "Still to pay", render: rightNumber(2) },
 ];
 
 const saleItemColumns = [
@@ -1181,6 +1231,26 @@ const daySummaryColumns = [
   },
 ];
 
+// Cash closings, one row for each day.
+const closingDayColumns = [
+  { key: "closing_date", label: "Date", render: (value) => formatDate(value), searchValue: (row) => formatDate(row.closing_date) },
+  { key: "bill_count", label: "Closings", render: rightNumber() },
+  { key: "counter_count", label: "Counters", render: rightNumber() },
+  { key: "cashier_count", label: "Cashiers", render: rightNumber() },
+  { key: "opening_amount", label: "Opening", render: rightNumber(2) },
+];
+const dayClosingColumns = [
+  ...closingDayColumns,
+  { key: "closing_amount", label: "Closing", render: rightNumber(2) },
+  { key: "difference", label: "Difference", render: rightNumber(2) },
+];
+const reconciliationColumns = [
+  ...closingDayColumns,
+  { key: "expected_amount", label: "Expected cash", render: rightNumber(2) },
+  { key: "closing_amount", label: "Counted cash", render: rightNumber(2) },
+  { key: "difference", label: "Difference", render: rightNumber(2) },
+];
+
 const settlementOpeningClosingColumns = [
   {
     key: "event_date",
@@ -1248,10 +1318,6 @@ const taxSummaryColumns = [
     render: (value) => <Box sx={{ textAlign: "right" }}>{toNumber(value).toFixed(2)}</Box>,
   },
 ];
-
-const rightNumber = (digits = 0) => (value) => (
-  <Box sx={{ textAlign: "right" }}>{value === null || value === undefined || value === "" ? "-" : toNumber(value).toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits })}</Box>
-);
 
 const salesReturnColumns = [
   { key: "return_no_display", label: "Return no" },
@@ -1514,32 +1580,37 @@ const myCustomerSalesColumns = [
 ];
 
 const deliveryReportColumns = [
-  { key: "order_no", label: "Order No" },
-  {
-    key: "created_at",
-    label: "Date",
-    render: (value, row) => formatDateTime(value || row?.updated_at),
-    searchValue: (row) => formatDateTime(row.created_at || row.updated_at),
-  },
-  { key: "customer_name", label: "Customer", valueGetter: (row) => row.customer_name || row.customer?.name || "-" },
-  { key: "customer_mobile", label: "Mobile", valueGetter: (row) => row.customer_mobile || row.customer?.phone || "-" },
-  { key: "location", label: "Location", valueGetter: () => "-" },
-  { key: "counter", label: "Counter", valueGetter: () => "-" },
-  {
-    key: "total_qty",
-    label: "Qty",
-    // CustomerOrder has no aggregate qty column - summed from its items.
-    valueGetter: (row) =>
-      (Array.isArray(row?.items) ? row.items : []).reduce((sum, item) => sum + Math.max(0, toNumber(item?.quantity)), 0),
-    render: (value) => <Box sx={{ textAlign: "right" }}>{toNumber(value)}</Box>,
-  },
-  {
-    key: "total_amount",
-    label: "Amount",
-    render: (value) => <Box sx={{ textAlign: "right" }}>{toNumber(value).toFixed(2)}</Box>,
-  },
-  { key: "received_by", label: "Received By", valueGetter: () => "-" },
+  { key: "bill_no", label: "Bill No" },
+  { key: "bill_type", label: "Bill type" },
+  { key: "delivered_at", label: "Delivered on", render: (value) => formatDateTime(value), searchValue: (row) => formatDateTime(row.delivered_at) },
+  { key: "customer", label: "Customer" },
+  { key: "status_label", label: "Status" },
+  { key: "check_label", label: "Checked" },
+  { key: "expected_qty", label: "Billed qty", render: rightNumber() },
+  { key: "delivered_qty", label: "Delivered qty", render: rightNumber() },
+  { key: "short_qty", label: "Short qty", render: rightNumber() },
+  { key: "short_reason", label: "Reason", valueGetter: (row) => row.short_reason || "-" },
+  { key: "delivered_by", label: "Delivered by", valueGetter: (row) => row.delivered_by || "-" },
+  { key: "approved_by", label: "Approved by", valueGetter: (row) => row.approved_by || "-" },
 ];
+
+const DELIVERIES_IN_ONE_REPLY = 1000;
+
+/** Every delivery. One reply holds the newest thousand, so the older ones are asked for up to the last day received. */
+const getDeliveries = async () => {
+  const found = new Map();
+  const nextDay = new Date();
+  nextDay.setDate(nextDay.getDate() + 1);
+  let to = formatDayKey(nextDay);
+  for (;;) {
+    const response = await api.get("/deliveries", { params: { from: "2000-01-01", to } });
+    const rows = response.data?.data || [];
+    const before = found.size;
+    rows.forEach((row) => found.set(row.id, row));
+    if (rows.length < DELIVERIES_IN_ONE_REPLY || found.size === before) return Array.from(found.values());
+    to = String(rows[rows.length - 1].delivered_at).slice(0, 10);
+  }
+};
 
 const salesHsnColumns = [
   { key: "hsn", label: "HSN" },
@@ -2064,11 +2135,10 @@ const REPORT_DATA_SOURCES = {
     emptyText: "No barcode wise sales rows found.",
   },
   cancelled_sales_report: {
-    summary: { dataset: "cancelled_bills", layouts: ["bill", "date", "customer", "counter", "cashier", "month", "location"] },
-    columns: unsettledBillColumns,
-    fetchRows: async () => {
-      return getAllRows("/settlements/unpaid-bills", { status: "canceled" });
-    },
+    summary: { dataset: "cancelled_bills", layouts: ["date", "month", "document", "cancelled_by", "location"] },
+    helpText: "Lists the bills cancelled since the Change Log was added to this shop. A bill cancelled before that day is not listed. The dates in Summary layouts are the days of cancelling.",
+    columns: cancelledSaleColumns,
+    fetchRows: () => getAllRows("/sales-reports/store/cancelled_bills"),
     emptyText: "No cancelled sales found.",
   },
   approved_bill_report: {
@@ -2078,10 +2148,10 @@ const REPORT_DATA_SOURCES = {
     emptyText: "No approved sales on approval bills found.",
   },
   delivery_report: {
-    summary: { dataset: "customer_orders", layouts: ["status", "delivery_date", "customer", "salesman", "date", "month", "location"] },
+    summary: { dataset: "deliveries", layouts: ["status", "date", "customer", "delivered_by", "month", "location"] },
     columns: deliveryReportColumns,
-    fetchRows: () => getAllRows("/customer-orders"),
-    emptyText: "No delivery rows found.",
+    fetchRows: getDeliveries,
+    emptyText: "No deliveries found.",
   },
   day_summary_report: {
     summary: { dataset: "sale_lines", layouts: ["date", "month", "counter", "cashier", "payment_mode", "location"] },
@@ -2091,33 +2161,7 @@ const REPORT_DATA_SOURCES = {
   },
   day_end_settlement_summary: {
     summary: { dataset: "settlements", layouts: ["date", "settled_by", "month", "location"] },
-    columns: daySummaryColumns.map((column) => {
-      if (column.key === "sale_date") {
-        return {
-          ...column,
-          key: "closing_date",
-          render: (value) => formatDate(value),
-          searchValue: (row) => formatDate(row.closing_date),
-        };
-      }
-      return column;
-    }).filter((column) => column.key !== "tax_amount" && column.key !== "net").concat([
-      {
-        key: "opening_amount",
-        label: "Opening",
-        render: (value) => <Box sx={{ textAlign: "right" }}>{toNumber(value).toFixed(2)}</Box>,
-      },
-      {
-        key: "closing_amount",
-        label: "Closing",
-        render: (value) => <Box sx={{ textAlign: "right" }}>{toNumber(value).toFixed(2)}</Box>,
-      },
-      {
-        key: "difference",
-        label: "Difference",
-        render: (value) => <Box sx={{ textAlign: "right" }}>{toNumber(value).toFixed(2)}</Box>,
-      },
-    ]),
+    columns: dayClosingColumns,
     fetchRows: buildDayEndSettlementSummaryRows,
     emptyText: "No day-end settlement rows found.",
   },
@@ -2169,10 +2213,9 @@ const REPORT_DATA_SOURCES = {
   },
   credit_sale_collection_report: {
     summary: { dataset: "credit_bills", layouts: ["customer", "bill", "date", "counter", "month", "location"] },
-    columns: unsettledBillColumns,
-    fetchRows: async () => {
-      return getAllRows("/settlements/unpaid-bills", { status: "credit" });
-    },
+    helpText: "Lists the money received on credit bills, payment by payment. Summary layouts show the credit bills that are still open.",
+    columns: creditCollectionColumns,
+    fetchRows: () => getAllRows("/sales-reports/store/credit_collections"),
     emptyText: "No credit sale collection rows found.",
   },
   sales_tax_report_summary: {
@@ -2304,7 +2347,8 @@ const REPORT_DATA_SOURCES = {
   },
   settlement_reconciliation: {
     summary: { dataset: "sale_payments", layouts: ["date", "payment_mode", "counter", "cashier", "month", "location"] },
-    columns: daySummaryColumns,
+    helpText: "Compares the cash that should be in the drawer with the cash that was counted, for each day with a cash closing.",
+    columns: reconciliationColumns,
     fetchRows: buildDayEndSettlementSummaryRows,
     emptyText: "No reconciliation rows found.",
   },
@@ -2778,7 +2822,10 @@ const SalesReports = () => {
         to: salesSummaryForm.to,
       };
       if (mode === "day_metrics") {
+        // The server looks for the day inside From / To, so these are that day too.
         params.day = salesSummaryForm.day || salesSummaryForm.from;
+        params.from = params.day;
+        params.to = params.day;
       }
       if (mode === "bill_detail") {
         params.billNo = String(salesSummaryForm.billNo || "").trim();
@@ -3019,6 +3066,9 @@ const SalesReports = () => {
                 <Typography sx={{ mt: 0.5, fontSize: TYPE.small, color: "text.secondary" }}>
                   Open <Box component="strong">Summary layouts</Box> for {isSalesReportTab ? "location / company / day / bill-style" : summaryOptions.slice(0, 4).map((opt) => opt.label.toLowerCase()).join(" / ")} breakdowns.
                 </Typography>
+              ) : null}
+              {selectedReportSource?.helpText ? (
+                <Typography sx={{ mt: 0.5, fontSize: TYPE.small, color: "text.secondary" }}>{selectedReportSource.helpText}</Typography>
               ) : null}
             </Box>
 

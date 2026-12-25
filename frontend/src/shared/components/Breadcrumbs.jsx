@@ -1,4 +1,6 @@
 import { Box, Stack } from "@mui/material";
+import { DARK_LINK } from "@/shared/theme/themeRegistry";
+import { askBeforeLeaving } from "@/shared/layout/posFocus";
 
 // Shared breadcrumb trail: every page was hand-rolling this "A / B / C" pattern with its own
 // per-crumb hover treatment, and most of them never got the blue-on-hover + underline styling
@@ -18,10 +20,10 @@ const Breadcrumbs = ({ items = [], sx }) => (
           <Box
             component="button"
             type="button"
-            onClick={item.onClick}
+            onClick={() => askBeforeLeaving(item.onClick)}
             sx={{
-              color: "primary.main", font: "inherit",
-              "&:hover": { color: "primary.dark", textDecoration: "underline" },
+              color: (theme) => (theme.palette.mode === "dark" ? DARK_LINK : "primary.main"), font: "inherit",
+              "&:hover": { color: (theme) => (theme.palette.mode === "dark" ? "common.white" : "primary.dark"), textDecoration: "underline" },
             }}
           >
             {item.label}

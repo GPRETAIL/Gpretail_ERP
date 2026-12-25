@@ -138,7 +138,7 @@ export default function IncentiveConfiguration() {
   );
 }
 
-/** Month by month: each salesperson's target, and each HR section's (used for people without their own). */
+/** Month by month: each salesperson's target, and each HR department's (used for people without their own). */
 function MonthlyTargets({ options }) {
   const [month, setMonth] = useState(thisMonth);
   const [values, setValues] = useState({}); // "e:<id>" / "d:<id>" → { target_amount, target_qty }
@@ -178,7 +178,7 @@ function MonthlyTargets({ options }) {
 
   const rows = [
     ...(options.employees || []).map((e) => ({ key: `e:${e.id}`, name: `${e.name}${e.code ? ` (${e.code})` : ""}`, kind: "Salesperson" })),
-    ...(options.departments || []).map((d) => ({ key: `d:${d.id}`, name: d.name, kind: "Section" })),
+    ...(options.departments || []).map((d) => ({ key: `d:${d.id}`, name: d.name, kind: "Department" })),
   ];
 
   return (

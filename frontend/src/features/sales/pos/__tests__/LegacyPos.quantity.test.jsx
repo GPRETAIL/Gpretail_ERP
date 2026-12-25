@@ -26,14 +26,14 @@ beforeEach(() => {
 });
 
 const scan = (value) => {
-  const barcode = screen.getByPlaceholderText("Barcode_Product_Name");
+  const barcode = screen.getByPlaceholderText("Barcode or product name");
   fireEvent.change(barcode, { target: { value } });
   fireEvent.keyDown(barcode, { key: "Enter" });
 };
 const open = async () => {
   render(<MemoryRouter><LegacyPos /></MemoryRouter>);
   await waitFor(() => expect(api.get).toHaveBeenCalledWith("/pos-sales/stock-products", expect.anything()));
-  await waitFor(() => expect(screen.getByPlaceholderText("Barcode_Product_Name")).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByPlaceholderText("Barcode or product name")).toBeInTheDocument());
 };
 const total = (text) => waitFor(() => expect(screen.getAllByText(text).length).toBeGreaterThan(0));
 

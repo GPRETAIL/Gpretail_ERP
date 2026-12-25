@@ -15,16 +15,19 @@ const reasonOf = (error) => error?.response?.data?.message || "Check the connect
 /**
  * Deletes records and tells the user what really happened to each: deleted, switched off, or refused.
  * @param {{ url: string, config?: object }[]} targets
+ * @param {(handled: object[]) => void} [onHandled] gets the targets that were deleted or switched off
  * @returns {Promise<number>} how many the server handled (deleted or switched off)
  */
-export async function deleteRecords(targets) {
+export async function deleteRecords(targets, onHandled) {
   const answers = [];
   for (let start = 0; start < targets.length; start += AT_ONCE) {
-    answers.push(...await Promise.allSettled(targets.slice(start, start + AT_ONCE).map(({ url, config }) => api.delete(url, config))));
+    answers.push(...await Promise.allSettled(targets.slice(start, start + AT_ONCE).map(({ url, config }) => (config ? api.delete(url, config) : api.delete(url)))));
   }
   const done = answers.filter((answer) => answer.status === "fulfilled").map((answer) => answer.value?.data || {});
   const failed = answers.filter((answer) => answer.status === "rejected");
   const switchedOff = done.filter((data) => data.data?.switched_off);
+
+  onHandled?.(targets.filter((_, index) => answers[index].status === "fulfilled"));
 
   if (targets.length === 1) {
     if (failed.length) toast.error(`Not deleted. ${reasonOf(failed[0].reason)}`);

@@ -11,6 +11,7 @@ vi.mock("react-toastify", () => ({ toast: { success: vi.fn(), error: vi.fn() } }
 vi.mock("@/features/printing/context/PrintContext", () => ({ usePrintContext: () => ({ printHtml: mocks.printHtml, jobs: [], STATUS: { QUEUED: "queued", PRINTING: "printing", DONE: "done" } }) }));
 import DealerPaymentBlock from "@/features/sales/dealer/components/DealerPaymentBlock";
 import DealerReceipt from "@/features/sales/dealer/DealerReceipt";
+import { buildDocumentPrintHtml } from "@/features/printing/utils/documentPrintHtml";
 import { allocateOldestFirst, paymentsPayload } from "@/features/sales/dealer/utils/dealerPayments";
 import { TransferActivityProvider } from "@/features/store/context/TransferActivityContext";
 
@@ -59,7 +60,7 @@ it("Dealer Receipt: pick a dealer, the amount splits oldest first, and saves wit
   render(<MemoryRouter><TransferActivityProvider><DealerReceipt /></TransferActivityProvider></MemoryRouter>);
   const dealer = await screen.findByLabelText("Dealer");
   fireEvent.mouseDown(dealer);
-  fireEvent.click(await screen.findByText(/Dealer One — due/));
+  fireEvent.click(await screen.findByText(/Dealer One: due/));
   expect(await screen.findByText("D261001-0001")).toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText("Amount received"), { target: { value: "250" } });
@@ -71,4 +72,27 @@ it("Dealer Receipt: pick a dealer, the amount splits oldest first, and saves wit
     customer_id: 9, amount: 250, mode: "CASH",
     allocations: [{ dealer_invoice_id: 1, amount: 200 }, { dealer_invoice_id: 2, amount: 50 }],
   })));
+});
+
+it("Dealer Receipt: shows the credit used on an invoice, and a dealer the store owes money to", async () => {
+  mocks.get.mockImplementation(async (url) => ({ data: { data:
+    url === "/dealer-receipts/dealers" ? [{ customer_id: 9, customer_name: "Dealer One", invoices: 1, due: 970, credit: 0 }, { customer_id: 10, customer_name: "Dealer Two", invoices: 0, due: 0, credit: 210 }]
+      : url === "/dealer-receipts/open-invoices" ? [{ ...INVOICES[0], total: 1180, credit_used: 210, balance: 970 }] : [] } }));
+  render(<MemoryRouter><TransferActivityProvider><DealerReceipt /></TransferActivityProvider></MemoryRouter>);
+
+  fireEvent.mouseDown(await screen.findByLabelText("Dealer"));
+  fireEvent.click(await screen.findByText(/Dealer One: due ₹970\.00/));
+  const cells = within((await screen.findByText("D261001-0001")).closest("tr")).getAllByRole("cell").map((cell) => cell.textContent);
+  expect(cells.slice(2, 6)).toEqual(["1,180.00", "0.00", "0.00", "210.00"]);
+
+  fireEvent.mouseDown(screen.getByLabelText("Dealer"));
+  fireEvent.click(await screen.findByText(/Dealer Two: credit ₹210\.00/));
+  expect(await screen.findByText(/has ₹210\.00 credit from returned goods/)).toBeInTheDocument();
+});
+
+it("the printed invoice names the credit, so total less payments adds up to the balance", () => {
+  const doc = { bill_no: "D1", grand_total: 1180, paid_amount: 0, returned: 0, credit_used: 210, balance: 970, items: [] };
+  expect(buildDocumentPrintHtml("dealer_invoice", doc)).toMatch(/Dealer credit used.*210\.00.*Balance due.*970\.00/s);
+  expect(buildDocumentPrintHtml("dealer_invoice", doc, { design: { template: "classic" } })).toContain("Dealer Credit Used");
+  expect(buildDocumentPrintHtml("dealer_invoice", { ...doc, credit_used: 0 })).not.toContain("Dealer credit used");
 });

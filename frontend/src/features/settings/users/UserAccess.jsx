@@ -35,10 +35,12 @@ import {
   USER_ROLE_PRESET_OPTIONS,
 } from "./utils/userRolePresets";
 import { TextInput, SelectInput, MultiSelectInput } from "./components/userAccessFormControls";
-import StoreGroupsDrawer from "@/features/settings/components/StoreGroupsDrawer";
 import ClientAccessDialog from "@/features/settings/components/ClientAccessDialog";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
 import InfoHint from "@/shared/components/InfoHint";
+
+const { onFetchAllRows: fetchEveryUser, ...userGroupFetchers } =
+  createGroupFetchers("/user-access", { company: "store_id" }, undefined, { inline: true });
 
 // Intersects two entitlement `sections` maps: a module survives only when both grant it, and page
 // lists are intersected ("all" acts as the full set for that section). Drives the multi-store cap so a
@@ -100,10 +102,6 @@ const createDefaultUserForm = (authUser) => ({
   email: "",
   password: "",
   role: "user",
-  accessGroupId: "",
-  // Which Store Group (a named set of stores — see StoreGroupsDrawer) this user inherits store
-  // access from. Distinct from accessGroupId above, which is about page PERMISSIONS, not stores.
-  storeGroupId: "",
   manualPermissions: createEmptyPermissionMap(),
   isActive: "active",
   // The account's real role, as opposed to the preset above. Only a store admin ('admin') is
@@ -112,10 +110,7 @@ const createDefaultUserForm = (authUser) => ({
   accountRole: "user",
 });
 
-const createDefaultGroupForm = () => ({
-  name: "",
-  permissions: createEmptyPermissionMap(),
-});
+const createDefaultGroupForm = () => ({ name: "" });
 
 const UserAccess = () => {
   const navigate = useNavigate();
@@ -139,14 +134,6 @@ const UserAccess = () => {
   const [userForm, setUserForm] = useState(() => createDefaultUserForm(authUser));
   const [groupForm, setGroupForm] = useState(createDefaultGroupForm);
 
-  // Store Groups — named sets of the super-admin's own stores, assignable to a user so they get
-  // access to every store in the group at once. Kept separate from `groups` (Access Groups) above,
-  // which are about page permissions, not stores. Managed via the StoreGroupsDrawer overlay.
-  const [storeGroups, setStoreGroups] = useState([]);
-  const [manualLoadingStoreGroups, setLoadingStoreGroups] = useState(false);
-  const [savingStoreGroup, setSavingStoreGroup] = useState(false);
-  const [showStoreGroupsDrawer, setShowStoreGroupsDrawer] = useState(false);
-
   const activeTab = String(entity || "").toLowerCase() === "group" ? "group" : "user";
   const userGrid = useSearchGrid({ adapter: createSearchGridAdapter("/user-access"), enabled: canManage && showSearchPage && activeTab === "user",
     onError: err => toast.error(err.response?.data?.message || "Failed to load users"),
@@ -157,7 +144,7 @@ const UserAccess = () => {
   const listGrid = activeTab === "user" ? userGrid : groupGrid;
   const users = userGrid.rows;
   const entityTitle = activeTab === "group" ? "Create Group" : "Create User";
-  const listTitle = activeTab === "group" ? "Access Groups (what they can do)" : "Users";
+  const listTitle = activeTab === "group" ? "Access Groups" : "Users";
 
   const selectedCompanyIds = useMemo(() => {
     if (canChooseUserStore) return userForm.companyIds;
@@ -181,13 +168,6 @@ const UserAccess = () => {
   const selectableCompanies = useMemo(
     () => companies.filter((company) => company.is_active !== false),
     [companies]
-  );
-
-  // Same source list the super-admin's Company multi-select below already uses — a Store Group is
-  // just a named subset of these same stores.
-  const storeGroupStoreOptions = useMemo(
-    () => selectableCompanies.map((company) => ({ value: String(company.id), label: company.name })),
-    [selectableCompanies]
   );
 
   // The module ceiling for the store(s) this user is being assigned to. Null = unrestricted (no store
@@ -215,36 +195,6 @@ const UserAccess = () => {
     return company?.name || "-";
   }, [companies, userForm.companyId]);
 
-  const availableGroups = useMemo(() => {
-    if (!isSuperAdmin) return groups;
-    if (!selectedCompanyIds.length) return groups.filter((group) => !group.company_id);
-    const selectedIdSet = new Set(selectedCompanyIds.map(String));
-    return groups.filter((group) => !group.company_id || selectedIdSet.has(String(group.company_id)));
-  }, [groups, isSuperAdmin, selectedCompanyIds]);
-
-  const accessGroupOptions = useMemo(() => {
-    const compatibleCompanyIds = new Set(selectedCompanyIds.map(String));
-    return groups.map((group) => {
-      const companyLabel = group.company?.name ? ` - ${group.company.name}` : " - All Companies";
-      const isCompatible =
-        !isSuperAdmin ||
-        !group.company_id ||
-        !selectedCompanyIds.length ||
-        compatibleCompanyIds.has(String(group.company_id));
-
-      return {
-        value: String(group.id),
-        label: `${group.name}${companyLabel}${isCompatible ? "" : " (not in selected companies)"}`,
-        disabled: !isCompatible,
-      };
-    });
-  }, [groups, isSuperAdmin, selectedCompanyIds]);
-
-  const selectedAccessGroup = useMemo(
-    () => availableGroups.find((group) => String(group.id) === String(userForm.accessGroupId)) || null,
-    [availableGroups, userForm.accessGroupId]
-  );
-
   // A store admin is created with their store, not here: their identity and store binding belong to
   // the store, so only their permissions are editable.
   const editingStoreAdmin = userForm.accountRole === "admin";
@@ -260,13 +210,9 @@ const UserAccess = () => {
   };
 
   const displayedUserPermissions = useMemo(
-    () => (selectedAccessGroup ? normalizePagePermissions(selectedAccessGroup.page_permissions) : normalizePagePermissions(userForm.manualPermissions)),
-    [selectedAccessGroup, userForm.manualPermissions]
+    () => normalizePagePermissions(userForm.manualPermissions),
+    [userForm.manualPermissions]
   );
-
-  if (userForm.accessGroupId && !availableGroups.some(group => String(group.id) === String(userForm.accessGroupId))) {
-    setUserForm(previous => ({ ...previous, accessGroupId: "" }));
-  }
 
   const refreshUsers = userGrid.refresh;
   const fetchRows = useCallback(async ({ signal } = {}) => {
@@ -290,28 +236,6 @@ const UserAccess = () => {
     finally { setLoading(false); }
   };
   const loading = manualLoading || initialRowsLoading;
-
-  const loadStoreGroups = async () => {
-    try {
-      setLoadingStoreGroups(true);
-      const res = await api.get("/user-access/store-groups");
-      setStoreGroups(Array.isArray(res.data?.data) ? res.data.data : []);
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to load store groups");
-    } finally {
-      setLoadingStoreGroups(false);
-    }
-  };
-
-  const fetchStoreGroups = useCallback(async ({ signal }) => {
-    const res = await api.get("/user-access/store-groups", { signal });
-    return Array.isArray(res.data?.data) ? res.data.data : [];
-  }, []);
-  const { loading: initialGroupsLoading } = useAsyncQuery(fetchStoreGroups, {
-    enabled: isSuperAdmin, onSuccess: setStoreGroups,
-    onError: err => toast.error(err.response?.data?.message || "Failed to load store groups"),
-  });
-  const loadingStoreGroups = manualLoadingStoreGroups || initialGroupsLoading;
 
   const resetUserEditor = () => {
     setEditingUserId(null);
@@ -363,8 +287,6 @@ const UserAccess = () => {
       email: row.email || "",
       password: "",
       role: USER_ROLE_PRESET_OPTIONS.some((option) => option.value === row.role) ? row.role : extractUserRolePreset(row.access_roles),
-      accessGroupId: row.access_group_id ? String(row.access_group_id) : "",
-      storeGroupId: row.store_group_id ? String(row.store_group_id) : "",
       manualPermissions: normalizePagePermissions(row.page_permissions ?? row.effective_page_permissions ?? getUserRolePresetPermissions(row.role)),
       isActive: row.is_active ? "active" : "inactive",
       accountRole: String(row.role || "user").toLowerCase(),
@@ -374,10 +296,7 @@ const UserAccess = () => {
 
   const handleEditGroup = (row) => {
     setEditingGroupId(row.id);
-    setGroupForm({
-      name: row.name || "",
-      permissions: normalizePagePermissions(row.page_permissions),
-    });
+    setGroupForm({ name: row.name || "" });
     setShowSearchPage(false);
   };
 
@@ -397,50 +316,6 @@ const UserAccess = () => {
       await loadRows();
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to delete group");
-    }
-  };
-
-  // Called by StoreGroupsDrawer. Returns true on success so the drawer knows to leave the
-  // create/edit form and go back to its list, false to stay put (validation or API failure).
-  const handleSaveStoreGroup = async ({ id, name, storeCompanyIds }) => {
-    const trimmedName = String(name || "").trim();
-    if (!trimmedName) {
-      toast.error("Store group name is required");
-      return false;
-    }
-    if (!storeCompanyIds.length) {
-      toast.error("Select at least one store");
-      return false;
-    }
-
-    const payload = { name: trimmedName, storeCompanyIds: storeCompanyIds.map(Number) };
-
-    try {
-      setSavingStoreGroup(true);
-      if (id) {
-        await api.put(`/user-access/store-groups/${id}`, payload);
-        toast.success("Store group updated");
-      } else {
-        await api.post("/user-access/store-groups", payload);
-        toast.success("Store group created");
-      }
-      await loadStoreGroups();
-      return true;
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to save store group");
-      return false;
-    } finally {
-      setSavingStoreGroup(false);
-    }
-  };
-
-  const handleDeleteStoreGroup = async (row) => {
-    try {
-      await api.delete(`/user-access/store-groups/${row.id}`);
-      toast.success("Store group deleted");
-      await loadStoreGroups();
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to delete store group");
     }
   };
 
@@ -464,7 +339,7 @@ const UserAccess = () => {
       toast.error("Select at least one store for this user.");
       return;
     }
-    if (!userForm.accessGroupId && !hasAnyViewPermission(userForm.manualPermissions)) {
+    if (!hasAnyViewPermission(userForm.manualPermissions)) {
       toast.error("Select at least one page with view access");
       return;
     }
@@ -509,15 +384,7 @@ const UserAccess = () => {
       toast.error("Group name is required");
       return;
     }
-    if (!hasAnyViewPermission(groupForm.permissions)) {
-      toast.error("Select at least one page with view access");
-      return;
-    }
-
-    const payload = {
-      name: groupForm.name.trim(),
-      pagePermissions: normalizePagePermissions(groupForm.permissions),
-    };
+    const payload = { name: groupForm.name.trim() };
 
     try {
       setSaving(true);
@@ -551,26 +418,11 @@ const UserAccess = () => {
     }));
   };
 
-  const updateGroupPermission = (path, action, checked) => {
-    setGroupForm((prev) => ({
-      ...prev,
-      permissions: setPermissionAction(prev.permissions, path, action, checked),
-    }));
-  };
-
-  const updateGroupSectionPermission = (section, action, checked) => {
-    setGroupForm((prev) => ({
-      ...prev,
-      permissions: setSectionAction(prev.permissions, section.pages.map((page) => page.path), action, checked),
-    }));
-  };
-
   const handleRoleChange = (event) => {
     const nextRole = event.target.value;
     setUserForm((prev) => ({
       ...prev,
       role: nextRole,
-      accessGroupId: "",
       manualPermissions: getUserRolePresetPermissions(nextRole),
     }));
   };
@@ -591,20 +443,19 @@ const UserAccess = () => {
   };
 
   const userColumns = [
-    { key: "mobile_access", label: "Mobile access", render: value => value ? "Enabled" : "Disabled" },
+    { key: "mobile_access", label: "Mobile access", render: value => value ? "Enabled" : "Disabled", searchValue: (row) => (row.mobile_access ? "Enabled" : "Disabled") },
     { key: "name", label: "User Name", render: (_, row) => row.name || row.email || "--" },
     { key: "company", label: "Company", render: (_, row) => getUserCompanyNames(row), searchValue: (row) => getUserCompanyNames(row) },
     {
       key: "login_status",
       label: "Logged",
       render: (value) => (value === "logged_in" ? "Logged in" : "Logged out"),
+      searchValue: (row) => (row.login_status === "logged_in" ? "Logged in" : "Logged out"),
     },
   ];
 
   const groupColumns = [
     { key: "name", label: "Group Name" },
-    { key: "company", label: "Company", render: (_, row) => row.company?.name || "All Companies", searchValue: (row) => row.company?.name || "All Companies" },
-    { key: "user_count", label: "Users" },
   ];
 
   if (!canManage) {
@@ -662,7 +513,7 @@ const UserAccess = () => {
               <Box>
                 <Box sx={{ display: "flex", alignItems: "center" }}>
                   <Typography component="h2" sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>{listTitle}</Typography>
-                  <InfoHint label={`About ${listTitle}`}>{activeTab === "user" ? "Manage user accounts and assigned company access." : "Manage reusable page-access groups."}</InfoHint>
+                  <InfoHint label={`About ${listTitle}`}>{activeTab === "user" ? "Manage user accounts and assigned company access." : "An access group is only a name. It gives nobody page rights: tick the pages on each user."}</InfoHint>
                 </Box>
                 {activeTab === "user" && userLimit?.limit ? (
                   <Typography data-testid="user-limit" sx={{ fontSize: 12.25, mt: 0.5, fontWeight: 600, color: userLimit.count > userLimit.limit ? "error.main" : userLimit.count >= userLimit.limit ? "warning.main" : "text.secondary" }}>
@@ -673,16 +524,6 @@ const UserAccess = () => {
                   </Typography>
                 ) : null}
               </Box>
-              {isSuperAdmin ? (
-                <Button
-                  type="button"
-                  onClick={() => setShowStoreGroupsDrawer(true)}
-                  className="glass-btn glass-btn-secondary"
-                  title="Group your stores together to assign store access in bulk"
-                >
-                  <Store size={16} style={{ marginRight: 4 }} /> Store Groups (which stores)
-                </Button>
-              ) : null}
             </Stack>
 
             <FilterableDataTable
@@ -690,7 +531,7 @@ const UserAccess = () => {
               columns={activeTab === "user" ? userColumns : groupColumns}
               loading={loading || userGrid.loading}
               paginationMode={activeTab === "user" ? "server" : "client"}
-              {...(activeTab === "user" ? createGroupFetchers("/user-access", { company: "store_id" }, undefined, { inline: true }) : {})}
+              {...(activeTab === "user" ? { ...userGroupFetchers, onExportRows: fetchEveryUser } : {})}
               enableServerSearch={activeTab === "user"}
               onServerSearch={userGrid.onServerSearch}
               pagination={listGrid.rawPagination}
@@ -765,7 +606,6 @@ const UserAccess = () => {
                               ...prev,
                               companyId: nextCompanyIds[0] || "",
                               companyIds: nextCompanyIds,
-                              accessGroupId: "",
                             }))
                           }
                           options={selectableCompanies.map((company) => ({ value: String(company.id), label: company.name }))}
@@ -837,15 +677,6 @@ const UserAccess = () => {
                             label: String(item).replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()),
                           }))}
                         />
-                        <SelectInput
-                          label="Access Group (what they can do)"
-                          value={userForm.accessGroupId}
-                          onChange={(event) => setUserForm((prev) => ({ ...prev, accessGroupId: event.target.value }))}
-                          options={[
-                            { value: "", label: "No Group" },
-                            ...accessGroupOptions,
-                          ]}
-                        />
                       </>
                     )}
                     <SelectInput
@@ -859,41 +690,28 @@ const UserAccess = () => {
                     />
                   </>
                 ) : (
-                  <TextInput label="Name" required value={groupForm.name} onChange={(event) => setGroupForm((prev) => ({ ...prev, name: event.target.value }))} />
+                  <>
+                    <TextInput label="Name" required value={groupForm.name} onChange={(event) => setGroupForm({ name: event.target.value })} />
+                    <Typography sx={{ fontSize: TYPE.small, color: "text.secondary" }}>A group is only a name. To give someone page rights, open Users and tick the pages for that person.</Typography>
+                  </>
                 )}
               </Stack>
 
-              <Box sx={{ gridColumn: { xs: "span 12", lg: "span 8" }, minHeight: 0, borderColor: "divider", borderLeft: { lg: 1 }, pl: { lg: 2 } }}>
+              {activeTab === "user" ? <Box sx={{ gridColumn: { xs: "span 12", lg: "span 8" }, minHeight: 0, borderColor: "divider", borderLeft: { lg: 1 }, pl: { lg: 2 } }}>
                 <PermissionMatrix
-                  permissions={
-                    activeTab === "user"
-                      ? (storeAdminFullAccess ? expandFullAccess() : displayedUserPermissions)
-                      : groupForm.permissions
-                  }
-                  disabled={activeTab === "user" && (!!selectedAccessGroup || storeAdminFullAccess)}
-                  entitlements={activeTab === "user" ? selectedStoreEntitlements : null}
-                  onToggleAction={activeTab === "user" ? updateUserPermission : updateGroupPermission}
-                  onToggleSectionAction={activeTab === "user" ? updateUserSectionPermission : updateGroupSectionPermission}
+                  permissions={storeAdminFullAccess ? expandFullAccess() : displayedUserPermissions}
+                  disabled={storeAdminFullAccess}
+                  entitlements={selectedStoreEntitlements}
+                  onToggleAction={updateUserPermission}
+                  onToggleSectionAction={updateUserSectionPermission}
                 />
-              </Box>
+              </Box> : null}
             </Box>
           </Box>
         )}
       </Box>
 
       {clientAccessUser && <ClientAccessDialog key={clientAccessUser.id} user={clientAccessUser} onClose={() => setClientAccessUser(null)} onSaved={loadRows} />}
-      {isSuperAdmin ? (
-        <StoreGroupsDrawer
-          open={showStoreGroupsDrawer}
-          onClose={() => setShowStoreGroupsDrawer(false)}
-          groups={storeGroups}
-          loading={loadingStoreGroups}
-          saving={savingStoreGroup}
-          storeOptions={storeGroupStoreOptions}
-          onSave={handleSaveStoreGroup}
-          onDelete={handleDeleteStoreGroup}
-        />
-      ) : null}
     </Box>
   );
 };

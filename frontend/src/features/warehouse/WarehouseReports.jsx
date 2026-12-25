@@ -27,6 +27,12 @@ const formatDate = (dateStr) => {
   });
 };
 
+const formatDateTime = (value) => {
+  const parsed = value ? new Date(value) : null;
+  if (!parsed || Number.isNaN(parsed.getTime())) return "-";
+  return parsed.toLocaleString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+};
+
 const toNumber = (value) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
@@ -42,6 +48,9 @@ const buildReportMeta = (key, title) => ({ key, title });
 const getWarehouseReportRows = (report) => getAllRows(`/warehouse-reports/data/${report}`);
 // What is on the shelf: a sold or returned piece label stays in the list with no stock, and is left out here.
 const getStockOnHandRows = async () => (await getAllRows("/barcodes/physical-stock")).filter((row) => toNumber(row.qty) > 0);
+
+/** A quantity, which can be a part of a metre. */
+const qtyCell = (value) => <Box sx={{ textAlign: "right" }}>{toNumber(value).toLocaleString("en-IN", { maximumFractionDigits: 3 })}</Box>;
 
 const num = (digits = 0) => (value) => (
   <Box sx={{ textAlign: "right" }}>
@@ -146,6 +155,8 @@ const cancelledReturnColumns = [
   { key: "supplier", label: "Supplier" },
   { key: "reason", label: "Reason" },
   { key: "amount", label: "Amount", render: num(2) },
+  { key: "cancelled_at", label: "Cancelled on", render: (value) => formatDateTime(value), searchValue: (row) => formatDateTime(row.cancelled_at) },
+  { key: "cancelled_by", label: "Cancelled by" },
 ];
 
 const outwardColumns = [
@@ -225,8 +236,8 @@ const supplierMasterColumns = [
   { key: "gstin", label: "GSTIN" },
   { key: "phone", label: "Phone" },
   { key: "email", label: "Email" },
-  { key: "city", label: "City" },
-  { key: "state", label: "State" },
+  { key: "city", label: "City", valueGetter: (row) => row.city_name || row.city || "-" },
+  { key: "state", label: "State", valueGetter: (row) => row.state_name || row.state || "-" },
   { key: "current_balance", label: "Balance", render: num(2) },
   { key: "active_label", label: "Status" },
 ];
@@ -329,85 +340,6 @@ const buildPhysicalStockRowsWithAsOnDate = async () => {
     as_on_date: asOnDate,
     ...row,
   }));
-};
-
-const buildItemLocatorRows = async () => {
-  const [barcodes, transports, inventoryEntries, directPurchases, invoices] = await Promise.all([
-    getAllRows("/barcodes"),
-    getAllRows("/transport-entries"),
-    getAllRows("/inventory-entries"),
-    getAllRows("/direct-purchases"),
-    getAllRows("/invoices"),
-  ]);
-
-  const completedTransportMap = new Map(
-    transports.filter((row) => row.status === "completed").map((row) => [row.id, row])
-  );
-  const directPurchaseMap = new Map(directPurchases.map((row) => [row.id, row]));
-  const invoiceMap = new Map();
-  invoices.forEach((invoice) => {
-    if (!invoiceMap.has(invoice.transport_entry_id)) {
-      invoiceMap.set(invoice.transport_entry_id, invoice);
-    }
-  });
-
-  const inventoryMap = new Map();
-  inventoryEntries.forEach((entry) => {
-    const itemMap = new Map((entry.items || []).map((item) => [item.id, item]));
-    inventoryMap.set(entry.id, { ...entry, _itemMap: itemMap });
-  });
-
-  return barcodes
-    .filter((row) => toNumber(row.qty) > 0)
-    .filter((row) => {
-      const fromTransport = !!row.transport_entry_id && completedTransportMap.has(row.transport_entry_id);
-      const fromDirectPurchase = !!row.direct_purchase_id && directPurchaseMap.has(row.direct_purchase_id);
-      return fromTransport || fromDirectPurchase;
-    })
-    .map((barcodeRow, index) => {
-      const transport = completedTransportMap.get(barcodeRow.transport_entry_id);
-      const directPurchase = directPurchaseMap.get(barcodeRow.direct_purchase_id);
-      const invoice = barcodeRow.transport_entry_id
-        ? invoiceMap.get(barcodeRow.transport_entry_id)
-        : null;
-      const inventoryEntry = inventoryMap.get(barcodeRow.inventory_entry_id);
-      const inventoryItem = inventoryEntry?._itemMap?.get(barcodeRow.inventory_item_id);
-
-      return {
-        id: barcodeRow.id || `locator-${index}`,
-        mode: "stock",
-        barcode: barcodeRow.barcode || "-",
-        batch: barcodeRow.batch_id || "-",
-        source: barcodeRow.direct_purchase_id ? "Direct Purchase" : "Transport",
-        company: transport?.company?.name || directPurchase?.company?.name || "-",
-        supplier:
-          transport?.supplier?.name ||
-          directPurchase?.supplier?.name ||
-          inventoryEntry?.supplier?.name ||
-          "-",
-        product: barcodeRow.product_name || inventoryEntry?.product?.name || "-",
-        brand: inventoryEntry?.brand?.name || "-",
-        colour: inventoryEntry?.color?.name || "-",
-        material: inventoryEntry?.material?.name || "-",
-        pattern: inventoryEntry?.pattern?.name || "-",
-        style: inventoryEntry?.style?.name || "-",
-        sleeve: inventoryEntry?.sleeve?.name || "-",
-        fit: inventoryEntry?.fit?.name || "-",
-        type: inventoryEntry?.type?.name || "-",
-        size: barcodeRow.size || inventoryItem?.size || "-",
-        section: transport?.section || directPurchase?.retail_location || "Direct Purchase",
-        design: barcodeRow.design_no || inventoryItem?.design_no || "-",
-        hsn: inventoryEntry?.hsn_code || "-",
-        invoiceNo: invoice?.invoice_no || directPurchase?.invoice_no || "-",
-        lrNo: transport?.lr_no || directPurchase?.lr_no || "-",
-        qty: toNumber(barcodeRow.qty),
-        stock: toNumber(barcodeRow.qty),
-        cost: toNumber(barcodeRow.cost),
-        sale: toNumber(barcodeRow.selling_price),
-        net: toNumber(barcodeRow.final_price),
-      };
-    })
-    .sort((a, b) => String(b.id).localeCompare(String(a.id)));
 };
 
 const transportReportColumns = [
@@ -541,56 +473,24 @@ const invoiceDetailColumns = [
   },
 ];
 
+const entryItems = (row) => (Array.isArray(row.items) ? row.items : []);
+
 const whEntryReportColumns = [
+  { key: "entry_no", label: "Entry no", valueGetter: (row) => row.entry_no || row.id },
+  { key: "entry_date", label: "Date", render: (value) => formatDate(value), searchValue: (row) => formatDate(row.entry_date) },
+  { key: "supplier", label: "Supplier", valueGetter: (row) => row.supplier_name || "-" },
+  { key: "product", label: "Product", valueGetter: (row) => row.product_name || entryItems(row)[0]?.product?.name || "-" },
+  { key: "brand", label: "Brand", valueGetter: (row) => row.brand_name || "-" },
+  { key: "hsn_code", label: "HSN", valueGetter: (row) => row.hsn_code || "-" },
+  { key: "tax", label: "Tax %", valueGetter: (row) => row.p_tax ?? "-" },
+  { key: "qty", label: "Qty", valueGetter: (row) => entryItems(row).reduce((sum, item) => sum + toNumber(item.quantity), 0), render: qtyCell },
   {
-    key: "id",
-    label: "ID",
-    valueGetter: (row) => row.id,
+    key: "sale",
+    label: "Sale value",
+    valueGetter: (row) => round2(entryItems(row).reduce((sum, item) => sum + toNumber(item.quantity) * toNumber(item.selling_price), 0)),
+    render: num(2),
   },
-  {
-    key: "supplier",
-    label: "Supplier",
-    valueGetter: (row) => row.supplier?.name || "-",
-  },
-  {
-    key: "product",
-    label: "Product",
-    valueGetter: (row) => row.product?.name || "-",
-  },
-  {
-    key: "brand",
-    label: "Brand",
-    valueGetter: (row) => row.brand?.name || "-",
-  },
-  {
-    key: "hsn_code",
-    label: "HSN",
-    valueGetter: (row) => row.hsn_code || "-",
-  },
-  {
-    key: "tax",
-    label: "Tax",
-    valueGetter: (row) => (row.tax ? `${row.tax.name} ${row.tax.tax_percentage}%` : "-"),
-  },
-  {
-    key: "item_value",
-    label: "Item Value",
-    valueGetter: (row) => Number(row.item_value || 0),
-    render: (value) => <Box sx={{ textAlign: "right" }}>{Number(value || 0).toFixed(2)}</Box>,
-  },
-  {
-    key: "total",
-    label: "Total",
-    valueGetter: (row) => Number(row.total || 0),
-    render: (value) => <Box sx={{ textAlign: "right" }}>{Number(value || 0).toFixed(2)}</Box>,
-  },
-  {
-    key: "created_at",
-    label: "Created",
-    valueGetter: (row) => row.created_at || "",
-    render: (value) => formatDate(value),
-    searchValue: (row) => formatDate(row.created_at),
-  },
+  { key: "net", label: "Purchase value", valueGetter: (row) => toNumber(row.total_amount), render: num(2) },
 ];
 
 const purchaseReportColumns = [
@@ -855,55 +755,34 @@ const warehouseStockAnalysisColumns = [
 ];
 
 const stockTransactionColumns = [
-  {
-    key: "barcode",
-    label: "Barcode",
-    render: (value) => <Box component="span" sx={{ fontFamily: "monospace", fontSize: TYPE.small }}>{value || "-"}</Box>,
-  },
-  { key: "source", label: "Source" },
-  { key: "company", label: "Company" },
-  { key: "supplier", label: "Supplier" },
+  { key: "moved_at", label: "Date", valueGetter: (row) => row.moved_at || "-" },
+  { key: "movement", label: "Movement" },
+  { key: "document", label: "Document" },
+  { key: "document_no", label: "Document no" },
   { key: "product", label: "Product" },
-  { key: "invoiceNo", label: "Invoice No" },
-  { key: "lrNo", label: "LR No" },
-  {
-    key: "qty",
-    label: "Qty",
-    render: (value) => <Box sx={{ textAlign: "right" }}>{toNumber(value)}</Box>,
-  },
-  {
-    key: "cost",
-    label: "Cost",
-    render: (value) => <Box sx={{ textAlign: "right" }}>{toNumber(value).toFixed(2)}</Box>,
-  },
-  {
-    key: "sale",
-    label: "Sale",
-    render: (value) => <Box sx={{ textAlign: "right" }}>{toNumber(value).toFixed(2)}</Box>,
-  },
-  {
-    key: "net",
-    label: "Net",
-    render: (value) => <Box sx={{ textAlign: "right" }}>{toNumber(value).toFixed(2)}</Box>,
-  },
+  { key: "code", label: "Code" },
+  { key: "size", label: "Size" },
+  { key: "location", label: "Location" },
+  { key: "qty", label: "Qty", render: qtyCell },
+  { key: "before_qty", label: "Stock before", render: qtyCell },
+  { key: "after_qty", label: "Stock after", render: qtyCell },
+  { key: "cost_price", label: "Cost", render: num(2) },
 ];
 
 const productMasterColumns = [
-  {
-    key: "barcode",
-    label: "Barcode",
-    render: (value) => <Box component="span" sx={{ fontFamily: "monospace", fontSize: TYPE.small }}>{value || "-"}</Box>,
-  },
-  { key: "product", label: "Product" },
-  { key: "brand", label: "Brand" },
-  { key: "colour", label: "Colour" },
-  { key: "material", label: "Material" },
-  { key: "pattern", label: "Pattern" },
-  { key: "style", label: "Style" },
-  { key: "type", label: "Type" },
-  { key: "size", label: "Size" },
-  { key: "design", label: "Design" },
-  { key: "hsn", label: "HSN" },
+  { key: "code", label: "Code" },
+  { key: "name", label: "Product" },
+  { key: "barcode", label: "Barcode", valueGetter: (row) => row.barcode || "-" },
+  { key: "section", label: "Section", valueGetter: (row) => row.section || "-" },
+  { key: "category", label: "Category", valueGetter: (row) => row.category?.name || "-" },
+  { key: "brand", label: "Brand", valueGetter: (row) => row.brand?.name || "-" },
+  { key: "type", label: "Type", valueGetter: (row) => row.type || "-" },
+  { key: "hsn_code", label: "HSN", valueGetter: (row) => row.hsn_code || "-" },
+  { key: "tax", label: "Tax", valueGetter: (row) => row.tax?.name || "-" },
+  { key: "unit", label: "Unit", valueGetter: (row) => row.unit || "-" },
+  { key: "selling_price", label: "Selling price", render: num(2) },
+  { key: "mrp", label: "MRP", render: num(2) },
+  { key: "active_label", label: "Status", valueGetter: (row) => (row.is_active ? "Active" : "Inactive") },
 ];
 
 const REPORT_DATA_SOURCES = {
@@ -975,13 +854,13 @@ const REPORT_DATA_SOURCES = {
   stock_transactions: {
     summary: { dataset: "stock_transactions", layouts: ["type", "source", "item", "date", "month"] },
     columns: stockTransactionColumns,
-    fetchRows: buildItemLocatorRows,
+    fetchRows: () => getWarehouseReportRows("stock_transactions"),
     emptyText: "No stock transaction rows found.",
   },
   product_master_report: {
     summary: { dataset: "products", layouts: ["category", "brand", "section", "type", "status"] },
     columns: productMasterColumns,
-    fetchRows: buildItemLocatorRows,
+    fetchRows: () => getAllRows("/products"),
     emptyText: "No product master rows found.",
   },
   invoice_vs_purchase_order: {
@@ -1049,7 +928,8 @@ const REPORT_DATA_SOURCES = {
     emptyText: "No purchase returns yet.",
   },
   purchase_return_report_cancelled: {
-    summary: { dataset: "cancelled_purchase_returns", layouts: ["supplier", "reason", "item", "status", "date", "month", "location"] },
+    summary: { dataset: "cancelled_purchase_returns", layouts: ["date", "month", "document", "cancelled_by", "location"] },
+    helpText: "Lists the purchase returns cancelled since the Change Log was added to this shop. A return cancelled before that day is not listed. The dates in Summary layouts are the days of cancelling.",
     columns: cancelledReturnColumns,
     fetchRows: () => getWarehouseReportRows("cancelled_returns"),
     emptyText: "No cancelled purchase returns.",
@@ -1408,7 +1288,9 @@ const WarehouseReports = () => {
 
   const renderGroupCard = (group) => {
     const expanded = !!expandedGroups[group.key];
-    const title = group.displayCount ? `${group.title} (${group.displayCount})` : group.title;
+    // A report without data behind it is left out: a shop cannot do anything with its name.
+    const items = group.items.filter((item) => REPORT_DATA_SOURCES[item.key]);
+    const title = group.displayCount ? `${group.title} (${items.length})` : group.title;
 
     return (
       <Box
@@ -1433,9 +1315,8 @@ const WarehouseReports = () => {
         {expanded ? (
           <Box sx={{ bgcolor: "background.paper", px: 2, py: 1.5 }}>
             <Stack spacing={0.75}>
-              {group.items.map((item) => {
+              {items.map((item) => {
                 const active = selectedReportKey === item.key;
-                const implemented = Boolean(REPORT_DATA_SOURCES[item.key]);
                 return (
                   <Stack
                     key={item.key}
@@ -1444,7 +1325,6 @@ const WarehouseReports = () => {
                     direction="row"
                     spacing={1.5}
                     onClick={() => handleSelectReport(group.key, item.key)}
-                    disabled={!implemented}
                     sx={(theme) => ({
                       width: "100%",
                       alignItems: "flex-start",
@@ -1453,13 +1333,12 @@ const WarehouseReports = () => {
                       py: 0.75,
                       textAlign: "left",
                       border: 0,
-                      bgcolor: implemented && active ? alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.16 : 0.08) : "transparent",
-                      cursor: implemented ? "pointer" : "not-allowed",
-                      opacity: implemented ? 1 : 0.55,
-                      "&:hover": implemented ? { bgcolor: active ? undefined : "action.hover" } : undefined,
+                      bgcolor: active ? alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.16 : 0.08) : "transparent",
+                      cursor: "pointer",
+                      "&:hover": { bgcolor: active ? undefined : "action.hover" },
                     })}
                   >
-                    <Typography component="span" sx={{ pt: 0.25, fontSize: TYPE.small, fontWeight: 700, color: implemented ? "primary.main" : "text.disabled" }}>
+                    <Typography component="span" sx={{ pt: 0.25, fontSize: TYPE.small, fontWeight: 700, color: "primary.main" }}>
                       ◈
                     </Typography>
                     <Typography
@@ -1470,11 +1349,10 @@ const WarehouseReports = () => {
                         textDecoration: "underline",
                         textDecorationColor: "divider",
                         textUnderlineOffset: "4px",
-                        color: implemented ? "primary.main" : "text.secondary",
+                        color: "primary.main",
                       }}
                     >
                       {item.title}
-                      {!implemented ? " (Not available yet)" : ""}
                     </Typography>
                   </Stack>
                 );
@@ -1533,6 +1411,9 @@ const WarehouseReports = () => {
                   Showing <Box component="strong">{appliedSummary.label}</Box>
                   {appliedSummary.from ? <> for {appliedSummary.from} → {appliedSummary.to}</> : null}
                 </Typography>
+              ) : null}
+              {selectedReportSource?.helpText ? (
+                <Typography sx={{ mt: 0.5, fontSize: TYPE.small, color: "text.secondary" }}>{selectedReportSource.helpText}</Typography>
               ) : null}
             </Box>
 

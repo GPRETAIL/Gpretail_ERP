@@ -75,8 +75,8 @@ const TaxForm = () => {
 
     if (name === "taxCharges") {
       setFormData({
-        taxCode: "",
-        name: "",
+        taxCode: formData.taxCode,
+        name: formData.name,
         taxCharges: value,
         isSalesTax: false,
         isPurchaseTax: false,
@@ -330,9 +330,9 @@ const TaxForm = () => {
             <DualTextInput
               label="Exclude"
               name1="From"
-              value1={formData.extraFields.excluesFrom}
+              value1={formData.extraFields.From ?? ""}
               name2="To"
-              value2={formData.extraFields.excluesTo}
+              value2={formData.extraFields.To ?? ""}
               onChange={handleChange}
             />
             <TaxRangeTable

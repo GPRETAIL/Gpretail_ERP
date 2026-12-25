@@ -1,5 +1,6 @@
 import { TYPE } from "@/shared/theme/typeScale";
 import PageHeader from "@/shared/components/PageHeader";
+import { askBeforeLeaving, useReportUnsavedForm } from "@/shared/layout/posFocus";
 import abortableDelay from "@/shared/utils/abortableDelay";
 import useAsyncQuery from "@/shared/hooks/useAsyncQuery";
 import React, { useState, useEffect, useRef, useCallback } from "react";
@@ -102,29 +103,6 @@ const CheckboxTextInput = ({
   </Box>
 );
 
-const toAbsoluteUrl = (value) => {
-  const raw = String(value || "").trim();
-  if (!raw) return "";
-  if (/^(https?:|blob:|data:)/i.test(raw)) return raw;
-
-  const apiBase = String(api?.defaults?.baseURL || "").trim();
-  const apiBaseIsAbsolute = /^https?:\/\//i.test(apiBase);
-
-  try {
-    if (apiBaseIsAbsolute) return new URL(raw, apiBase).toString();
-    return new URL(raw, window.location.origin).toString();
-  } catch {
-    return raw;
-  }
-};
-
-const resolveAttachmentUrl = (attachment) => {
-  if (!attachment) return "";
-  if (attachment.file_url) return toAbsoluteUrl(attachment.file_url);
-  if (attachment.file_path) return toAbsoluteUrl(`/api/uploads/transport-entries/${attachment.file_path}`);
-  return "";
-};
-
 const formatDisplayDate = (value) => {
   if (!value) return "-";
   const date = new Date(value);
@@ -137,7 +115,7 @@ const withRows = (rows, more) => [...rows, ...more.filter((row) => !rows.some((k
 const TransportEntry = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const paramId = searchParams.get("id");
+  const paramId = searchParams.get("id") || searchParams.get("edit");
   const paramMode = searchParams.get("mode"); // "view" or "edit"
   const isViewMode = paramMode === "view";
   const [today] = useState(() => new Date().toISOString().split("T")[0]);
@@ -184,6 +162,7 @@ const TransportEntry = () => {
 
   const [formData, setFormData] = useState(initialFormData);
   const [attachments, setAttachments] = useState([]);
+  const markUnchanged = useReportUnsavedForm("this transport entry", [formData, attachments]);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [editId, setEditId] = useState(null);
@@ -479,6 +458,14 @@ const TransportEntry = () => {
     });
   };
 
+  const sendFiles = async (entryId, files, fileType) => {
+    const fd = new FormData();
+    files.forEach((file) => fd.append("files[]", file));
+    fd.append("file_type", fileType || "Other");
+    const res = await api.post(`/transport-entries/${entryId}/attachments`, fd, { headers: { "Content-Type": "multipart/form-data" } });
+    return res.data.data;
+  };
+
   const handleFileUpload = async (e) => {
     const files = Array.from(e.target.files);
     if (!files.length) return;
@@ -498,18 +485,11 @@ const TransportEntry = () => {
     }
 
     // Upload to existing entry
-    const fd = new FormData();
-    files.forEach((f) => fd.append("files", f));
-    fd.append("file_type", formData.fileType || "Other");
-
     try {
-      const res = await api.post(`/transport-entries/${editId}/attachments`, fd, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-      setAttachments((prev) => [...prev, ...(res.data.data || res.data)]);
+      const saved = await sendFiles(editId, files, formData.fileType);
+      setAttachments((prev) => [...prev, ...saved]);
     } catch (err) {
-      console.error("Upload failed:", err);
-      showToast("error", "File upload failed");
+      showToast("error", err.response?.data?.message || "The file was not added. Try again.");
     }
     e.target.value = "";
   };
@@ -523,11 +503,11 @@ const TransportEntry = () => {
       await api.delete(`/transport-entries/attachments/${att.id}`);
       setAttachments((prev) => prev.filter((a) => a.id !== att.id));
     } catch (err) {
-      console.error("Delete attachment failed:", err);
+      showToast("error", err.response?.data?.message || "The file was not removed. Try again.");
     }
   };
 
-  const handleViewAttachment = (attachment) => {
+  const handleViewAttachment = async (attachment) => {
     if (attachment?.isTemp && attachment?.file instanceof File) {
       const tempUrl = URL.createObjectURL(attachment.file);
       window.open(tempUrl, "_blank", "noopener,noreferrer");
@@ -535,33 +515,28 @@ const TransportEntry = () => {
       return;
     }
 
-    const url = resolveAttachmentUrl(attachment);
-    if (!url) {
-      showToast("warning", "File URL not found");
-      return;
+    try {
+      const res = await api.get(`/transport-entries/attachments/${attachment.id}`, { responseType: "blob" });
+      const url = URL.createObjectURL(res.data);
+      window.open(url, "_blank", "noopener,noreferrer");
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      showToast("error", "Could not open the file. Try again.");
     }
-    window.open(url, "_blank", "noopener,noreferrer");
   };
 
+  /** Sends the files chosen before the first save, each with its own type. Returns how many could not be added. */
   const uploadTempFiles = async (entryId) => {
-    const tempFiles = attachments.filter((a) => a.isTemp);
-    if (!tempFiles.length) return;
-
-    const fd = new FormData();
-    tempFiles.forEach((t) => fd.append("files", t.file));
-    fd.append("file_type", tempFiles[0].file_type || "Other");
-
-    try {
-      const res = await api.post(`/transport-entries/${entryId}/attachments`, fd, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-      setAttachments((prev) => [
-        ...prev.filter((a) => !a.isTemp),
-        ...(res.data.data || res.data),
-      ]);
-    } catch (err) {
-      console.error("Failed to upload temp files:", err);
+    let failed = 0;
+    for (const temp of attachments.filter((a) => a.isTemp)) {
+      try {
+        const saved = await sendFiles(entryId, [temp.file], temp.file_type);
+        setAttachments((prev) => prev.flatMap((a) => (a.id === temp.id ? saved : [a])));
+      } catch {
+        failed += 1;
+      }
     }
+    return failed;
   };
 
   const handleSave = async () => {
@@ -592,9 +567,13 @@ const TransportEntry = () => {
       }
 
       // Upload any temp files
-      await uploadTempFiles(savedEntry.id);
+      const failed = await uploadTempFiles(savedEntry.id);
 
-      showToast("success", "Transport entry saved successfully!");
+      if (failed) showToast("warning", `Transport entry saved, but ${failed} file(s) could not be added. Save again to retry.`);
+      else {
+        markUnchanged();
+        showToast("success", "Transport entry saved.");
+      }
       return savedEntry;
     } catch (err) {
       console.error("Save failed:", err);
@@ -635,6 +614,7 @@ const TransportEntry = () => {
   };
 
   const handleNew = () => {
+    markUnchanged();
     setEditId(null);
     setAttachments([]);
     setDuplicateLrEntries([]);
@@ -645,7 +625,7 @@ const TransportEntry = () => {
   };
 
   const handleSearchClick = () => {
-    navigate("/warehouse/transport-entry/search");
+    askBeforeLeaving(() => navigate("/warehouse/transport-entry/search"));
   };
 
   const handleBackClick = () => {
@@ -1041,7 +1021,7 @@ const TransportEntry = () => {
                     <Box
                       component="label"
                       htmlFor="fileUpload"
-                      sx={{ display: "flex", cursor: "pointer", alignItems: "center", justifyContent: "center", borderRadius: "1.75px", bgcolor: "#22c55e", px: 1.5, py: 0.5, fontSize: TYPE.small, color: "#fff", transition: "background-color 0.15s", "&:hover": { bgcolor: "#16a34a" } }}
+                      sx={{ display: "flex", cursor: "pointer", alignItems: "center", justifyContent: "center", borderRadius: "1.75px", bgcolor: "#15803d", px: 1.5, py: 0.5, fontSize: TYPE.small, color: "#fff", transition: "background-color 0.15s", "&:hover": { bgcolor: "#166534" } }}
                     >
                       <Upload size={14} style={{ marginRight: 4 }} /> Upload Files
                     </Box>

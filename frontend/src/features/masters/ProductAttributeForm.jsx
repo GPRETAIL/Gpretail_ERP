@@ -13,6 +13,8 @@ import {
 } from "@/shared/components/CustomInputs";
 import { fieldBaseSx } from "@/shared/theme/formControlSizes";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
+import { isSwitchedOff } from "@/shared/utils/optionsWith";
 import { normalizeFormSignature } from "@/shared/utils/formSignature";
 import UploadImportButton from "@/shared/components/UploadImportButton";
 import { ATTR_IMPORT_CONFIGS, GENERIC_ATTR_CONFIG, GENERIC_ATTR_TRANSFORM } from "./utils/attrImportConfigs";
@@ -199,9 +201,8 @@ const ProductAttributeForm = () => {
 
   useEffect(() => {
     if (formData.productType === "SIZEGROUP") {
-      api
-        .get("/sizes")
-        .then((res) => setAvailableSizes(res.data?.data || []))
+      fetchAllRows("/sizes")
+        .then((rows) => setAvailableSizes(rows.filter((size) => !isSwitchedOff(size))))
         .catch(() => {});
     }
   }, [formData.productType]);

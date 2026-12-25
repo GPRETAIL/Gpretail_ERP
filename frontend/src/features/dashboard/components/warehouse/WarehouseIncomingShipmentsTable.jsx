@@ -59,7 +59,7 @@ export default function WarehouseIncomingShipmentsTable({ incoming = [] }) {
               incoming.map((row) => (
                 <TableRow
                   key={row.id}
-                  onClick={() => navigate(`/warehouse/direct-purchase`)}
+                  onClick={() => navigate(`/warehouse/direct-purchase?edit=${row.id}`)}
                   sx={{ cursor: "pointer", borderBottom: "1px solid", borderColor: "divider", "&:hover": { bgcolor: "action.hover" }, "&:last-of-type": { borderBottom: 0 } }}
                 >
                   <TableCell sx={{ py: 1.25, fontWeight: 500, color: "primary.main" }}>

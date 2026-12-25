@@ -7,11 +7,14 @@ import QRCode from "qrcode";
 import { useSelector } from "react-redux";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import Toast from "@/shared/components/Toast";
 import PageSkeleton from "@/shared/components/PageSkeleton";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import PageHeader from "@/shared/components/PageHeader";
+import OpenFromDashboard from "@/features/warehouse/OpenFromDashboard";
 import AsyncSearchSelect from "@/shared/components/AsyncSearchSelect";
+import matchLabelRows from "./utils/matchLabelRows";
 import { usePrintContext } from "@/features/printing/context/PrintContext";
 import { buildCode39SvgMarkup } from "@/features/sales/customisation/utils/salesReceiptCustomisation";
 import {
@@ -152,57 +155,7 @@ const isGeneratedItem = (generatedIds, sourceItemId) =>
 const barcodeForItem = (barcodeMap, sourceItemId) =>
   barcodeMap[sourceItemKey(sourceItemId)] || barcodeMap[sourceItemId] || "";
 
-const buildBarcodeRangeMap = (rows = [], keySelector) => {
-  const grouped = new Map();
-
-  (Array.isArray(rows) ? rows : []).forEach((row) => {
-    const key = keySelector(row);
-    const barcode = String(row?.barcode || "").trim();
-    if (key === undefined || key === null || !barcode) return;
-    if (!grouped.has(key)) grouped.set(key, []);
-    grouped.get(key).push(barcode);
-  });
-
-  const ranges = new Map();
-  grouped.forEach((values, key) => {
-    ranges.set(key, buildBarcodeRange(values));
-  });
-  return ranges;
-};
-
-const groupRowsByKey = (rows = [], keySelector) => {
-  const grouped = new Map();
-
-  (Array.isArray(rows) ? rows : []).forEach((row) => {
-    const key = keySelector(row);
-    if (key === undefined || key === null || key === "") return;
-    if (!grouped.has(key)) grouped.set(key, []);
-    grouped.get(key).push(row);
-  });
-
-  return grouped;
-};
-
-const assignDirectPurchaseBarcodeRanges = (items = [], barcodeRows = []) => {
-  const rangesByInventoryItemId = buildBarcodeRangeMap(
-    barcodeRows,
-    (row) => Number(row?.inventory_item_id ?? row?.inventoryItemId ?? 0) || null
-  );
-  const rangesByVariantKey = buildBarcodeRangeMap(barcodeRows, getBarcodeRowVariantKey);
-  const assignedRanges = new Map();
-
-  (Array.isArray(items) ? items : []).forEach((item) => {
-    const primaryInventoryItemId = Number(item?.primaryInventoryItemId || 0) || null;
-    const barcodeRange =
-      (primaryInventoryItemId ? rangesByInventoryItemId.get(primaryInventoryItemId) : "")
-      || rangesByVariantKey.get(getItemVariantKey(item))
-      || "";
-    if (!barcodeRange) return;
-    assignedRanges.set(item.sourceItemId, barcodeRange);
-  });
-
-  return assignedRanges;
-};
+const savedLabels = (items, rows) => matchLabelRows(items, rows, getItemVariantKey, getBarcodeRowVariantKey);
 
 const calcFinalPrice = (mrp, discountPerc) => {
   const safeMrp = toNumber(mrp);
@@ -234,46 +187,6 @@ const buildStickerFields = ({ customization, mrp, discountPerc, price }) => {
     fields.push({ key: "rs", label: "Rs", value: formatStickerAmount(price) });
   }
   return fields;
-};
-
-const assignDirectPurchaseBarcodeValueMap = (items = [], barcodeRows = []) => {
-  const rowsByInventoryItemId = groupRowsByKey(
-    barcodeRows,
-    (row) => Number(row?.inventory_item_id || 0) || null
-  );
-  const rowsByVariantKey = groupRowsByKey(barcodeRows, getBarcodeRowVariantKey);
-  const assignedValues = new Map();
-
-  (Array.isArray(items) ? items : []).forEach((item) => {
-    const primaryInventoryItemId = Number(item?.primaryInventoryItemId || 0) || null;
-    const matchedRows =
-      (primaryInventoryItemId ? rowsByInventoryItemId.get(primaryInventoryItemId) : null)
-      || rowsByVariantKey.get(getItemVariantKey(item))
-      || [];
-    if (matchedRows.length > 0) assignedValues.set(item.sourceItemId, matchedRows);
-  });
-
-  return assignedValues;
-};
-
-const buildTransportBarcodeValueMap = (items = [], barcodeRows = []) => {
-  const byInventoryItemId = groupRowsByKey(
-    barcodeRows,
-    (row) => Number(row?.inventory_item_id || 0) || null
-  );
-  const byVariantKey = groupRowsByKey(barcodeRows, getBarcodeRowVariantKey);
-
-  const assignedValues = new Map();
-  (Array.isArray(items) ? items : []).forEach((item) => {
-    const inventoryItemId = Number(item?.inventoryItemId || 0) || null;
-    const values =
-      (inventoryItemId ? byInventoryItemId.get(inventoryItemId) : null)
-      || byVariantKey.get(getItemVariantKey(item))
-      || [];
-    if (values.length > 0) assignedValues.set(item.sourceItemId, values);
-  });
-
-  return assignedValues;
 };
 
 const getItemBarcodeRows = (item, barcodeValuesMap, barcodeMap) => {
@@ -2213,7 +2126,7 @@ const BarcodeGeneration = () => {
             || workflowStatus === "invoice_completed"
             || hasExistingBarcodes;
           const barcodeRows = shouldLoadSavedBarcodes
-            ? (await api.get(`/barcodes?direct_purchase_id=${directPurchaseId}`).catch(() => ({ data: { data: [] } }))).data?.data || []
+            ? await fetchAllRows("/barcodes", { params: { direct_purchase_id: directPurchaseId } })
             : [];
           setBarcodeRows(barcodeRows);
 
@@ -2272,6 +2185,7 @@ const BarcodeGeneration = () => {
             }
 
             const sellingPrice = parseFloat(item?.price) || 0;
+            const saved = item?.label_details || {};
             return [{
               id: item.id,
               sourceItemId: item.id,
@@ -2281,18 +2195,18 @@ const BarcodeGeneration = () => {
               brandId: item?.brand?.id || item?.brand_id || null,
               brandName: item?.brand?.name || "-",
               size: item?.size || "-",
-              styleId: null,
+              styleId: parseInt(saved.styleId, 10) || null,
               styleName: "-",
               designNo: item?.design_no || "-",
-              materialId: null,
+              materialId: parseInt(saved.materialId, 10) || null,
               materialName: "-",
-              patternId: null,
+              patternId: parseInt(saved.patternId, 10) || null,
               patternName: "-",
-              sleeveId: null,
+              sleeveId: parseInt(saved.sleeveId, 10) || null,
               sleeveName: "-",
-              fitId: null,
+              fitId: parseInt(saved.fitId, 10) || null,
               fitName: "-",
-              typeId: null,
+              typeId: parseInt(saved.typeId, 10) || null,
               typeName: "-",
               colorId: item?.color_id || null,
               colorName: "-",
@@ -2301,8 +2215,8 @@ const BarcodeGeneration = () => {
               marginPerc: parseFloat(item?.margin_perc) || 0,
               sellingPrice,
               mrp: sellingPrice,
-              discountPerc: 0,
-              finalPrice: sellingPrice,
+              discountPerc: parseFloat(saved.discountPerc) || 0,
+              finalPrice: calcFinalPrice(sellingPrice, saved.discountPerc),
               generatedBarcode: "",
               primaryInventoryItemId:
                 Number(item?.barcodeRef?.inventory_item_id ?? item?.barcodeRef?.inventoryItemId ?? 0) || null,
@@ -2317,11 +2231,11 @@ const BarcodeGeneration = () => {
           });
           setChecked(initialChecked);
 
-          const assignedRanges = assignDirectPurchaseBarcodeRanges(flatItems, barcodeRows);
+          const labels = savedLabels(flatItems, barcodeRows);
           const genIds = new Set();
           const bcMap = {};
           flatItems.forEach((item) => {
-            let barcodeText = assignedRanges.get(item.sourceItemId) || item.generatedBarcode || "";
+            let barcodeText = buildBarcodeRange(labels.get(item.sourceItemId)?.map((row) => row.barcode)) || item.generatedBarcode || "";
             if (!barcodeText) {
               const linkedItem = items.find((row) => String(row.id) === String(item.directPurchaseItemId));
               const linkedBarcodeId = linkedItem?.barcode_id ?? linkedItem?.barcodeId;
@@ -2419,22 +2333,14 @@ const BarcodeGeneration = () => {
           });
           setChecked(initialChecked);
 
-          const bcRes = await api.get(`/barcodes?transport_entry_id=${transportEntryId}`);
-          const barcodes = bcRes.data.data || [];
+          const barcodes = await fetchAllRows("/barcodes", { params: { transport_entry_id: transportEntryId } });
           setBarcodeRows(barcodes);
-          const barcodeRangesByInventoryItemId = buildBarcodeRangeMap(
-            barcodes,
-            (barcodeRow) => Number(barcodeRow?.inventory_item_id || 0) || null
-          );
-          const barcodeRangesByVariantKey = buildBarcodeRangeMap(barcodes, getBarcodeRowVariantKey);
+          const labels = savedLabels(flatItems, barcodes);
 
           const genIds = new Set();
           const bcMap = {};
           flatItems.forEach((item) => {
-            const barcodeText =
-              barcodeRangesByInventoryItemId.get(item.inventoryItemId)
-              || barcodeRangesByVariantKey.get(getItemVariantKey(item))
-              || "";
+            const barcodeText = buildBarcodeRange(labels.get(item.sourceItemId)?.map((row) => row.barcode));
             if (barcodeText) {
               const key = sourceItemKey(item.sourceItemId);
               genIds.add(key);
@@ -2481,13 +2387,7 @@ const BarcodeGeneration = () => {
       || "Store",
     [authUser?.company_name, summary.company]
   );
-  const barcodeValuesMap = useMemo(
-    () =>
-      isDirectPurchaseFlow
-        ? assignDirectPurchaseBarcodeValueMap(allItems, barcodeRows)
-        : buildTransportBarcodeValueMap(allItems, barcodeRows),
-    [allItems, barcodeRows, isDirectPurchaseFlow]
-  );
+  const barcodeValuesMap = useMemo(() => savedLabels(allItems, barcodeRows), [allItems, barcodeRows]);
   const previewItems = useMemo(() => {
     const checkedWithBarcodes = allItems.filter(
       (item) => checked[item.sourceItemId] && isGeneratedItem(generatedIds, item.sourceItemId)
@@ -2625,7 +2525,7 @@ const BarcodeGeneration = () => {
 
     setUpdatingRow(true);
     try {
-      await api.put("/barcodes/source-item", {
+      const { data: reply } = await api.put("/barcodes/source-item", {
         inventoryEntryId: activeItem.inventoryEntryId,
         inventoryItemId: activeItem.inventoryItemId,
         directPurchaseItemId: activeItem.directPurchaseItemId,
@@ -2645,12 +2545,13 @@ const BarcodeGeneration = () => {
         discountPerc: editForm.discountPerc,
       });
 
-      const updatedItem = mergeEditedItem(activeItem, editForm, editorOptions);
+      // The prices as they were saved, also on the labels made already.
+      const updatedItem = { ...mergeEditedItem(activeItem, editForm, editorOptions), ...reply.data };
       setAllItems((prev) =>
         prev.map((item) => (item.sourceItemId === activeItem.sourceItemId ? updatedItem : item))
       );
       setEditForm(buildEditForm(updatedItem));
-      showToast("success", "Row updated successfully");
+      showToast("success", "Row updated");
     } catch (err) {
       console.error("Failed to update barcode row:", err);
       showToast("error", err.response?.data?.message || "Failed to update row");
@@ -2661,7 +2562,7 @@ const BarcodeGeneration = () => {
 
   const handleGenerate = async () => {
     if (!transportEntryId && !directPurchaseId) {
-      showToast("error", "No barcode source linked. Open this page from the workflow.");
+      showToast("error", "No purchase is chosen. Open the Warehouse Dashboard and choose one first.");
       return;
     }
     if (selectedItems.length === 0 && allItemsHaveBarcodes) {
@@ -2722,22 +2623,14 @@ const BarcodeGeneration = () => {
           || (!rowId && String(candidate?.barcode || "").trim() === rowBarcode)
         ) === index;
       });
-      const createdRanges = buildBarcodeRangeMap(
-        processedRows,
-        (bc) => bc?.sourceItemId ?? bc?.inventory_item_id ?? bc?.inventoryItemId ?? null
-      );
-      createdRanges.forEach((barcodeRange, sourceItemId) => {
-        newGenIds.add(String(sourceItemId));
-        if (barcodeRange) newBcMap[String(sourceItemId)] = barcodeRange;
-      });
+      const barcodesOf = {};
       processedRows.forEach((row) => {
-        const sourceItemId = row?.sourceItemId;
-        if (sourceItemId === undefined || sourceItemId === null) return;
-        const key = String(sourceItemId);
-        const barcodeText = String(row?.barcode || "").trim();
-        if (!barcodeText) return;
+        const key = row?.sourceItemId ?? row?.inventory_item_id;
+        if (key != null && row.barcode) (barcodesOf[key] ??= []).push(row.barcode);
+      });
+      Object.entries(barcodesOf).forEach(([key, barcodes]) => {
         newGenIds.add(key);
-        newBcMap[key] = newBcMap[key] || barcodeText;
+        newBcMap[key] = buildBarcodeRange(barcodes);
       });
       setGeneratedIds(newGenIds);
       setBarcodeMap(newBcMap);
@@ -2759,7 +2652,7 @@ const BarcodeGeneration = () => {
 
   const handleSave = async () => {
     if (!transportEntryId && !directPurchaseId) {
-      showToast("error", "No barcode source linked. Open this page from the workflow.");
+      showToast("error", "No purchase is chosen. Open the Warehouse Dashboard and choose one first.");
       return;
     }
 
@@ -3287,7 +3180,7 @@ const BarcodeGeneration = () => {
                   {!transportEntryId && !directPurchaseId ? (
                     <TableRow>
                       <TableCell colSpan={columns.length} sx={{ textAlign: "center", py: 8, color: "text.disabled", fontSize: 12.25 }}>
-                        Open this page from the warehouse workflow to generate barcodes.
+                        <OpenFromDashboard>Barcodes are made from a purchase. Choose the purchase in the Warehouse Dashboard first.</OpenFromDashboard>
                       </TableCell>
                     </TableRow>
                   ) : allItems.length === 0 ? (

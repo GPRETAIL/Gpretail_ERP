@@ -10,9 +10,7 @@ import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import api from "@/shared/api/apiClient";
-import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
-import UploadImportButton from "@/shared/components/UploadImportButton";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import { usePrintContext } from "@/features/printing/context/PrintContext";
 import { buildSettlementReceiptHtml, browserPrintHtml } from "@/features/printing/utils/settlementReceiptHtml";
@@ -21,28 +19,6 @@ import { openNativeSelect } from "@/shared/utils/enterToNextField";
 import { Box, Stack, Typography, TextField, MenuItem, IconButton, Button, Table, TableHead, TableBody, TableRow, TableCell, alpha } from "@mui/material";
 import { FIELD_FONT_SIZE, FIELD_HEIGHT, fieldBaseSx, muiFieldSx } from "@/shared/theme/formControlSizes";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
-
-const SETTLEMENT_IMPORT_CONFIG = {
-  aliases: {
-    companyid: "company_id", company: "company_id", store: "company_id",
-    settledat: "settledAt", settlementdate: "settledAt", date: "settledAt",
-    locationname: "locationName", location: "locationName",
-    countername: "counterName", counter: "counterName",
-    cashamount: "cashAmount", cash: "cashAmount",
-    cardamount: "cardAmount", card: "cardAmount",
-    upiamount: "upiAmount", upi: "upiAmount",
-    cardinfo: "cardInfo",
-    receivedamount: "receivedAmount",
-    returnamount: "returnAmount",
-    totalreceived: "totalReceived",
-  },
-  required: [],
-  sampleFileName: "settlement_sample.xlsx",
-  sampleHeaders: [
-    "company", "settledAt", "locationName", "counterName",
-    "cashAmount", "cardAmount", "upiAmount", "receivedAmount", "returnAmount", "totalReceived",
-  ],
-};
 
 const toNum = (value, fallback = 0) => {
   const parsed = Number(value);
@@ -110,8 +86,6 @@ const Settlement = () => {
   const searchServerSearch = searchGrid.onServerSearch;
   const { rows: unpaidBills, loading: searching, page: searchPage, setPage: setSearchPage, limit: searchLimit, setLimit: setSearchLimit, pagination: searchPagination } = searchGrid;
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedSearchRows, setSelectedSearchRows] = useState([]);
-  const [bulkConfirm, setBulkConfirm] = useState({ open: false, keys: [] });
   const [creditDialogOpen, setCreditDialogOpen] = useState(false);
   const [creditSearch, setCreditSearch] = useState("");
   const [creditSearching, setCreditSearching] = useState(false);
@@ -188,7 +162,6 @@ const Settlement = () => {
     setSelectedBills((previous) => [...previous, bill]);
     toast.success(`Bill #${bill.bill_no} added`);
     setShowSearchPage(false);
-    setSelectedSearchRows([]);
     return true;
   };
 
@@ -300,7 +273,7 @@ const Settlement = () => {
       storeName,
       storeAddress,
       cashierName: String(authUser?.name || authUser?.email || "").trim(),
-      counterName: String(settlement?.counter_name || settlement?.counterName || "Bill").trim(),
+      counterName: String(settlement?.counter_name || "-").trim(),
       settledAt: settlement?.settled_at || settlement?.settledAt || now.toISOString(),
       settlementNo: String(settlement?.settlement_no || settlement?.settlementNo || "").trim(),
       bills: (Array.isArray(billsSnapshot) ? billsSnapshot : []).map((row, index) => ({
@@ -549,23 +522,6 @@ const Settlement = () => {
     }
   };
 
-  const handleBulkDelete = (keys) => {
-    setBulkConfirm({ open: true, keys });
-  };
-
-  const handleBulkDeleteConfirmed = async () => {
-    const { keys } = bulkConfirm;
-    setBulkConfirm({ open: false, keys: [] });
-    try {
-      await Promise.all(keys.map((id) => api.delete(`/settlements/${id}`)));
-      toast.success(`${keys.length} record(s) deleted`);
-      setSelectedSearchRows([]);
-      await loadUnpaidBills(searchTerm);
-    } catch {
-      toast.error("Failed to delete some records");
-    }
-  };
-
   const openSearchPage = async () => {
     setShowSearchPage(true);
     setSearchTerm("");
@@ -598,11 +554,6 @@ const Settlement = () => {
         key: "bill_no",
         label: "Bill No",
         valueGetter: (row) => row.bill_no || "-",
-      },
-      {
-        key: "order_number",
-        label: "Order Number",
-        valueGetter: (row) => row.order_number || row.sale_id || "-",
       },
       {
         key: "sale_type",
@@ -907,7 +858,7 @@ const Settlement = () => {
     <SearchGridPanel>
       <Box sx={{ mb: 1 }}>
         <TextField select label="Invoices" size="small" value={invoiceStatus}
-          onChange={(event) => { setInvoiceStatus(event.target.value); setSelectedSearchRows([]); }} sx={{ minWidth: 240 }}>
+          onChange={(event) => setInvoiceStatus(event.target.value)} sx={{ minWidth: 240 }}>
           <MenuItem value="open">Awaiting settlement</MenuItem>
           <MenuItem value="all">All invoices</MenuItem>
         </TextField>
@@ -926,10 +877,6 @@ const Settlement = () => {
         refreshDisabled={searching}
         enableServerSearch
         onServerSearch={handleServerSearch}
-        enableSelection
-        selectedRows={selectedSearchRows}
-        onSelectionChange={setSelectedSearchRows}
-        onBulkDelete={handleBulkDelete}
         renderActions={(row) => (
           <IconButton
             onClick={(e) => {
@@ -978,12 +925,6 @@ const Settlement = () => {
 
   return (
     <Box sx={{ minHeight: "100vh", bgcolor: "background.default", color: "text.primary", ...(showSearchPage ? { height: "100%", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" } : {}) }}>
-      <ConfirmDialog
-        open={bulkConfirm.open}
-        message={`Are you sure you want to delete ${bulkConfirm.keys.length} selected record(s)? This action cannot be undone.`}
-        onConfirm={handleBulkDeleteConfirmed}
-        onCancel={() => setBulkConfirm({ open: false, keys: [] })}
-      />
       <PageHeader
         onBack={showSearchPage ? () => setShowSearchPage(false) : () => navigate("/sales")}
         backLabel={showSearchPage ? "Back to settlement entry" : "Back to sales"}
@@ -997,10 +938,6 @@ const Settlement = () => {
         </>}
         actions={<>
           <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-          <UploadImportButton
-            endpoint="/settlements/bulk"
-            fieldConfig={SETTLEMENT_IMPORT_CONFIG}
-          />
           <Button
             onClick={openCreditDialog}
             disabled={saving || showSearchPage || selectedBills.length !== 1}
@@ -1117,7 +1054,7 @@ const Settlement = () => {
                               />
                             </TableCell>
                             <TableCell sx={{ px: 1.5, py: 1 }}>{row.name || "-"}</TableCell>
-                            <TableCell sx={{ px: 1.5, py: 1 }}>{row.mobile_no || "-"}</TableCell>
+                            <TableCell sx={{ px: 1.5, py: 1 }}>{row.phone || "-"}</TableCell>
                           </TableRow>
                         );
                       })

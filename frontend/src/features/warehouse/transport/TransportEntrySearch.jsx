@@ -6,54 +6,16 @@ import { useMemo, useState } from "react";
 import { Trash2, Pencil } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import api from "@/shared/api/apiClient";
-import fetchAllRows from "@/shared/api/fetchAllRows";
 import Toast from "@/shared/components/Toast";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
-import ExportBottomSheet from "@/shared/components/ExportBottomSheet";
-import UploadImportButton from "@/shared/components/UploadImportButton";
-import { Box, Stack, IconButton, Button } from "@mui/material";
+import { Box, Stack, IconButton } from "@mui/material";
 
 // Matches config('pagination.resources.transport_entries.groupable_columns') on the backend.
-
-// Matches config('pagination.resources.transport_entries.groupable_columns') on the backend.
-const { onFetchGroupSummaries: fetchTransportEntryGroupSummaries, onFetchGroupRows: fetchTransportEntryGroupRows } =
+const { onFetchGroupSummaries: fetchTransportEntryGroupSummaries, onFetchGroupRows: fetchTransportEntryGroupRows, onFetchAllRows: fetchEveryTransportEntry } =
   createGroupFetchers("/transport-entries", { transport: "transport_id" });
-
-const TRANSPORT_ENTRY_IMPORT_CONFIG = {
-  aliases: {
-    companyid: "company_id", company: "company_id", store: "company_id",
-    lrmode: "lr_mode",
-    lrno: "lr_no",
-    lrdate: "lr_date",
-    receiveddate: "received_date",
-    supplierid: "supplier_id", supplier: "supplier_id",
-    agentid: "agent_id", agent: "agent_id",
-    commission: "commission",
-    transportid: "transport_id", transport: "transport_id",
-    fromcityid: "from_city_id", fromcity: "from_city_id",
-    receivingcityid: "receiving_city_id", receivingcity: "receiving_city_id",
-    purchasemanager: "purchase_manager",
-    noofbundles: "no_of_bundles",
-    noofpieces: "no_of_pieces",
-    noofboxes: "no_of_boxes",
-    goodsvalue: "goods_value",
-    additionalmargin: "additional_margin",
-    actualwgt: "actual_wgt", actualweight: "actual_wgt",
-    chargedweight: "charged_weight",
-    invoiceno: "invoice_no",
-    remark: "remark",
-  },
-  required: ["lr_no"],
-  sampleFileName: "transport_entry_sample.xlsx",
-  sampleHeaders: [
-    "company", "lr_mode", "lr_no", "lr_date", "supplier", "agent", "transport",
-    "from_city", "receiving_city", "no_of_bundles", "no_of_pieces", "no_of_boxes",
-    "goods_value", "actual_wgt", "charged_weight", "invoice_no", "remark",
-  ],
-};
 
 const formatDate = (dateStr) => {
   if (!dateStr) return "-";
@@ -103,7 +65,7 @@ const TransportEntrySearch = () => {
       {
         key: "supplier",
         label: "Supplier",
-        valueGetter: (row) => row.supplier?.name || "-",
+        valueGetter: (row) => row.supplier?.name || row.supplier_name || "-",
       },
       {
         key: "transport",
@@ -166,7 +128,7 @@ const TransportEntrySearch = () => {
     try {
       await api.delete(`/transport-entries/${entry.id}`);
       setResults((prev) => prev.filter((r) => r.id !== entry.id));
-      showToast("success", `Entry #${entry.lr_entry_no || entry.id} deleted successfully`);
+      showToast("success", `Entry #${entry.lr_entry_no || entry.id} deleted`);
       fetchResults();
     } catch (err) {
       console.error("Delete failed:", err);
@@ -192,25 +154,6 @@ const TransportEntrySearch = () => {
             </Box>
           </Stack>
         </>}
-        actions={<>
-          <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-          <UploadImportButton
-            endpoint="/transport-entries/bulk"
-            fieldConfig={TRANSPORT_ENTRY_IMPORT_CONFIG}
-            onDone={() => fetchResults({ pageOverride: 1 })}
-          />
-          <ExportBottomSheet
-            columns={tableColumns}
-            rows={results}
-            selectedRowKeys={selectedRows}
-            onExportRows={async () => {
-              return fetchAllRows("/transport-entries");
-            }}
-            fileName="transport_entry_search"
-            buttonClassName="topbar-action-btn topbar-action-export"
-          />
-        </Stack>
-        </>}
       />
 
       <Box sx={masterSearchAreaSx}>
@@ -222,7 +165,8 @@ const TransportEntrySearch = () => {
             loadingText="Loading transport entries..."
             emptyText="No entries found."
             searchPlaceholder="Search in transport entry fields..."
-            showExport={false}
+            onExportRows={fetchEveryTransportEntry}
+            exportFileName="transport_entry_search"
             enableColumnResize
             tablePreferenceKey="warehouse.transport_entry_search.list"
             onRefresh={fetchResults}

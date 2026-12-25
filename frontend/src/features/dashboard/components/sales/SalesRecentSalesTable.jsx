@@ -58,7 +58,7 @@ export default function SalesRecentSalesTable({ recentSales = [] }) {
               recentSales.map((row) => (
                 <TableRow
                   key={row.id}
-                  onClick={() => navigate("/sales/pos-sales")}
+                  onClick={() => navigate(`/sales/bill-reprint?q=${encodeURIComponent(row.invoice_no || "")}`)}
                   sx={{ cursor: "pointer", borderBottom: "1px solid", borderColor: "divider", "&:hover": { bgcolor: "action.hover" }, "&:last-of-type": { borderBottom: 0 } }}
                 >
                   <TableCell sx={{ py: 1.25, fontWeight: 500, color: "primary.main" }}>{row.invoice_no}</TableCell>

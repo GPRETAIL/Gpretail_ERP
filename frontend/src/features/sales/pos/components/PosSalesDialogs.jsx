@@ -124,7 +124,7 @@ export function QuickCustomerDialog({
           {pair({ name: "cityId", label: "City", options: configOptions.cities }, { name: "stateId", label: "State", options: configOptions.states })}
 
           {pair({ name: "dateOfBirth", label: "Date of Birth", type: "date" }, { name: "billingName", label: "Billing Name" })}
-          {pair({ name: "customerCategoryId", label: "Customer Category", options: configOptions.customerCategories }, { name: "sectionReligion", label: "Section/Religion" })}
+          {field({ name: "customerCategoryId", label: "Customer Category", options: configOptions.customerCategories })}
 
           {pair({ name: "cardNo", label: "Card No" }, { name: "gstNo", label: "GST No" })}
           {pair({ name: "emailId", label: "Email Id" }, { name: "areaId", label: "Area", options: configOptions.areas })}

@@ -24,7 +24,7 @@ import useStoreNameMap from "@/shared/hooks/useStoreNameMap";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
 
 // Matches config('pagination.resources.taxes.groupable_columns') on the backend.
-const { onFetchGroupSummaries: fetchTaxGroupSummaries, onFetchGroupRows: fetchTaxGroupRows } =
+const { onFetchGroupSummaries: fetchTaxGroupSummaries, onFetchGroupRows: fetchTaxGroupRows, onFetchAllRows: fetchEveryTax } =
   createGroupFetchers("/taxes", { taxType: "type" }, undefined, { mapRow: (row) => mapTaxRows([row])[0] });
 
 const TAX_IMPORT_CONFIG = {
@@ -57,7 +57,7 @@ const mapTaxRows = (items = []) =>
     taxCode: t.tax_code ?? t.taxCode ?? "",
     name: t.name ?? "",
     taxPercent: t.tax_percentage ?? t.taxPercentage ?? "",
-    split: `${t.cgst ?? "--"} / ${t.sgst ?? "--"} / --`,
+    split: `${t.cgst ?? "--"} / ${t.sgst ?? "--"} / ${t.igst ?? "--"}`,
     taxType: t.tax_type ?? t.taxType ?? "",
     isPurchaseTax: t.is_purchase_tax ?? t.isPurchaseTax ?? false,
     isSalesTax: t.is_sales_tax ?? t.isSalesTax ?? false,
@@ -238,6 +238,7 @@ const Tax = () => {
             onPreviousCursor={handleTaxPreviousCursor}
             onFetchGroupSummaries={fetchTaxGroupSummaries}
             onFetchGroupRows={fetchTaxGroupRows}
+            onExportRows={fetchEveryTax}
             onLimitChange={(value) => {
               setLimit(value);
               setPage(1);

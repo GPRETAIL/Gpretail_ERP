@@ -20,7 +20,7 @@ export const payBlock = (store) => (store.upiId ? `<div style="margin-top:16px;p
 /** A dealer's open invoices and what is due on each. */
 export const statementHtml = ({ store, dealer, invoices }) => {
   const due = invoices.reduce((s, i) => s + Number(i.balance || 0), 0);
-  const rows = invoices.map((i) => `<tr>${td(esc(i.bill_no))}${td(esc(shortDate(i.invoice_date)))}${td(rupees(i.total), "right")}${td(rupees(Number(i.paid_now || 0) + Number(i.received || 0) + Number(i.returned || 0)), "right")}${td(rupees(i.balance), "right", true)}${td(`${daysSince(i.invoice_date)} days`, "right")}</tr>`);
+  const rows = invoices.map((i) => `<tr>${td(esc(i.bill_no))}${td(esc(shortDate(i.invoice_date)))}${td(rupees(i.total), "right")}${td(rupees(Number(i.paid_now || 0) + Number(i.received || 0) + Number(i.returned || 0) + Number(i.credit_used || 0)), "right")}${td(rupees(i.balance), "right", true)}${td(`${daysSince(i.invoice_date)} days`, "right")}</tr>`);
   return page(`Statement ${dealer.customer_name}`, `${header(store, "Statement of dues", `As on ${shortDate(new Date().toISOString())}`)}
 <div style="margin-bottom:8px">To: <b>${esc(dealer.customer_name)}</b>${dealer.phone ? ` · ${esc(dealer.phone)}` : ""}</div>
 ${table([["Invoice"], ["Date"], ["Amount", "right"], ["Paid / returned", "right"], ["Due", "right"], ["Pending", "right"]], rows)}

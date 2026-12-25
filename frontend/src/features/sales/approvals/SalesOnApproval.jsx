@@ -16,7 +16,6 @@ import { createGroupFetchers } from "@/shared/utils/serverGrouping";
 import { Box, Stack, Typography, TextField, MenuItem, IconButton, Button, Checkbox, Radio, Table, TableHead, TableBody, TableRow, TableCell, alpha } from "@mui/material";
 import InfoHint from "@/shared/components/InfoHint";
 import { lineAmounts } from "@/features/sales/pos/utils/posSalesUtils";
-import productTaxRate from "@/features/sales/pos/utils/productTaxRate";
 
 // Matches config('pagination.resources.sales_approvals.groupable_columns') on the backend.
 const { onFetchGroupSummaries: fetchApprovalGroupSummaries, onFetchGroupRows: fetchApprovalGroupRows } =
@@ -285,11 +284,10 @@ const SalesOnApproval = () => {
           )
           .catch(() => []);
 
-      const [customersRes, barcodesRes, productsRes, cities, states, customerCategories, areas] = await Promise.all([
+      const [customersRes, barcodesRes, cities, states, customerCategories, areas] = await Promise.all([
         api.get("/customers", { params: { limit: 500 } }).catch(() => ({ data: { data: [] } })),
         // Labels with their real stock: plain /barcodes carries no qty, which emptied the in-stock list.
         fetchAllRows("/barcodes/physical-stock", { params: { view: "picker" } }).catch(() => []),
-        api.get("/products", { params: { limit: 500 } }).catch(() => ({ data: { data: [] } })),
         cfg("city"),
         cfg("state"),
         cfg("customer_category"),
@@ -301,20 +299,9 @@ const SalesOnApproval = () => {
       setCustomers(customerRows.map((row) => mapCustomerRow(row, areaMap)));
       setCustomerConfigOptions({ cities, states, customerCategories, areas });
 
-      const products = productsRes.data?.data || [];
-      const productTaxMap = new Map();
-      const productSellingModeMap = new Map();
-      products.forEach((p) => {
-        const key = normalize(p.name);
-        if (!key) return;
-        productTaxMap.set(key, productTaxRate(p));
-        productSellingModeMap.set(key, String(p?.selling_mode || "Piece").trim() || "Piece");
-      });
-
       const stock = barcodesRes
         .map((row) => {
           const productName = row.product_name || "Unknown Product";
-          const tax = productTaxMap.get(normalize(productName)) || 0;
           return {
             id: String(row.id),
             // Every label of a variant reports that variant's whole stock; totals count it once.
@@ -324,8 +311,8 @@ const SalesOnApproval = () => {
             qty: Math.max(0, toNum(row.qty, 0)),
             cost: toNum(row.cost, 0),
             price: firstPrice(row.final_price, row.selling_price, row.mrp),
-            tax,
-            sellingMode: productSellingModeMap.get(normalize(productName)) || "Piece",
+            // The product's own sales tax at this label's price; empty when it has none.
+            tax: toNum(row.sales_tax_rate, 0),
           };
         })
         .filter((row) => row.qty > 0);
@@ -646,7 +633,6 @@ const SalesOnApproval = () => {
             discount: 0,
             salesManId: "",
             salesManName: "",
-            sellingMode: source.sellingMode || "Piece",
           },
         ];
       }
@@ -711,7 +697,7 @@ const SalesOnApproval = () => {
     setSalesManDialog({
       open: true,
       lineId: line.lineId,
-      value: String(line.salesManId || "").trim(),
+      value: String(line.salesManCode || "").trim(),
     });
   };
 
@@ -727,7 +713,7 @@ const SalesOnApproval = () => {
       setCart((prev) =>
         prev.map((line) =>
           line.lineId === salesManDialog.lineId
-            ? { ...line, salesManId: "", salesManName: "" }
+            ? { ...line, salesManId: "", salesManCode: "", salesManName: "" }
             : line
         )
       );
@@ -745,7 +731,8 @@ const SalesOnApproval = () => {
           line.lineId === salesManDialog.lineId
             ? {
                 ...line,
-                salesManId: employee?.employeeCode || employeeCode,
+                salesManId: employee?.id || "",
+                salesManCode: employee?.employeeCode || employeeCode,
                 salesManName: employee?.name || "",
               }
             : line
@@ -978,6 +965,9 @@ const SalesOnApproval = () => {
     setAddProductKey("");
     setAddQty("1");
     setCart([]);
+    setCreditEnabled(false);
+    setIgstEnabled(false);
+    setPlaceOfSupplyStateId("");
     setEditingLineId(null);
     setTimeout(() => barcodeInputRef.current?.focus(), 0);
   };
@@ -1000,8 +990,19 @@ const SalesOnApproval = () => {
       toast.error("New customer name is required");
       return;
     }
+    if (creditEnabled && effectiveCustomerMode === "walking") {
+      toast.error("Select the customer who buys on credit");
+      return;
+    }
+    if (igstEnabled && !placeOfSupplyStateId) {
+      toast.error("Select the place of supply for an IGST bill");
+      return;
+    }
 
     const payload = {
+      isCredit: creditEnabled,
+      igst: igstEnabled,
+      placeOfSupplyStateId: igstEnabled ? placeOfSupplyStateId : null,
       customerMode: effectiveCustomerMode,
       customerId: effectiveCustomerMode === "existing" ? existingCustomerId : null,
       customer:
@@ -1022,6 +1023,8 @@ const SalesOnApproval = () => {
         tax: line.tax,
         cost: line.cost,
         discount: line.discount,
+        salesManId: line.salesManId || null,
+        salesManName: line.salesManName || null,
       })),
     };
 
@@ -1038,7 +1041,7 @@ const SalesOnApproval = () => {
     } finally {
       setSaving(false);
     }
-  }, [cartWithTotals, existingCustomerId, loadMasterData, loadNextApprovalNo, now, newCustomer.mobileNo, newCustomer.name, refreshLatestApprovalDoc]);
+  }, [cartWithTotals, creditEnabled, existingCustomerId, igstEnabled, placeOfSupplyStateId, loadMasterData, loadNextApprovalNo, now, newCustomer.mobileNo, newCustomer.name, refreshLatestApprovalDoc]);
 
   useEffect(() => {
     const handleGlobalEscape = (event) => {

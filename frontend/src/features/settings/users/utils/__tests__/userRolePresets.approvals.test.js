@@ -12,4 +12,12 @@ describe("approval authority in role presets", () => {
     expect(getUserRolePresetPermissions("manager")["/sales/approvals"]?.view).toBe(true);
     expect(getUserRolePresetPermissions("cashier")["/sales/approvals"]?.view).not.toBe(true);
   });
+
+  it("ticks what the role can really do in the books and at a stock audit", () => {
+    const manager = getUserRolePresetPermissions("manager");
+    expect(manager["/finance/gstr-1"]?.view).toBe(true);
+    expect(manager["/finance/gstr-3b"]?.view).toBe(true);
+    expect(manager["/finance/opening-balance"]).toMatchObject({ view: true, add: true, edit: true });
+    expect(getUserRolePresetPermissions("store_user")["/store/physical-stock-audit"]).toMatchObject({ view: true, add: true, edit: false, delete: false });
+  });
 });

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useResetOnChange from "@/shared/hooks/useResetOnChange";
+import { isEffectivelyBlank } from "@/shared/components/filterableDataTableUtils";
 
 const EMPTY_SUMMARY = { loading: false, page: 1, data: [], pagination: null, meta: null, unsupported: false };
 
@@ -9,12 +10,14 @@ const EMPTY_SUMMARY = { loading: false, page: 1, data: [], pagination: null, met
  *
  * Server grouping is on when the table has `onFetchGroupSummaries` and the backend can group the column:
  * - onFetchGroupSummaries({ groupByColumn, page, limit, search, field, columnFilters }) -> { data, pagination, meta }
- * - onFetchGroupRows({ groupByColumn, groupValue, page, limit }) -> { data, pagination }
+ * - onFetchGroupRows({ groupByColumn, groupValue, page, limit, search, field, columnFilters }) -> { data, pagination }
  * A summary that fails (or answers success: false) marks the column `unsupported`, and a table that holds all
- * its rows then groups in the browser instead (see buildClientGroups).
+ * its rows then groups in the browser instead (see buildClientGroups). `holdsFilteredRows` says the table has
+ * loaded every row its filters keep: those are grouped in the browser too, and the server is not asked.
  */
 export default function useTableGrouping({
   defaultGroupByColumn, onFetchGroupSummaries, onFetchGroupRows, limit, searchQuery, searchField, columnFilters,
+  holdsFilteredRows = false,
 }) {
   const [groupByColumn, setGroupByColumn] = useState(defaultGroupByColumn || null);
   const [expandedGroups, setExpandedGroups] = useState({});
@@ -39,8 +42,22 @@ export default function useTableGrouping({
   });
 
   const isServerGrouped = Boolean(
-    groupByColumn && typeof onFetchGroupSummaries === "function" && !groupSummaryState.unsupported
+    groupByColumn && typeof onFetchGroupSummaries === "function" && !holdsFilteredRows && !groupSummaryState.unsupported
   );
+
+  // Open groups and the page of groups belong to one search and set of filters.
+  useResetOnChange([searchQuery, searchField, columnFilters, holdsFilteredRows], () => {
+    setGroupSummaryState((prev) => ({ ...prev, page: 1 }));
+    if (typeof onFetchGroupSummaries !== "function") return;
+    setExpandedGroups({});
+    setGroupRowsState({});
+  });
+  const narrowing = useMemo(
+    () => ({ groupByColumn, search: searchQuery, field: searchField, columnFilters }),
+    [groupByColumn, searchQuery, searchField, columnFilters]
+  );
+  const latestNarrowing = useRef(narrowing);
+  useEffect(() => { latestNarrowing.current = narrowing; }, [narrowing]);
 
   // Fetch a page of group summaries whenever server grouping is active, the group page changes, or the
   // search or filters change.
@@ -51,12 +68,9 @@ export default function useTableGrouping({
       setGroupSummaryState((prev) => ({ ...prev, loading: true }));
       try {
         const result = await onFetchGroupSummaries({
-          groupByColumn,
+          ...narrowing,
           page: groupSummaryState.page,
           limit: Math.max(Number(limit) || 20, 1),
-          search: searchQuery,
-          field: searchField,
-          columnFilters,
         });
         if (cancelled) return;
         if (!result || result.success === false) {
@@ -77,7 +91,7 @@ export default function useTableGrouping({
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isServerGrouped, groupByColumn, groupSummaryState.page, limit, searchQuery, searchField, columnFilters]);
+  }, [isServerGrouped, groupSummaryState.page, limit, narrowing]);
 
   const fetchGroupRowsPage = useCallback(async (groupKey, targetPage) => {
     if (typeof onFetchGroupRows !== "function") return;
@@ -86,7 +100,8 @@ export default function useTableGrouping({
       [groupKey]: { ...(prev[groupKey] || { rows: [], hasMore: true }), loading: true, error: null },
     }));
     try {
-      const result = await onFetchGroupRows({ groupByColumn, groupValue: groupKey, page: targetPage, limit: 50 });
+      const result = await onFetchGroupRows({ ...narrowing, groupValue: groupKey, page: targetPage, limit: 50 });
+      if (latestNarrowing.current !== narrowing) return; // The search or the filters changed meanwhile.
       setGroupRowsState((prev) => {
         const existing = prev[groupKey] || { rows: [] };
         const nextRows = targetPage > 1 ? [...existing.rows, ...(result?.data || [])] : (result?.data || []);
@@ -96,12 +111,13 @@ export default function useTableGrouping({
         };
       });
     } catch {
+      if (latestNarrowing.current !== narrowing) return;
       setGroupRowsState((prev) => ({
         ...prev,
         [groupKey]: { ...(prev[groupKey] || { rows: [] }), loading: false, error: "Failed to load rows" },
       }));
     }
-  }, [onFetchGroupRows, groupByColumn]);
+  }, [onFetchGroupRows, narrowing]);
 
   /** Opens or closes a group; a server group's first page of rows is fetched the first time it opens. */
   const toggleGroupExpanded = useCallback((groupKey) => {
@@ -130,14 +146,16 @@ export default function useTableGrouping({
 
 /**
  * Browser Group By for a table that holds every row: groups `rows` (already filtered and sorted) by the
- * column's value, keeping first-seen order. Blank values form one "(Blank)" group; booleans show Yes/No.
+ * column's value, keeping first-seen order. Blank values form one "(Blank)" group; booleans show Yes/No; an id
+ * or a date with a `searchValue` is grouped by that text, which is what the column shows and its filter compares.
  */
 export function buildClientGroups(rows, column) {
   if (!column) return [];
   const groups = new Map();
   rows.forEach((row) => {
-    const raw = column.valueGetter ? column.valueGetter(row) : row?.[column.key];
-    const blank = raw === null || raw === undefined || String(raw).trim() === "";
+    const own = column.valueGetter ? column.valueGetter(row) : row?.[column.key];
+    const raw = column.searchValue && !column.valueGetter && typeof own !== "boolean" ? column.searchValue(row) : own;
+    const blank = isEffectivelyBlank(raw);
     const key = blank ? "__blank__" : String(raw);
     if (!groups.has(key)) {
       const label = blank ? "(Blank)" : typeof raw === "boolean" ? (raw ? "Yes" : "No") : String(raw);

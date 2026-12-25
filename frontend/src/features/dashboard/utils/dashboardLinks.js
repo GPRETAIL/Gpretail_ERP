@@ -9,7 +9,6 @@ export const warehouseReport = (key) => `/warehouse/reports?report=${key}`;
 const CREDIT_OUTSTANDING = salesReport("credit_customer_outstanding_report");
 const SETTLEMENT_SUMMARY = salesReport("day_end_settlement_summary");
 const SUPPLIER_PENDING = warehouseReport("supplier_pending_bills");
-const PURCHASE_RETURNS = warehouseReport("purchase_return_report");
 const REORDER = "/analytical/reorder-status";
 
 /** Action Required tiles, by module and the backend's item key. */
@@ -19,15 +18,12 @@ const ACTION_TARGETS = {
     register_variance: SETTLEMENT_SUMMARY,
     overdue_credit: CREDIT_OUTSTANDING,
     pending_approvals: "/sales/sales-on-approval",
-    pending_returns: salesReport("sales_return_report"),
-    pending_dealer_invoices: salesReport("dealer_invoice_report"),
   },
   warehouse: {
-    grn_pending: "/warehouse/receive-goods",
+    grn_pending: "/warehouse/direct-purchase/search",
     transport_issues: "/warehouse/transport-issue/search",
     low_stock: REORDER,
     physical_variance: warehouseReport("stock_audit_report"),
-    purchase_returns: PURCHASE_RETURNS,
     goods_awaiting_receipt: warehouseReport("pending_inward_report"),
   },
   crm: {
@@ -43,7 +39,6 @@ const ACTION_TARGETS = {
     customers_over_limit: CREDIT_OUTSTANDING,
     unpaid_invoices: SUPPLIER_PENDING,
     overdue_credit_sales: CREDIT_OUTSTANDING,
-    pending_returns: PURCHASE_RETURNS,
     unpaid_dealer_invoices: "/sales/dealer-receipt",
   },
   store: {

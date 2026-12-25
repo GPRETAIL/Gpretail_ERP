@@ -1,7 +1,8 @@
 import React from "react";
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { toast } from "react-toastify";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 
 // Server-side Group By: grouping should reflect a real paginated summary from the backend
@@ -171,5 +172,91 @@ describe("FilterableDataTable — Server-side Group By", () => {
     // No client-side fallback anymore: an unsupported group_by just shows no groups, and never
     // triggers the old bulk-export-then-JS-group path.
     expect(onExportRows).not.toHaveBeenCalled();
+  });
+});
+
+describe("FilterableDataTable — Group By together with a filter or a search", () => {
+  const columns = [{ key: "name", label: "Name" }, { key: "city", label: "City" }];
+  const people = [
+    { id: 1, name: "Anu", city: "Chennai" }, { id: 2, name: "Bala", city: "Chennai" }, { id: 3, name: "Chitra", city: "Madurai" },
+    { id: 4, name: "Anand", city: "" }, { id: 5, name: "Dev", city: "Madurai" },
+  ];
+  // What the server counts when it does not know the filter.
+  const unfiltered = {
+    success: true, data: [{ group_value: "Chennai", label: "Chennai", row_count: 2 }, { group_value: "Madurai", label: "Madurai", row_count: 2 }, { group_value: null, label: "(Blank)", row_count: 1 }],
+    pagination: { page: 1, total: 3, total_pages: 1, has_next: false }, meta: { total_matching_rows: 5 },
+  };
+  const renderTable = (props) => render(
+    <FilterableDataTable rows={people.slice(0, 2)} columns={columns} showExport={false} paginationMode="server" defaultGroupByColumn="city"
+      page={1} limit={20} totalRows={5} onPageChange={vi.fn()} onLimitChange={vi.fn()} {...props} />
+  );
+  const names = () => people.map((row) => row.name).filter((name) => screen.queryByText(name));
+  const open = (label) => fireEvent.click(screen.getByText(`City: ${label}`).closest("tr").querySelector("button"));
+
+  it("groups the rows a column filter keeps, and a group opens with the rows it counted", async () => {
+    const onFetchGroupSummaries = vi.fn().mockResolvedValue(unfiltered);
+    const onFetchGroupRows = vi.fn();
+    renderTable({ onFetchGroupSummaries, onFetchGroupRows, onExportRows: vi.fn().mockResolvedValue(people) });
+    expect(await screen.findByText(/3 groups · 5 rows total/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle("Filter Name"));
+    fireEvent.change(screen.getByDisplayValue("Contain"), { target: { value: "not_contains" } });
+    fireEvent.change(screen.getByPlaceholderText("Enter filter value"), { target: { value: "an" } });
+    expect(await screen.findByText(/2 groups · 3 rows total/)).toBeInTheDocument();
+    open("Madurai");
+    expect(names()).toEqual(["Chitra", "Dev"]);
+    expect(onFetchGroupRows).not.toHaveBeenCalled();
+
+    // Without the filter the server groups the whole list again.
+    fireEvent.click(screen.getByText("Clear", { exact: true }));
+    expect(await screen.findByText(/3 groups · 5 rows total/)).toBeInTheDocument();
+    expect(names()).toEqual([]);
+  });
+
+  it("opens a group with the rows of the current search, not of the one before", async () => {
+    const replies = [];
+    const onFetchGroupRows = vi.fn(() => new Promise((resolve) => { replies.push((...found) => resolve({ data: found, pagination: { has_next: false } })); }));
+    renderTable({ onFetchGroupSummaries: vi.fn().mockResolvedValue(unfiltered), onFetchGroupRows, enableServerSearch: true, onServerSearch: vi.fn() });
+    await screen.findByText("City: Chennai");
+    open("Chennai");
+    await waitFor(() => expect(replies).toHaveLength(1));
+
+    fireEvent.change(screen.getByPlaceholderText("Search..."), { target: { value: "bala" } });
+    await act(async () => replies[0](people[0], people[1]));
+    await screen.findByText("City: Chennai");
+    expect(names()).toEqual([]); // The group closed with the old search, and its late reply is not kept.
+    open("Chennai");
+    await waitFor(() => expect(replies).toHaveLength(2));
+    expect(onFetchGroupRows).toHaveBeenLastCalledWith(expect.objectContaining({ groupValue: "Chennai", page: 1, search: "bala", field: "all" }));
+    await act(async () => replies[1](people[1]));
+    expect(names()).toEqual(["Bala"]);
+  });
+
+  it("says so when the rows for a filter cannot be loaded, and loads them on the next try", async () => {
+    const failed = vi.spyOn(toast, "error").mockImplementation(() => {});
+    const onExportRows = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(people);
+    const table = (loading) => (
+      <FilterableDataTable rows={people.slice(0, 2)} columns={columns} showExport={false} paginationMode="server" loading={loading}
+        page={1} limit={20} totalRows={5} onPageChange={vi.fn()} onLimitChange={vi.fn()} onExportRows={onExportRows} />
+    );
+    const { rerender } = render(table(false));
+    fireEvent.click(screen.getByTitle("Filter Name"));
+    fireEvent.change(screen.getByPlaceholderText("Enter filter value"), { target: { value: "de" } });
+    await waitFor(() => expect(failed).toHaveBeenCalledWith(expect.stringContaining("could not be loaded"), expect.anything()));
+    expect(names()).toEqual([]);
+
+    rerender(table(true)); // Search reads the page's own list again.
+    rerender(table(false));
+    await waitFor(() => expect(names()).toEqual(["Dev"]));
+    failed.mockRestore();
+  });
+
+  it("sorts every loaded row itself while a filter is on", async () => {
+    const { container } = renderTable({ defaultGroupByColumn: null, onExportRows: vi.fn().mockResolvedValue(people), onSortChange: vi.fn(), serverSortFields: { name: "name" } });
+    fireEvent.click(screen.getByTitle("Filter Name"));
+    fireEvent.change(screen.getByPlaceholderText("Enter filter value"), { target: { value: "a" } });
+    await waitFor(() => expect(names()).toEqual(["Anu", "Bala", "Chitra", "Anand"]));
+    fireEvent.click(screen.getByTitle("Sort Name"));
+    await waitFor(() => expect(Array.from(container.querySelectorAll("tbody tr")).map((row) => row.textContent)[0]).toContain("Anand"));
   });
 });

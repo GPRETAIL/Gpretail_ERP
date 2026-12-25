@@ -13,7 +13,7 @@ import AsyncSearchSelect from "@/shared/components/AsyncSearchSelect";
 import { usePrintContext } from "@/features/printing/context/PrintContext";
 import { muiFieldSx } from "@/shared/theme/formControlSizes";
 import { Box, Stack, Typography, TextField as MuiTextField, MenuItem, Button, Table, TableHead, TableBody, TableRow, TableCell, alpha } from "@mui/material";
-import { escapeHtml } from "@/shared/utils/escapeHtml";
+import { printPurchaseReturn } from "./utils/purchaseReturn";
 
 const SelectField = ({ label, name, value, onChange, options, inline = false, sx }) => (
   <Box sx={{ display: inline ? "flex" : "block", alignItems: inline ? "center" : undefined, gap: inline ? 1 : undefined, ...sx }}>
@@ -750,6 +750,10 @@ const PurchaseReturnEntry = () => {
     return {
       payload: {
         type: header.type || "Return-Debit Note",
+        mode: header.mode || null,
+        stockLocation: header.stockLocation || null,
+        shipToCompanyId: header.shipToCompanyId || null,
+        agentId: header.agentId || null,
         returnDate: header.date,
         returnBundles: 0,
         returnPieces: totalReturnPieces,
@@ -758,6 +762,8 @@ const PurchaseReturnEntry = () => {
         companyId: header.companyId || header.supplierCompanyId || (companyIds.length === 1 ? companyIds[0] : null),
         supplierId: header.supplierId || (supplierIds.length === 1 ? supplierIds[0] : null),
         transportId: header.transportId || null,
+        lrNo: header.lrNo || null,
+        lrDate: header.lrDate || null,
         taxId: header.taxId || null,
         interstate: interstateVals.length === 1 ? interstateVals[0] : false,
         remarks: header.remarks || null,
@@ -772,82 +778,10 @@ const PurchaseReturnEntry = () => {
           discountPerc: row.discountPerc,
           taxId: header.taxId || null,
           taxPerc: row.taxPerc || 0,
+          taxAmount: row.taxAmount,
         })),
       },
     };
-  };
-
-  const printReturn = (savedRow) => {
-    const itemRows = (savedRow.items || [])
-      .map(
-        (item, index) => `
-          <tr>
-            <td>${index + 1}</td>
-            <td>${escapeHtml(item.barcode || item.product?.barcode || "-")}</td>
-            <td>${escapeHtml(item.product_name || item.product?.name || "-")}</td>
-            <td>${escapeHtml(item.design_no || "-")}</td>
-            <td>${item.return_bundles || 0}</td>
-            <td>${item.return_pieces || 0}</td>
-            <td>${item.return_qty ?? item.quantity ?? 0}</td>
-            <td style="text-align:right;">${toNumber(item.amount ?? item.total).toFixed(2)}</td>
-          </tr>`
-      )
-      .join("");
-
-    const html = `
-      <html>
-        <head>
-          <title>Purchase Return ${escapeHtml(savedRow.return_no)}</title>
-          <style>
-            body { font-family: Arial, sans-serif; padding: 24px; }
-            h2 { margin: 0 0 8px 0; }
-            .meta { margin-bottom: 16px; font-size: 14px; }
-            table { width: 100%; border-collapse: collapse; font-size: 13px; }
-            th, td { border: 1px solid #ddd; padding: 8px; }
-            th { background: #f3f4f6; text-align: left; }
-            .right { text-align: right; }
-          </style>
-        </head>
-        <body>
-          <h2>Purchase Return</h2>
-          <div class="meta">
-            <div><strong>Return No:</strong> ${escapeHtml(savedRow.return_no)}</div>
-            <div><strong>Date:</strong> ${escapeHtml(savedRow.return_date)}</div>
-            <div><strong>Company:</strong> ${escapeHtml(savedRow.company?.name || "-")}</div>
-            <div><strong>Supplier:</strong> ${escapeHtml(savedRow.supplier?.name || "-")}</div>
-            <div><strong>Transport:</strong> ${escapeHtml(savedRow.transport?.name || "-")}</div>
-            <div><strong>Return Bundles:</strong> ${savedRow.return_bundles || 0}</div>
-            <div><strong>Return Pieces:</strong> ${savedRow.return_pieces || 0}</div>
-            <div><strong>Return Boxes:</strong> ${savedRow.return_boxes || 0}</div>
-            <div><strong>Packing Price:</strong> ${toNumber(savedRow.packing_price).toFixed(2)}</div>
-            <div><strong>Total Qty:</strong> ${savedRow.total_qty || 0}</div>
-            <div><strong>Total Amount:</strong> ${toNumber(savedRow.total_amount).toFixed(2)}</div>
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Barcode</th>
-                <th>Product</th>
-                <th>Design</th>
-                <th>Bundles</th>
-                <th>Pieces</th>
-                <th>Qty</th>
-                <th class="right">Amount</th>
-              </tr>
-            </thead>
-            <tbody>${itemRows}</tbody>
-          </table>
-        </body>
-      </html>
-    `;
-
-    printHtml(html, {
-      label: `PurchaseReturn-${savedRow.return_no || "print"}`,
-      docType: "purchase_return",
-      companyId: Number(savedRow.company_id || savedRow.company?.id || 0) || undefined,
-      copies: 1,
-    });
   };
 
   const saveReturn = async (withPrint = false) => {
@@ -874,7 +808,7 @@ const PurchaseReturnEntry = () => {
       const normalizedRows = applySearchFilters(latestRows);
       setGridRows((prev) => mergeGridRows(prev, normalizedRows));
       if (withPrint && saved) {
-        printReturn(saved);
+        printPurchaseReturn(printHtml, saved);
       }
     } catch (err) {
       console.error("Failed to save purchase return:", err);
@@ -920,8 +854,8 @@ const PurchaseReturnEntry = () => {
         </>}
       />
 
-      <Stack direction="row" spacing={1} sx={{ flex: 1, p: 2, overflowY: "auto" }}>
-        <Stack spacing={2} sx={{ width: "25%" }}>
+      <Stack direction={{ xs: "column", md: "row" }} spacing={1} sx={{ flex: 1, p: { xs: 1, md: 2 }, overflowY: "auto" }}>
+        <Stack spacing={2} sx={{ width: { xs: "100%", md: "25%" } }}>
           <Stack spacing={1.5} sx={{ bgcolor: "background.paper", p: 2, borderRadius: "7px", boxShadow: 3, border: "1px solid", borderColor: "divider" }}>
             <TextField
               label="Date"
@@ -1172,7 +1106,7 @@ const PurchaseReturnEntry = () => {
           ) : null}
         </Stack>
 
-        <Box sx={{ width: "75%", display: "flex", flexDirection: "column" }}>
+        <Box sx={{ width: { xs: "100%", md: "75%" }, display: "flex", flexDirection: "column" }}>
           <Box sx={{ flex: 1, bgcolor: "background.paper", border: "1px solid", borderColor: "divider", borderRadius: "7px", boxShadow: 1, overflow: "auto" }}>
             <Box sx={{ minWidth: 1046 }}>
               <Table sx={{ tableLayout: "fixed" }}>

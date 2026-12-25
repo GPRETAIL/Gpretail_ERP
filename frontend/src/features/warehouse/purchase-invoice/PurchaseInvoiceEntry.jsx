@@ -1,5 +1,6 @@
 import { TYPE } from "@/shared/theme/typeScale";
 import PageHeader from "@/shared/components/PageHeader";
+import OpenFromDashboard from "@/features/warehouse/OpenFromDashboard";
 import { calculatePurchaseInvoiceTotals } from "./utils/purchaseInvoiceTotals";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Search, Save, Plus, Printer, X, Pencil, Check } from "lucide-react";
@@ -172,6 +173,7 @@ const PurchaseInvoiceEntry = () => {
       creditNote: inv.credit_note || false,
       invoiceNo: inv.invoice_no || "",
       lrNo: buildLrDisplay(inv.lr_entry_no, inv.lr_no) || lrDisplay,
+      savedLr: { entryNo: inv.lr_entry_no, no: inv.lr_no },
       lrExpense: inv.lr_expense || "",
       transportEntryId: inv.transport_entry_id || null,
       items: (inv.items || []).map((item) => ({
@@ -182,7 +184,8 @@ const PurchaseInvoiceEntry = () => {
         taxId: item.tax_id ? String(item.tax_id) : "",
         taxPerc: Number(item.tax_perc ?? item.tax?.tax_percentage) || 0,
         taxLabel: item.tax?.name || "",
-        taxValue: Number(item.tax_value) || 0,
+        // Not kept with the line: getTaxValue works it out, as it did when the line was added.
+        taxValue: item.tax_value == null ? undefined : Number(item.tax_value),
         netAmount: Number(item.net_amount) || 0,
       })),
       billInfo: {
@@ -552,7 +555,7 @@ const PurchaseInvoiceEntry = () => {
     if (!resolvedTransportEntryId) {
       showToast(
         "error",
-        "Transport Entry is required. Open this page from Warehouse Dashboard or with a transport_entry_id."
+        "A transport entry is needed. Open the Warehouse Dashboard and choose one first."
       );
       return;
     }
@@ -611,6 +614,7 @@ const PurchaseInvoiceEntry = () => {
       interstate: formData.interstate,
       creditNote: formData.creditNote,
       transportEntryId: resolvedTransportEntryId,
+      savedLr: editingInvoice?.savedLr,
       items: [...items],
       billInfo: { ...billInfo },
       checkboxes: { ...checkboxes },
@@ -728,7 +732,7 @@ const PurchaseInvoiceEntry = () => {
         if (!payloadTransportEntryId) {
           showToast(
             "error",
-            `Missing transport entry for invoice "${inv.invoiceNo || "-"}". Open this page from Warehouse Dashboard or with a transport_entry_id.`
+            `Missing transport entry for invoice "${inv.invoiceNo || "-"}". Open the Warehouse Dashboard and choose one first.`
           );
           return false;
         }
@@ -752,8 +756,8 @@ const PurchaseInvoiceEntry = () => {
           invoiceNo: inv.invoiceNo,
           entryDate: inv.entryDate,
           invoiceDate: inv.invoiceDate,
-          lrEntryNo: transportData.lrEntryNo || null,
-          lrNo: transportData.lrNo || null,
+          lrEntryNo: inv.savedLr?.entryNo || transportData.lrEntryNo || null,
+          lrNo: inv.savedLr?.no || transportData.lrNo || null,
           lrExpense: inv.lrExpense || 0,
           interstate: inv.interstate,
           creditNote: inv.creditNote,
@@ -794,7 +798,7 @@ const PurchaseInvoiceEntry = () => {
           await api.post("/invoices", payload);
         }
       }
-      showToast("success", "All invoices saved successfully!");
+      showToast("success", "All invoices saved.");
       return true;
     } catch (err) {
       console.error("Save failed:", err);
@@ -1182,9 +1186,8 @@ const PurchaseInvoiceEntry = () => {
             {/* Top Form */}
             <Box sx={{ p: 0.75, flexShrink: 0 }}>
               {!hasLinkedTransportEntry && !selectedInvoiceId && (
-                <Box sx={(theme) => ({ mb: 1, borderRadius: "3.5px", border: "1px solid", borderColor: alpha(theme.palette.warning.main, 0.4), bgcolor: alpha(theme.palette.warning.main, theme.palette.mode === "dark" ? 0.16 : 0.1), px: 1.5, py: 1, fontSize: TYPE.small, color: "warning.main" })}>
-                  This invoice must be linked to a transport entry. Open it from Warehouse Dashboard,
-                  Transport Receipt, or with a `transport_entry_id` in the URL.
+                <Box sx={(theme) => ({ mb: 1, borderRadius: "3.5px", border: "1px solid", borderColor: alpha(theme.palette.warning.main, 0.4), bgcolor: alpha(theme.palette.warning.main, theme.palette.mode === "dark" ? 0.16 : 0.1), px: 1.5, py: 1, fontSize: TYPE.small, color: "text.primary" })}>
+                  <OpenFromDashboard>This invoice needs a transport entry. Choose the entry in the Warehouse Dashboard first.</OpenFromDashboard>
                 </Box>
               )}
               <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "repeat(3, 1fr)" }, columnGap: 1.5, rowGap: 0.75 }}>

@@ -1,20 +1,6 @@
 import { TYPE } from "@/shared/theme/typeScale";
 // Extracted POS Sales pure utilities, calculators, receipt helpers, and constants
 
-export const POS_SALE_IMPORT_CONFIG = {
-  aliases: {
-    companyid: "company_id", company: "company_id", store: "company_id",
-    saleat: "saleAt", saledate: "saleAt", date: "saleAt",
-    amount: "amount", billamount: "amount",
-    customerid: "customerId",
-    customername: "customerName", customer: "customerName",
-    customermobile: "customerMobile", mobile: "customerMobile",
-  },
-  required: ["amount"],
-  sampleFileName: "pos_sale_sample.xlsx",
-  sampleHeaders: ["company", "saleAt", "amount", "customerName", "customerMobile"],
-};
-
 // Shared shape for both the initial bulk customer preload and async search results below --
 // keeping them identical means a customer found via search behaves exactly like one that was
 // already cached (same fields available to applyCustomerPanelRow / the quick-customer dialog).
@@ -38,7 +24,6 @@ export const mapCustomerRow = (row, areaMap) => ({
   emailId: row.email || "",
   areaId: row.area_id ? String(row.area_id) : "",
   areaName: (areaMap && areaMap.get(String(row.area_id || ""))) || "",
-  sectionReligion: row.section_religion || "",
 });
 
 /** A complete Indian mobile number (10 digits, optionally with 91 in front): looked up as soon as it is typed. */
@@ -348,7 +333,6 @@ export const blankCustomer = {
   cityId: "",
   stateId: "",
   customerCategoryId: "",
-  sectionReligion: "",
   emailId: "",
   areaId: "",
   active: true,
@@ -381,7 +365,6 @@ export const blankQuickCustomer = {
   cityId: "",
   stateId: "",
   customerCategoryId: "",
-  sectionReligion: "",
   emailId: "",
   areaId: "",
 };
@@ -402,7 +385,6 @@ export const quickCustomerFieldOrder = [
   "cityId",
   "stateId",
   "customerCategoryId",
-  "sectionReligion",
   "emailId",
   "areaId",
 ];

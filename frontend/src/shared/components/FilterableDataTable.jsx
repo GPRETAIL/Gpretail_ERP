@@ -40,6 +40,7 @@ import {
   Typography,
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
+import { toast } from "react-toastify";
 import useRowVirtualization from "@/shared/hooks/useRowVirtualization";
 import useTableGrouping, { buildClientGroups } from "@/shared/hooks/useTableGrouping";
 import ExportBottomSheet from "./ExportBottomSheet";
@@ -63,6 +64,7 @@ import {
   defaultCell,
   normalizeFilterMap,
   isFilterStateActive,
+  sameRows,
 } from "./filterableDataTableUtils";
 
 const FILTER_PANEL_PIN_KEY = "erp.table.filterPanelPinned";
@@ -115,7 +117,7 @@ export default function FilterableDataTable({
   // paginated group summaries from the real (unfiltered-by-page-size) dataset instead of grouping
   // whatever's in `rows`/`allRowsSource` client-side -- see GroupAggregationService on the backend.
   // onFetchGroupSummaries({groupByColumn, page, limit, search, field, columnFilters}) -> {data, pagination, meta}
-  // onFetchGroupRows({groupByColumn, groupValue, page, limit}) -> {data, pagination}
+  // onFetchGroupRows({groupByColumn, groupValue, page, limit, search, field, columnFilters}) -> {data, pagination}
   onFetchGroupSummaries = null,
   onFetchGroupRows = null,
   // Feature 1: Fixed height
@@ -167,11 +169,6 @@ export default function FilterableDataTable({
   const [columnFilters, setColumnFilters] = useState({});
   const [allRowsSource, setAllRowsSource] = useState([]);
   const [allRowsLoading, setAllRowsLoading] = useState(false);
-  // Group By (useTableGrouping): the grouped column, open groups, and server group summaries/rows.
-  const {
-    groupByColumn, setGroupByColumn, expandedGroups, groupSummaryState, groupRowsState,
-    isServerGrouped, toggleGroupExpanded, loadMoreGroupRows, setGroupPage,
-  } = useTableGrouping({ defaultGroupByColumn, onFetchGroupSummaries, onFetchGroupRows, limit, searchQuery, searchField, columnFilters });
   const [sortColumn, setSortColumn] = useState(null);
   const [sortDirection, setSortDirection] = useState("asc"); // "asc" | "desc"
   const [activeFilterColumn, setActiveFilterColumn] = useState(null);
@@ -581,14 +578,21 @@ export default function FilterableDataTable({
     });
   }, [columnFilters]);
 
-  // Group By no longer uses this path at all (server-only, see isServerGrouped) -- this remains
-  // for the separate Filter Out / Show Matching features, which still operate on a bulk-fetched
-  // row set.
+  // Column filters and Filter Out / Show Matching compare the text a column shows, which the server does not
+  // know, so a server-paged table with either one on loads every row and filters them here.
   const shouldLoadAllRowsSource = Boolean(
     paginationMode === "server" &&
       typeof onExportRows === "function" &&
       (hasActiveRowValueFilters || hasActiveColumnFilters)
   );
+  // Group By (useTableGrouping): the grouped column, open groups, and server group summaries/rows.
+  const {
+    groupByColumn, setGroupByColumn, expandedGroups, groupSummaryState, groupRowsState,
+    isServerGrouped, toggleGroupExpanded, loadMoreGroupRows, setGroupPage,
+  } = useTableGrouping({
+    defaultGroupByColumn, onFetchGroupSummaries, onFetchGroupRows, limit, searchQuery, searchField, columnFilters,
+    holdsFilteredRows: shouldLoadAllRowsSource,
+  });
   const sourceRows = shouldLoadAllRowsSource ? allRowsSource : rows;
   const filteredRows = useMemo(() => applyLocalFilters(sourceRows), [sourceRows, applyLocalFilters]);
   const getRowKey = useCallback((row, index) => {
@@ -620,8 +624,8 @@ export default function FilterableDataTable({
     // When the parent drives sort via onSortChange, the rows it hands back are already in the
     // requested order -- skip re-sorting here (mirrors how enableServerSearch blanks out client
     // search) UNLESS grouping is active, which still needs a client-side presort to cluster
-    // same-value rows regardless of who owns the column sort.
-    if (onSortChange && !groupByColumn && (!serverSortFields || serverSortFields[sortColumn])) return sourceRows || [];
+    // same-value rows regardless of who owns the column sort, or every row was loaded here.
+    if (onSortChange && !groupByColumn && !shouldLoadAllRowsSource && (!serverSortFields || serverSortFields[sortColumn])) return sourceRows || [];
     const col = columns.find((c) => c.key === activeSortColumn);
     if (!col) return sourceRows || [];
     const sorted = [...(sourceRows || [])].sort((a, b) => {
@@ -635,7 +639,7 @@ export default function FilterableDataTable({
       return aStr.localeCompare(bStr);
     });
     return activeSortDirection === "desc" ? sorted.reverse() : sorted;
-  }, [groupByColumn, sortColumn, sortDirection, columns, onSortChange, serverSortFields]);
+  }, [groupByColumn, sortColumn, sortDirection, columns, onSortChange, serverSortFields, shouldLoadAllRowsSource]);
 
   const sortedRows = useMemo(
     () => sortRowsForDisplay(filteredRows),
@@ -646,9 +650,10 @@ export default function FilterableDataTable({
   // all) groups the full filtered set here -- nothing is sampled, so the old capped-sample problem
   // doesn't apply. Server-paged tables group through onFetchGroupSummaries (GroupAggregationService);
   // if that backend says a column can't be grouped, a table that holds all rows falls back to this.
+  // A server-paged table that loaded every row for its filters groups those, so the groups add up to the list.
   const holdsAllRows = paginationMode === "client"
     || !((typeof onPageChange === "function" || typeof onNextCursor === "function") && typeof onLimitChange === "function");
-  const canClientGroup = holdsAllRows;
+  const canClientGroup = holdsAllRows || shouldLoadAllRowsSource;
   const isClientGrouped = Boolean(groupByColumn && canClientGroup && !isServerGrouped);
   const clientGroups = useMemo(
     () => (isClientGrouped ? buildClientGroups(sortedRows, columns.find((c) => c.key === groupByColumn)) : []),
@@ -982,6 +987,10 @@ export default function FilterableDataTable({
     applyLocalFilters,
   ]);
 
+  // Every row is read again after the page's own list was (a new search, a deleted row). A page may also hand over
+  // a new array on every render, after ticking a row for instance, and that alone is no reason to.
+  const [listRows, setListRows] = useState(rows);
+  if (shouldLoadAllRowsSource && listRows !== rows && !sameRows(listRows, rows)) setListRows(rows);
   useEffect(() => {
     let active = true;
 
@@ -991,6 +1000,7 @@ export default function FilterableDataTable({
         setAllRowsLoading(false);
         return;
       }
+      if (loading) return; // Once, when the page's list is there.
 
       try {
         setAllRowsLoading(true);
@@ -999,15 +1009,18 @@ export default function FilterableDataTable({
           field: searchField,
           columnFilters,
           hasActiveColumnFilters,
-          visibleColumns: visibleColumnDefs,
         });
         if (!active) return;
         const nextRows = Array.isArray(resolved)
           ? resolved
           : Array.isArray(resolved?.rows)
             ? resolved.rows
-            : rows;
+            : listRows;
         setAllRowsSource(Array.isArray(nextRows) ? nextRows : []);
+      } catch {
+        if (!active) return;
+        setAllRowsSource([]); // Not the rows of the search before.
+        toast.error("The records for this filter could not be loaded. Click Search to try again.", { toastId: "table-rows-failed" });
       } finally {
         if (active) setAllRowsLoading(false);
       }
@@ -1024,8 +1037,8 @@ export default function FilterableDataTable({
     searchField,
     columnFilters,
     hasActiveColumnFilters,
-    visibleColumnDefs,
-    rows,
+    listRows,
+    loading,
   ]);
 
   // "Personalize List Columns" dialog (ColumnPersonalizerDialog): it keeps its own draft, starting from the
@@ -1413,10 +1426,8 @@ export default function FilterableDataTable({
     ? groupSummaryState.pagination
     : { total: clientGroups.length, total_pages: clientGroupTotalPages, has_next: clientGroupPage < clientGroupTotalPages };
   const groupMatchingRows = isServerGrouped ? groupSummaryState.meta?.total_matching_rows ?? 0 : sortedRows.length;
-  // Group By is server-only (GroupAggregationService) -- no client-side grouping fallback. A
-  // capped, silently-sampled client computation was worse than not offering grouping at all once
-  // tables reached real scale; see the "Group By" menu item gating above, which only lets a user
-  // start grouping when onFetchGroupSummaries is actually wired for this page.
+  // Groups are never made from a part of the rows: a server-paged table asks the server
+  // (GroupAggregationService), or has loaded every row its filters keep.
   const computedTotalRows = isGroupPaged
     ? Number(groupPagination?.total) || 0
     : usesLocalPagination

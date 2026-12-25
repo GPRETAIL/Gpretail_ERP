@@ -1,5 +1,6 @@
 import { TYPE } from "@/shared/theme/typeScale";
 import { Box, Button, Chip, IconButton, Link, Stack, Tooltip, Typography } from "@mui/material";
+import { overviewTarget } from "@/features/dashboard/utils/dashboardLinks";
 import { Bell, Check, CreditCard, Megaphone, ShieldCheck } from "lucide-react";
 
 const categories = {
@@ -21,7 +22,7 @@ export default function NotificationCard({ notification: row, compact = false, p
   const { label, Icon, color } = categories[row.category] || { label: "Service", Icon: Bell, color: "primary" };
   const date = row.created_at ? new Date(row.created_at) : null;
   const validDate = date && !Number.isNaN(date.getTime());
-  const internalLink = typeof row.link === "string" && row.link.startsWith("/") && !row.link.startsWith("//") && !/[\\\s]/.test(row.link) ? row.link : null;
+  const internalLink = typeof row.link === "string" && row.link.startsWith("/") && !row.link.startsWith("//") && !/[\\\s]/.test(row.link) ? overviewTarget(row.link) : null;
   const portalUrl = /^https:\/\//i.test(subscriptionUrl || "") ? subscriptionUrl : "https://company.gpsoftware.in/login";
   const important = row.priority === "high";
 

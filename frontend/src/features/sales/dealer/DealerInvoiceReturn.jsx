@@ -13,10 +13,9 @@ import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import AsyncSearchSelect from "@/shared/components/AsyncSearchSelect";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
-import { Box, Stack, Typography, TextField, MenuItem, IconButton, Button, Checkbox, Table, TableHead, TableBody, TableRow, TableCell, alpha } from "@mui/material";
+import { Box, Stack, Typography, TextField, MenuItem, IconButton, Button, Table, TableHead, TableBody, TableRow, TableCell, alpha } from "@mui/material";
 import { muiFieldSx } from "@/shared/theme/formControlSizes";
 
-import productTaxRate from "@/features/sales/pos/utils/productTaxRate";
 
 // dealer-invoice-returns reuses DealerInvoiceController::groupedSummary() (same underlying
 // dealer_invoices table -- returnsIndex() just calls index() directly), so this matches
@@ -83,20 +82,53 @@ const buildTaxRow = (line, taxes) => {
   };
 };
 
+const mapInvoiceOption = (row) => ({
+  value: String(row.id),
+  id: String(row.id),
+  label: `${row.bill_no}, ${String(row.invoice_date || "").slice(0, 10).split("-").reverse().join("/")}, ₹${formatMoney(row.amount)}`,
+});
+
+/** The lines of an invoice that still have pieces to come back, as this page keeps them. */
+const invoiceReturnLines = (invoice, stockRows) => (invoice?.items || []).filter((item) => toNum(item.left_qty, 0) > 0).map((item) => {
+  const label = stockRows.find((row) => row.id === String(item.barcode_id));
+  return withQty({
+    lineId: `invoice-${item.id}`,
+    stockId: item.barcode_id ? String(item.barcode_id) : "",
+    productId: item.product_id,
+    variantId: item.variant_id ?? null,
+    barcode: item.barcode || "",
+    productName: item.product_name || "Unknown Product",
+    maxQty: toNum(item.left_qty, 0),
+    unitDiscount: toNum(item.quantity, 0) > 0 ? toNum(item.discount, 0) / toNum(item.quantity, 0) : 0,
+    mrp: label?.mrp ?? toNum(item.price, 0),
+    cost: label?.cost ?? 0,
+    price: toNum(item.price, 0),
+    tax: toNum(item.tax_rate, 0),
+    discount: 0,
+    addlDiscount: 0,
+    discountPerc: 0,
+  }, toNum(item.left_qty, 0));
+});
+
+/** A line with another quantity; the discount an invoice gave stays the same per piece. */
+const withQty = (line, qty) => ({ ...line, qty, ...(line.unitDiscount !== undefined ? { discount: round2(line.unitDiscount * qty) } : {}) });
+
 const DealerInvoiceReturn = () => {
   const navigate = useNavigate();
 
   const [now, setNow] = useState(new Date());
-  const [returnNo, setReturnNo] = useState(1);
+  const [returnNo, setReturnNo] = useState("");
   const [customers, setCustomers] = useState([]);
   const [taxes, setTaxes] = useState([]);
   const [customerId, setCustomerId] = useState("");
 
-  const [discountEnabled, setDiscountEnabled] = useState(false);
-  const [dealerSales, setDealerSales] = useState(true);
 
   const [addlDiscount, setAddlDiscount] = useState("0");
   const [addlCharge, setAddlCharge] = useState("0");
+  // The invoice the goods were sold on, with what can still come back from it. Empty: a return without an invoice.
+  const [source, setSource] = useState(null);
+  const [customerInvoices, setCustomerInvoices] = useState([]);
+  const [discountTyped, setDiscountTyped] = useState(false);
   const [taxLines, setTaxLines] = useState([]);
   const [taxDraft, setTaxDraft] = useState(createEmptyTaxLine);
 
@@ -138,21 +170,20 @@ const DealerInvoiceReturn = () => {
   const loadNextReturnNo = useCallback(async () => {
     try {
       const res = await api.get("/dealer-invoice-returns/next-return-no");
-      setReturnNo(toNum(res.data?.data?.returnNo, 1));
+      setReturnNo(res.data?.data || "");
     } catch {
-      setReturnNo(1);
+      setReturnNo("");
     }
   }, []);
 
   const loadMasterData = useCallback(async () => {
     try {
-      const [customersRes, barcodesRes, productsRes, taxesRes] = await Promise.all([
+      const [customersRes, barcodesRes, taxesRes] = await Promise.all([
         // Was default (~50 rows), no way to search beyond it -- customer now has real async
         // search (handleAsyncCustomerSearch below) covering the real table.
         api.get("/customers", { params: { limit: 300 } }).catch(() => ({ data: { data: [] } })),
         // Labels with their real stock: plain /barcodes carries no qty, which emptied the in-stock list.
         fetchAllRows("/barcodes/physical-stock", { params: { view: "picker" } }).catch(() => []),
-        api.get("/products", { params: { limit: 500 } }).catch(() => ({ data: { data: [] } })),
         api.get("/taxes").catch(() => ({ data: { data: [] } })),
       ]);
 
@@ -161,29 +192,22 @@ const DealerInvoiceReturn = () => {
       setCustomers(customerRows.map(mapCustomerOption));
       setTaxes(taxesRes.data?.data || []);
 
-      const products = productsRes.data?.data || [];
-      const productTaxMap = new Map();
-      products.forEach((p) => {
-        const key = normalize(p.name);
-        if (!key) return;
-        productTaxMap.set(key, productTaxRate(p));
-      });
-
       const stock = barcodesRes
         .map((row) => {
           const productName = row.product_name || "Unknown Product";
-          const tax = productTaxMap.get(normalize(productName)) || 0;
           return {
             id: String(row.id),
             // Every label of a variant reports that variant's whole stock; totals count it once.
             stockKey: `${row.product_id}:${row.variant_id ?? ""}`,
+            productId: row.product_id,
+            variantId: row.variant_id ?? null,
             barcode: row.barcode || "",
             productName,
             qty: Math.max(0, toNum(row.qty, 0)),
             mrp: firstPrice(row.mrp, row.final_price, row.selling_price),
             cost: toNum(row.cost, 0),
             price: firstPrice(row.final_price, row.selling_price, row.mrp),
-            tax,
+            tax: toNum(row.sales_tax_rate, 0), // The product's sales tax at this price, from the server.
           };
         })
         .filter((row) => row.barcode);
@@ -258,7 +282,62 @@ const DealerInvoiceReturn = () => {
     }
   }, []);
 
+  const findInvoices = useCallback(async (search = "") => {
+    if (!customerId) return [];
+    const res = await api.get("/dealer-invoices", { params: { customer_id: customerId, returnable: 1, limit: 50, ...(search ? { search } : {}) } });
+    return (res.data?.data || []).map(mapInvoiceOption);
+  }, [customerId]);
+
+  useEffect(() => {
+    let alive = true;
+    findInvoices().then((rows) => alive && setCustomerInvoices(rows)).catch(() => alive && setCustomerInvoices([]));
+    return () => { alive = false; };
+  }, [findInvoices]);
+
+  const searchInvoices = useCallback(async (query) => {
+    const found = await findInvoices(String(query || "").trim()).catch(() => []);
+    setCustomerInvoices((prev) => [...prev, ...found.filter((row) => !prev.some((old) => old.value === row.value))]);
+    return found;
+  }, [findInvoices]);
+
+  const clearSource = () => {
+    setSource(null);
+    setCart([]);
+    setAddlDiscount("0");
+    setDiscountTyped(false);
+  };
+
+  const changeCustomer = (id) => {
+    if (id === customerId) return;
+    if (source) clearSource();
+    setCustomerInvoices([]);
+    setCustomerId(id);
+  };
+
+  // Fills the list with the goods left on the invoice, at the price, discount and GST they were billed at.
+  const changeInvoice = async (id) => {
+    if (!id) {
+      clearSource();
+      return;
+    }
+    try {
+      const invoice = (await api.get(`/dealer-invoices/${id}`)).data?.data;
+      const lines = invoiceReturnLines(invoice, stockRows);
+      if (lines.length === 0) {
+        toast.info(`Everything on invoice ${invoice.bill_no} is already returned.`);
+        return;
+      }
+      setSource({ id: String(invoice.id), billNo: invoice.bill_no, lines, billDiscount: toNum(invoice.bill_discount, 0), subtotal: toNum(invoice.subtotal, 0), left: toNum(invoice.left_amount, 0) });
+      setCart(lines);
+      setAddlDiscount("0");
+      setDiscountTyped(false);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Could not open that invoice. Try again.");
+    }
+  };
+
   const selectedStockHint = useMemo(() => {
+    if (source) return `Only the goods of invoice ${source.billNo} can be added`;
     const byBarcode = normalize(addBarcode);
     if (byBarcode) {
       const row = stockRows.find((s) => normalize(s.barcode) === byBarcode);
@@ -275,7 +354,7 @@ const DealerInvoiceReturn = () => {
     }
 
     return "Add by barcode or by selecting a product in stock";
-  }, [addBarcode, addProductKey, stockRows]);
+  }, [addBarcode, addProductKey, stockRows, source]);
 
   const cartWithTotals = useMemo(
     () =>
@@ -329,7 +408,10 @@ const DealerInvoiceReturn = () => {
     const lineAmount = round2(cartWithTotals.reduce((sum, line) => sum + line.total, 0));
     const totalQty = cartWithTotals.reduce((sum, line) => sum + toNum(line.qty, 0), 0);
     const totalDiscount = round2(cartWithTotals.reduce((sum, line) => sum + line.totalLineDiscount, 0));
-    const addlDiscountNum = Math.max(0, toNum(addlDiscount, 0));
+    // The invoice's discount on the whole bill comes off the return for the share of the goods coming back, until one is typed.
+    const goods = cartWithTotals.reduce((sum, line) => sum + line.subtotal, 0);
+    const share = source?.subtotal > 0 ? round2((source.billDiscount * goods) / source.subtotal) : 0;
+    const addlDiscountNum = source && !discountTyped ? share : Math.max(0, toNum(addlDiscount, 0));
     const addlChargeNum = Math.max(0, toNum(addlCharge, 0));
     const extraTax = round2(taxSummary.tax);
     const amount = Math.max(0, round2(lineAmount + extraTax - addlDiscountNum + addlChargeNum));
@@ -342,7 +424,7 @@ const DealerInvoiceReturn = () => {
       taxAmount: extraTax,
       amount,
     };
-  }, [cartWithTotals, addlDiscount, addlCharge, taxSummary]);
+  }, [cartWithTotals, addlDiscount, addlCharge, taxSummary, source, discountTyped]);
 
   const filteredCartWithTotals = useMemo(() => {
     const activeFilters = Object.entries(itemFilters).filter(([, value]) => String(value || "").trim() !== "");
@@ -390,10 +472,30 @@ const DealerInvoiceReturn = () => {
       return;
     }
 
-    let source = null;
+    if (source) {
+      const sold = source.lines.find((line) => (barcodeQuery ? normalize(line.barcode) === barcodeQuery : normalize(line.productName) === productQuery));
+      if (!sold) {
+        toast.error(`That item is not on invoice ${source.billNo}, or all of it is already returned`);
+        return;
+      }
+      const now = toNum(cart.find((line) => line.lineId === sold.lineId)?.qty, 0);
+      if (now + quantity > sold.maxQty) {
+        toast.error(`Only ${sold.maxQty} of ${sold.productName} can be returned on invoice ${source.billNo}`);
+        return;
+      }
+      setCart((prev) => (prev.some((line) => line.lineId === sold.lineId)
+        ? prev.map((line) => (line.lineId === sold.lineId ? withQty(line, now + quantity) : line))
+        : [...prev, withQty(sold, quantity)]));
+      setAddBarcode("");
+      setAddProductKey("");
+      setAddQty("1");
+      return;
+    }
+
+    let label = null;
     if (barcodeQuery) {
-      source = stockRows.find((row) => normalize(row.barcode) === barcodeQuery) || null;
-      if (!source) {
+      label = stockRows.find((row) => normalize(row.barcode) === barcodeQuery) || null;
+      if (!label) {
         toast.error("Barcode not found in stock");
         return;
       }
@@ -403,28 +505,30 @@ const DealerInvoiceReturn = () => {
         .map((row) => ({ row }))
         .sort((a, b) => a.row.productName.localeCompare(b.row.productName));
 
-      source = candidates[0]?.row || null;
-      if (!source) {
+      label = candidates[0]?.row || null;
+      if (!label) {
         toast.error("Selected product not found");
         return;
       }
     }
 
     setCart((prev) => {
-      const index = prev.findIndex((line) => line.stockId === source.id);
+      const index = prev.findIndex((line) => line.stockId === label.id);
       if (index === -1) {
         return [
           ...prev,
           {
-            lineId: `${source.id}-${Date.now()}`,
-            stockId: source.id,
-            barcode: source.barcode,
-            productName: source.productName,
+            lineId: `${label.id}-${Date.now()}`,
+            stockId: label.id,
+            productId: label.productId,
+            variantId: label.variantId,
+            barcode: label.barcode,
+            productName: label.productName,
             qty: quantity,
-            mrp: source.mrp,
-            price: source.price,
-            tax: source.tax,
-            cost: source.cost,
+            mrp: label.mrp,
+            price: label.price,
+            tax: label.tax,
+            cost: label.cost,
             discount: 0,
             addlDiscount: 0,
             discountPerc: 0,
@@ -450,6 +554,10 @@ const DealerInvoiceReturn = () => {
     setCart((prev) =>
       prev.map((line) => (line.lineId === lineId ? { ...line, [field]: numeric } : line))
     );
+  };
+
+  const handleQtyChange = (lineId, raw) => {
+    setCart((prev) => prev.map((line) => (line.lineId === lineId ? withQty(line, Math.min(Math.max(0, toNum(raw, 0)), line.maxQty ?? Infinity)) : line)));
   };
 
   const handleTaxDraftChange = (key, value) => {
@@ -498,9 +606,9 @@ const DealerInvoiceReturn = () => {
   };
 
   const handleResetEntry = () => {
+    setSource(null);
+    setDiscountTyped(false);
     setCustomerId("");
-    setDiscountEnabled(false);
-    setDealerSales(true);
     setAddlDiscount("0");
     setAddlCharge("0");
     setAddBarcode("");
@@ -524,10 +632,14 @@ const DealerInvoiceReturn = () => {
       return;
     }
 
+    if (cartWithTotals.some((line) => !(toNum(line.qty, 0) > 0))) {
+      toast.error("Enter the quantity that came back, or remove the line");
+      return;
+    }
+
     const payload = {
       customerId,
-      discountEnabled,
-      dealerSales,
+      dealerInvoiceId: source?.id || null,
       addlDiscount: summary.addlDiscountNum,
       addlCharge: summary.addlChargeNum,
       taxLines: taxRows.map((row) => ({
@@ -538,7 +650,9 @@ const DealerInvoiceReturn = () => {
       })),
       returnAt: now.toISOString(),
       items: cartWithTotals.map((line) => ({
-        barcodeId: line.stockId,
+        barcodeId: line.stockId || undefined,
+        productId: line.productId,
+        variantId: line.variantId,
         barcode: line.barcode,
         productName: line.productName,
         qty: line.qty,
@@ -553,7 +667,7 @@ const DealerInvoiceReturn = () => {
     try {
       const res = await api.post("/dealer-invoice-returns", payload);
       const savedReturnNo = res.data?.data?.return_no;
-      toast.success(`Dealer invoice return saved successfully (Return #${savedReturnNo})`);
+      toast.success(`Dealer return ${savedReturnNo} saved`);
       handleResetEntry();
       await Promise.all([loadMasterData(), loadNextReturnNo()]);
     } catch (err) {
@@ -624,6 +738,11 @@ const DealerInvoiceReturn = () => {
         valueGetter: (row) => row.customer_name || row.customer?.name || "-",
       },
       {
+        key: "dealer_invoice",
+        label: "Against Invoice",
+        valueGetter: (row) => row.dealer_invoice?.bill_no || "",
+      },
+      {
         key: "products",
         label: "Products",
         valueGetter: (row) =>
@@ -661,7 +780,7 @@ const DealerInvoiceReturn = () => {
         <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 0.75, fontSize: TYPE.small }}>
           <Box sx={{ borderRadius: "3.5px", border: "1px solid", borderColor: "divider", px: 1, py: 0.75 }}>
             <Typography sx={{ fontSize: TYPE.small, color: "text.secondary" }}>Return No</Typography>
-            <Typography sx={{ fontWeight: 600, fontSize: TYPE.small }}>{returnNo}</Typography>
+            <Typography sx={{ fontWeight: 600, fontSize: TYPE.small, overflowWrap: "anywhere" }}>{returnNo || "-"}</Typography>
           </Box>
           <Box sx={{ borderRadius: "3.5px", border: "1px solid", borderColor: "divider", px: 1, py: 0.75 }}>
             <Typography sx={{ fontSize: TYPE.small, color: "text.secondary" }}>Date</Typography>
@@ -678,7 +797,7 @@ const DealerInvoiceReturn = () => {
           <AsyncSearchSelect
             name="customerId"
             value={customerId}
-            onChange={(e) => setCustomerId(e.target.value)}
+            onChange={(e) => changeCustomer(e.target.value)}
             options={customers}
             onAsyncSearch={handleAsyncCustomerSearch}
             placeholder="Select customer"
@@ -691,27 +810,23 @@ const DealerInvoiceReturn = () => {
           )}
         </Box>
 
-        <Stack direction="row" spacing={2} sx={{ fontSize: 12.25 }}>
-          <Stack component="label" direction="row" spacing={0.75} sx={{ alignItems: "center" }}>
-            <Checkbox
-              size="small"
-              checked={discountEnabled}
-              onChange={(e) => setDiscountEnabled(e.target.checked)}
-              sx={{ p: 0 }}
-            />
-            Discount
-          </Stack>
-
-          <Stack component="label" direction="row" spacing={0.75} sx={{ alignItems: "center" }}>
-            <Checkbox
-              size="small"
-              checked={dealerSales}
-              onChange={(e) => setDealerSales(e.target.checked)}
-              sx={{ p: 0 }}
-            />
-            Dealer Sales
-          </Stack>
-        </Stack>
+        <Box>
+          <Typography component="label" sx={{ display: "block", mb: 0.5, fontSize: TYPE.label, fontWeight: 500, color: "text.secondary" }}>Against Invoice</Typography>
+          <AsyncSearchSelect
+            name="dealerInvoiceId"
+            value={source?.id || ""}
+            onChange={(e) => void changeInvoice(e.target.value)}
+            options={customerInvoices}
+            onAsyncSearch={searchInvoices}
+            disabled={!customerId}
+            placeholder={customerId ? "Without an invoice" : "Select the customer first"}
+            searchPlaceholder="Search invoice number..."
+          />
+          <Typography sx={{ mt: 0.5, fontSize: TYPE.small, color: "text.secondary" }}>
+            {source ? `The goods left on ${source.billNo} are in the list. Lower the quantity or remove what did not come back. Up to ₹${formatMoney(source.left)} can be returned.`
+              : "Choose the invoice to take the return off its balance, at the price it was billed."}
+          </Typography>
+        </Box>
 
         <Box sx={{ borderRadius: "5.25px", border: "1px solid", borderColor: "divider", p: 1 }}>
           <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0,1.2fr) minmax(0,0.85fr) minmax(0,0.85fr) minmax(0,0.95fr) 30px", alignItems: "center", gap: 0.75, px: 0.5, fontSize: TYPE.small, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, color: "error.dark" }}>
@@ -833,8 +948,8 @@ const DealerInvoiceReturn = () => {
               <TextField
                 type="number"
                 slotProps={{ htmlInput: { min: 0, step: 0.01 } }}
-                value={addlDiscount}
-                onChange={(e) => setAddlDiscount(e.target.value)}
+                value={source && !discountTyped ? summary.addlDiscountNum : addlDiscount}
+                onChange={(e) => { setDiscountTyped(true); setAddlDiscount(e.target.value); }}
                 size="small"
                 sx={[muiFieldSx, { width: 112, "& .MuiInputBase-input": { textAlign: "right" } }]}
               />
@@ -1099,7 +1214,17 @@ const DealerInvoiceReturn = () => {
                           sx={{ "& .MuiInputBase-input": { textAlign: "right", fontSize: TYPE.small, py: 0.25 } }}
                         />
                       </TableCell>
-                      <TableCell sx={{ border: 1, borderColor: "divider", px: 0.75, py: 0.75, textAlign: "center", fontSize: TYPE.small }}>{line.qty}</TableCell>
+                      <TableCell sx={{ border: 1, borderColor: "divider", px: 0.75, py: 0.75, textAlign: "center", fontSize: TYPE.small }}>
+                        <TextField
+                          type="number"
+                          slotProps={{ htmlInput: { min: 0, max: line.maxQty, "aria-label": `Quantity of ${line.productName}` } }}
+                          value={line.qty}
+                          onChange={(e) => handleQtyChange(line.lineId, e.target.value)}
+                          size="small"
+                          fullWidth
+                          sx={{ "& .MuiInputBase-input": { textAlign: "center", fontSize: TYPE.small, px: 0.5, py: 0.25 } }}
+                        />
+                      </TableCell>
                       <TableCell sx={{ border: 1, borderColor: "divider", px: 0.75, py: 0.75, textAlign: "right" }}>
                         <TextField
                           type="number"

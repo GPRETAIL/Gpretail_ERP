@@ -168,11 +168,6 @@ const allNavItems = [
         icon: ArrowDownCircleIcon,
       },
       {
-        name: "Receive Goods",
-        path: "/warehouse/receive-goods",
-        icon: CheckCircleIcon,
-      },
-      {
         name: "Physical Stock",
         path: "/warehouse/physical-stock",
         icon: MagnifyingGlassIcon,

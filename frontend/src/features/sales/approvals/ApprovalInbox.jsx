@@ -19,6 +19,16 @@ const mapCustomerOption = (row) => ({
   name: row.name || "Unnamed",
 });
 
+/** The list is filtered by product name, so each name is one choice. */
+const addProductOptions = (options, rows) => {
+  const names = new Map(options.map((option) => [option.id.toLowerCase(), option]));
+  (rows || []).forEach((row) => {
+    const name = String(row.name || "").trim();
+    if (name && !names.has(name.toLowerCase())) names.set(name.toLowerCase(), { id: name, value: name, name });
+  });
+  return [...names.values()];
+};
+
 const formatMoney = (value) =>
   Number(value || 0).toLocaleString("en-IN", {
     minimumFractionDigits: 2,
@@ -72,6 +82,19 @@ const ApprovalInbox = () => {
     }
   }, []);
 
+  // The first 200 products are loaded with the page; a search finds any other.
+  const handleAsyncProductSearch = useCallback(async (query) => {
+    const trimmed = String(query || "").trim();
+    if (!trimmed) return [];
+    try {
+      const res = await api.get("/products", { params: { search: trimmed, limit: 20 } });
+      setProducts((prev) => addProductOptions(prev, res.data?.data));
+      return addProductOptions([], res.data?.data);
+    } catch {
+      return [];
+    }
+  }, []);
+
   const statusOptions = useMemo(
     () => [
       { value: "pending", label: "Pending" },
@@ -83,24 +106,15 @@ const ApprovalInbox = () => {
 
   const fetchFilters = useCallback(async ({ signal }) => {
     try {
-      const [customersRes, barcodeRes] = await Promise.all([
+      const [customersRes, productsRes] = await Promise.all([
         api.get("/customers", { signal, params: { limit: 300 } }).catch(() => ({ data: { data: [] } })),
-        api.get("/barcodes", { signal }).catch(() => ({ data: { data: [] } })),
+        api.get("/products", { signal, params: { limit: 200 } }).catch(() => ({ data: { data: [] } })),
       ]);
 
-      const customerOptions = (customersRes.data?.data || []).map(mapCustomerOption);
-
-      const seen = new Set();
-      const productRows = [];
-      (barcodeRes.data?.data || []).forEach((row) => {
-        const name = String(row.product_name || "").trim();
-        const key = name.toLowerCase();
-        if (!name || seen.has(key)) return;
-        seen.add(key);
-        productRows.push({ value: name, label: name });
-      });
-      productRows.sort((a, b) => a.label.localeCompare(b.label));
-      return { customers: customerOptions, products: productRows };
+      return {
+        customers: (customersRes.data?.data || []).map(mapCustomerOption),
+        products: addProductOptions([], productsRes.data?.data).sort((a, b) => a.name.localeCompare(b.name)),
+      };
     } catch {
       toast.error("Failed to load inbox filters");
     }
@@ -218,22 +232,16 @@ const ApprovalInbox = () => {
           <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(12, 1fr)" }, gap: 1, alignItems: "end" }}>
             <Box sx={{ gridColumn: { md: "span 4" } }}>
               <Typography component="label" sx={{ display: "block", fontSize: TYPE.label, fontWeight: 500, color: "text.secondary", mb: 0.5 }}>Product</Typography>
-              <TextField
-                select
+              <AsyncSearchSelect
+                name="product"
                 value={filters.product}
                 onChange={(e) => setFilters((prev) => ({ ...prev, product: e.target.value }))}
+                options={products}
+                onAsyncSearch={handleAsyncProductSearch}
+                placeholder="All products"
+                searchPlaceholder="Search product..."
                 disabled={loadingFilters}
-                size="small"
-                fullWidth
-                sx={muiFieldSx}
-              >
-                <MenuItem value="">All products</MenuItem>
-                {products.map((row) => (
-                  <MenuItem key={row.value} value={row.value}>
-                    {row.label}
-                  </MenuItem>
-                ))}
-              </TextField>
+              />
             </Box>
 
             <Box sx={{ gridColumn: { md: "span 4" } }}>
@@ -324,7 +332,7 @@ const ApprovalInbox = () => {
                     <TableCell sx={{ border: 1, borderColor: "divider", px: 1, py: 1 }}>{formatDateTime(row.sale_at)}</TableCell>
                     <TableCell sx={{ border: 1, borderColor: "divider", px: 1, py: 1 }}>{row.customer_name || row.customer?.name || "-"}</TableCell>
                     <TableCell sx={{ border: 1, borderColor: "divider", px: 1, py: 1, textTransform: "capitalize" }}>{toStatus(row.status) || "-"}</TableCell>
-                    <TableCell sx={{ border: 1, borderColor: "divider", px: 1, py: 1 }}>{row.bill?.bill_no || "-"}</TableCell>
+                    <TableCell sx={{ border: 1, borderColor: "divider", px: 1, py: 1 }}>{row.bill_no || "-"}</TableCell>
                     <TableCell sx={{ border: 1, borderColor: "divider", px: 1, py: 1, textAlign: "right" }}>{formatMoney(row.amount || 0)}</TableCell>
                     <TableCell sx={{ border: 1, borderColor: "divider", px: 1, py: 1 }}>
                       <Stack direction="row" spacing={1} sx={{ justifyContent: "flex-end" }}>
@@ -396,7 +404,7 @@ const ApprovalInbox = () => {
                     </Stack>
                     <Stack direction="row" sx={{ justifyContent: "space-between", border: 1, borderColor: "divider", borderRadius: "3.5px", px: 1.5, py: 1 }}>
                       <Box component="span" sx={{ color: "text.secondary" }}>Bill No</Box>
-                      <Box component="span" sx={{ fontWeight: 600 }}>{selectedSale.bill?.bill_no || "-"}</Box>
+                      <Box component="span" sx={{ fontWeight: 600 }}>{selectedSale.bill_no || "-"}</Box>
                     </Stack>
                     <Stack direction="row" sx={{ justifyContent: "space-between", border: 1, borderColor: "divider", borderRadius: "3.5px", px: 1.5, py: 1 }}>
                       <Box component="span" sx={{ color: "text.secondary" }}>Date</Box>
@@ -416,9 +424,9 @@ const ApprovalInbox = () => {
                     <Typography component="h2" sx={{ fontWeight: 600, color: "text.secondary" }}>Customer Details</Typography>
                     <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, gap: 0.5 }}>
                       <Box>Name: {selectedSale.customer_name || selectedSale.customer?.name || "-"}</Box>
-                      <Box>Mobile: {selectedSale.customer_mobile || selectedSale.customer?.mobile_no || "-"}</Box>
+                      <Box>Mobile: {selectedSale.customer_mobile || selectedSale.customer?.phone || "-"}</Box>
                       <Box>Billing Name: {selectedSale.customer?.billing_name || "-"}</Box>
-                      <Box>Email: {selectedSale.customer?.email_id || "-"}</Box>
+                      <Box>Email: {selectedSale.customer?.email || "-"}</Box>
                       <Box sx={{ gridColumn: { md: "span 2" } }}>Address: {selectedSale.customer?.address || "-"}</Box>
                     </Box>
                   </Stack>
@@ -448,9 +456,9 @@ const ApprovalInbox = () => {
                             <TableRow key={item.id}>
                               <TableCell sx={{ border: 1, borderColor: "divider", px: 1, py: 1 }}>{item.barcode || "-"}</TableCell>
                               <TableCell sx={{ border: 1, borderColor: "divider", px: 1, py: 1 }}>{item.product_name || "-"}</TableCell>
-                              <TableCell sx={{ border: 1, borderColor: "divider", px: 1, py: 1, textAlign: "center" }}>{item.qty || 0}</TableCell>
+                              <TableCell sx={{ border: 1, borderColor: "divider", px: 1, py: 1, textAlign: "center" }}>{Number(item.quantity || 0)}</TableCell>
                               <TableCell sx={{ border: 1, borderColor: "divider", px: 1, py: 1, textAlign: "right" }}>{formatMoney(item.price || 0)}</TableCell>
-                              <TableCell sx={{ border: 1, borderColor: "divider", px: 1, py: 1, textAlign: "right" }}>{Number(item.tax_perc || 0).toFixed(2)}</TableCell>
+                              <TableCell sx={{ border: 1, borderColor: "divider", px: 1, py: 1, textAlign: "right" }}>{Number(item.tax_rate || 0).toFixed(2)}</TableCell>
                               <TableCell sx={{ border: 1, borderColor: "divider", px: 1, py: 1, textAlign: "right" }}>{formatMoney(item.discount || 0)}</TableCell>
                               <TableCell sx={{ border: 1, borderColor: "divider", px: 1, py: 1, textAlign: "right" }}>{formatMoney(item.total || 0)}</TableCell>
                             </TableRow>

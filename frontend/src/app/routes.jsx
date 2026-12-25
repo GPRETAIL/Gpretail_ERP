@@ -89,7 +89,6 @@ const WarehouseDashboard = lazy(() => import("@/features/warehouse/WarehouseDash
 const PurchaseInvoiceImport = lazy(() => import("@/features/warehouse/purchase-invoice/PurchaseInvoiceImport"));
 const TransportEntry = lazy(() => import("@/features/warehouse/transport/TransportEntry"));
 const TransportEntrySearch = lazy(() => import("@/features/warehouse/transport/TransportEntrySearch"));
-const Intray = lazy(() => import("@/features/warehouse/inventory/Intray"));
 const PurchaseInvoiceEntry = lazy(() => import("@/features/warehouse/purchase-invoice/PurchaseInvoiceEntry"));
 const PurchaseInvoiceSearch = lazy(() => import("@/features/warehouse/purchase-invoice/PurchaseInvoiceSearch"));
 const InventoryEntry = lazy(() => import("@/features/warehouse/inventory/InventoryEntry"));
@@ -105,7 +104,6 @@ const StoreTransfers = lazy(() => import("@/features/store/StoreTransfers"));
 const PurchaseOrders = lazy(() => import("@/features/store/PurchaseOrders"));
 const StockAudits = lazy(() => import("@/features/store/StockAudits"));
 const ReorderStatus = lazy(() => import("@/features/analytical/ReorderStatus"));
-const ReceiveGoods = lazy(() => import("@/features/warehouse/inventory/ReceiveGoods"));
 const PhysicalStock = lazy(() => import("@/features/warehouse/stock/PhysicalStock"));
 const PurchaseReturnEntry = lazy(() => import("@/features/warehouse/purchase-return/PurchaseReturnEntry"));
 const PurchaseReturnSearch = lazy(() => import("@/features/warehouse/purchase-return/PurchaseReturnSearch"));
@@ -261,7 +259,7 @@ export const protectedLayoutRoutes = [
   { path: "/warehouse/new-page", render: () => <RedirectPreservingQuery to="/warehouse/invoice/ai-import" /> },
   { path: "/warehouse/transport-entry", render: () => <TransportEntry /> },
   { path: "/warehouse/transport-entry/search", render: () => <TransportEntrySearch /> },
-  { path: "/warehouse/intray", render: () => <Intray /> },
+  { path: "/warehouse/intray", render: () => <RedirectPreservingQuery to="/warehouse/transport-entry/search" /> },
   { path: "/warehouse/invoice", render: () => <PurchaseInvoiceEntry /> },
   { path: "/warehouse/invoice/search", render: () => <PurchaseInvoiceSearch /> },
   { path: "/warehouse/inventory-entry", render: () => <InventoryEntry /> },
@@ -281,7 +279,7 @@ export const protectedLayoutRoutes = [
   { path: "/store/physical-stock-audit", render: () => <StockAudits /> },
   { path: "/store/physical-stock-audit/:id", render: () => <StockAudits /> },
   { path: "/analytical/reorder-status", render: () => <ReorderStatus /> },
-  { path: "/warehouse/receive-goods", render: () => <ReceiveGoods /> },
+  { path: "/warehouse/receive-goods", render: () => <RedirectPreservingQuery to="/store/stock-inward" /> },
   { path: "/warehouse/physical-stock", render: () => <PhysicalStock /> },
   { path: "/warehouse/purchase-return", render: () => <PurchaseReturnEntry /> },
   { path: "/warehouse/purchase-return/search", render: () => <PurchaseReturnSearch /> },

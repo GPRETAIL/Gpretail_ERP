@@ -81,9 +81,9 @@ export function SuppliersCard({ summary = {}, loading, privacyMode }) {
 }
 
 export function DataQualityGapsCard({ summary = {}, loading, privacyMode }) {
-  const navigate = useNavigate();
+  // Not a link: the product list cannot show only the products without an HSN code.
   return (
-    <ButtonBase onClick={() => navigate("/masters/product?filter=missing_hsn")} sx={cardSx("warning.main")}>
+    <Box sx={{ ...cardSx("divider"), cursor: "default" }}>
       <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", color: "text.secondary" }}>
         <Typography sx={{ fontSize: TYPE.small, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em" }}>Data Quality Gaps</Typography>
         <Box sx={{ color: "warning.main", display: "inline-flex" }}>
@@ -97,6 +97,6 @@ export function DataQualityGapsCard({ summary = {}, loading, privacyMode }) {
         <Typography component="span" sx={{ fontSize: "inherit", color: "inherit" }}>Missing HSN</Typography>
         <Typography component="span" sx={{ fontSize: "inherit", color: "inherit" }}>{wholeNumber(summary.missing_barcode_count)} Missing Barcode</Typography>
       </Stack>
-    </ButtonBase>
+    </Box>
   );
 }

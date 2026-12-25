@@ -70,6 +70,11 @@ const PENDING_TABLE_COLUMNS = [
   },
   { key: "invoice_date", label: "Inv. Date" },
   {
+    key: "due_date",
+    label: "Due Date",
+    render: (value, row) => <Box component="span" sx={{ color: row.overdue ? "error.main" : "inherit" }}>{value || "—"}</Box>,
+  },
+  {
     key: "days",
     label: "Days",
     render: (value) => (
@@ -88,6 +93,7 @@ const PENDING_TABLE_COLUMNS = [
   },
   { key: "total", label: "Total", aggregate: "sum", render: (value) => fmt(value) },
   { key: "paid", label: "Paid", aggregate: "sum", render: (value) => <Box component="span" sx={{ color: "success.main" }}>{fmt(value)}</Box> },
+  { key: "returned_amount", label: "Returned / Set Off", aggregate: "sum", render: (value) => fmt(value || 0) },
   { key: "balance", label: "Balance", aggregate: "sum", render: (value) => <Box component="span" sx={{ fontWeight: 500, color: "error.main" }}>{fmt(value)}</Box> },
   {
     key: "status",
@@ -100,7 +106,18 @@ const PENDING_TABLE_COLUMNS = [
   },
   { key: "amount", label: "Amount", aggregate: "sum", render: (value) => <Box component="span" sx={{ fontWeight: 500 }}>{fmt(value)}</Box> },
 ];
-const HISTORY_TABLE_COLUMNS = PENDING_TABLE_COLUMNS.filter((column) => column.key !== "amount");
+// Payments made: one row a payment, not a bill.
+const HISTORY_TABLE_COLUMNS = [
+  { key: "payment_no", label: "Payment No" },
+  { key: "payment_date", label: "Date", valueGetter: (row) => String(row.payment_date || "").slice(0, 10) },
+  { key: "supplier_name", label: "Supplier Name", sortable: false, valueGetter: (row) => row.supplier?.name || "—" },
+  { key: "amount", label: "Amount", aggregate: "sum", render: (value) => fmt(value) },
+  { key: "payment_mode", label: "Mode", sortable: false, valueGetter: (row) => SUPPLIER_PAYMENT_MODES.find((mode) => mode.value === row.payment_mode)?.label || row.payment_mode },
+  { key: "reference_no", label: "Reference No", sortable: false, valueGetter: (row) => row.reference_no || "—" },
+  { key: "cheque_date", label: "Cheque Date", sortable: false, valueGetter: (row) => String(row.cheque_date || "").slice(0, 10) || "—" },
+  { key: "created_by_name", label: "Paid By", sortable: false, valueGetter: (row) => row.creator?.name || "—" },
+  { key: "notes", label: "Notes", sortable: false, valueGetter: (row) => row.notes || "—" },
+];
 
 // Label above a field, matching the app's existing small-caps field-label look.
 const fieldLabelSx = { fontSize: TYPE.small, fontWeight: 600, color: "text.secondary", mb: 0.5, display: "block" };
@@ -128,19 +145,13 @@ const SupplierPayment = () => {
 
   // ─── Dropdown data ─────────────────────────────────────────────────────────
   const [companies, setCompanies] = useState([]);
-  const [locations, setLocations] = useState([]);
-  const [agents, setAgents] = useState([]);
   const [cities, setCities] = useState([]);
-  const [sections, setSections] = useState([]);
 
   // ─── Search filters ────────────────────────────────────────────────────────
   const [companyId, setCompanyId] = useState("");
-  const [location, setLocation] = useState("");
-  const [agentId, setAgentId] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [cityId, setCityId] = useState("");
-  const [section, setSection] = useState("");
 
   // ─── Table state ───────────────────────────────────────────────────────────
   const [selectedIds, setSelectedIds] = useState(new Set());
@@ -166,40 +177,17 @@ const SupplierPayment = () => {
   useEffect(() => {
     const load = async () => {
       try {
-        const [compRes, locRes, agentRes, cityRes, secRes] = await Promise.all([
+        const [compRes, cityRes] = await Promise.all([
           api.get("/companies").catch(() => ({ data: { data: [] } })),
-          api.get("/configurations/location").catch(() => ({ data: { data: [] } })),
-          api.get("/agents", { params: { limit: 300 } }).catch(() => ({ data: { data: [] } })),
           api.get("/configurations/city").catch(() => ({ data: { data: [] } })),
-          api.get("/hr-sections").catch(() => ({ data: { data: [] } })),
         ]);
         setCompanies(compRes.data?.data || []);
-        setLocations(locRes.data?.data || []);
-        setAgents(agentRes.data?.data || []);
         setCities(cityRes.data?.data || []);
-        setSections(secRes.data?.data || []);
       } catch (err) {
         console.error("Failed to load supplier payment filters:", err);
       }
     };
     load();
-  }, []);
-
-  const handleAsyncAgentSearch = useCallback(async (query) => {
-    try {
-      const res = await api.get("/agents", { params: { search: query, limit: 50 } });
-      const results = Array.isArray(res.data?.data) ? res.data.data : [];
-      if (results.length) {
-        setAgents((prev) => {
-          const existingIds = new Set((prev || []).map((a) => String(a.id)));
-          const newItems = results.filter((a) => !existingIds.has(String(a.id)));
-          return newItems.length ? [...prev, ...newItems] : prev;
-        });
-      }
-      return results.map((a) => ({ value: String(a.id), label: a.name }));
-    } catch {
-      return [];
-    }
   }, []);
 
   const [pendingRequested, setPendingRequested] = useState(false);
@@ -222,17 +210,14 @@ const SupplierPayment = () => {
   const handleSearch = useCallback((overrides = {}) => {
     const params = {};
     if (companyId) params.company_id = companyId;
-    if (location) params.location = location;
-    if (agentId) params.agent_id = agentId;
     if (fromDate) params.from_date = fromDate;
     if (toDate) params.to_date = toDate;
     if (cityId) params.city_id = cityId;
-    if (section) params.section = section;
     if (supplierFilter) params.supplier_id = supplierFilter.id;
     setPendingRequested(true);
     setSelectedIds(new Set());
     loadPendingGrid(params, overrides.page ?? 1, overrides.limit);
-  }, [companyId, location, agentId, fromDate, toDate, cityId, section, supplierFilter, loadPendingGrid]);
+  }, [companyId, fromDate, toDate, cityId, supplierFilter, loadPendingGrid]);
   useEffect(() => {
     if (!supplierFilter || supplierAutoSearched.current) return undefined;
     // The flag is set when the search really runs (a cleared timer, e.g. React dev double-run, must not count).
@@ -269,11 +254,8 @@ const SupplierPayment = () => {
   const searchableTriggerSx = { ...SEARCHABLE_TRIGGER_SX, width: "100%" };
   const searchableOptions = useMemo(() => ({
     companies: [{ value: "", label: "All Companies" }, ...companies.map((c) => ({ value: String(c.id), label: c.name }))],
-    locations: [{ value: "", label: "All Locations" }, ...locations.map((l) => ({ value: l.name, label: l.name }))],
-    agents: agents.map((a) => ({ value: String(a.id), label: a.name })),
     cities: [{ value: "", label: "All Cities" }, ...cities.map((c) => ({ value: String(c.id), label: c.name }))],
-    sections: [{ value: "", label: "All Sections" }, ...sections.map((s) => ({ value: s.name, label: s.name }))],
-  }), [companies, locations, agents, cities, sections]);
+  }), [companies, cities]);
 
   // ─── Navigate to payment screen ────────────────────────────────────────────
   const [paymentItems, setPaymentItems] = useState([]);
@@ -428,8 +410,8 @@ const SupplierPayment = () => {
 
         {/* ═══════════════ SCREEN 1: SEARCH PENDING BILLS ═══════════════════════ */}
         {screen === "search" && !showSearchPage && (
-          <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, overflow: "hidden", px: { xs: 1.5, sm: 2 }, pt: { xs: 1.5, sm: 2 } }}>
-            <Stack direction={{ xs: "column", xl: "row" }} spacing={{ xs: 2, xl: 1 }} sx={{ height: "100%", minHeight: 0, minWidth: 0 }}>
+          <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, overflowX: "hidden", overflowY: { xs: "auto", md: "hidden" }, px: { xs: 1.5, sm: 2 }, pt: { xs: 1.5, sm: 2 } }}>
+            <Stack direction={{ xs: "column", xl: "row" }} spacing={{ xs: 2, xl: 1 }} sx={{ height: { xs: "auto", md: "100%" }, minHeight: 0, minWidth: 0 }}>
               {/* ── LEFT PANEL: Filters ──────────────────────────────────────── */}
               <Card sx={{ display: "flex", width: { xs: "100%", xl: 240 }, flexShrink: 0, flexDirection: "column", minHeight: 0, height: { xs: "min(34vh, 240px)", xl: "100%" } }}>
                 <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", px: 1.5, py: 1.25 }}>
@@ -446,31 +428,6 @@ const SupplierPayment = () => {
                         triggerSx={searchableTriggerSx}
                         showEmptyOption={false}
                         portalDropdown
-                      />
-                    </Box>
-                    <Box>
-                      <Typography component="label" sx={fieldLabelSx}>Retail Location</Typography>
-                      <SearchableSelect
-                        name="location"
-                        value={location}
-                        options={searchableOptions.locations}
-                        onChange={(e) => setLocation(e.target.value)}
-                        placeholder="All Locations"
-                        triggerSx={searchableTriggerSx}
-                        showEmptyOption={false}
-                        portalDropdown
-                      />
-                    </Box>
-                    <Box>
-                      <Typography component="label" sx={fieldLabelSx}>Agent</Typography>
-                      <AsyncSearchSelect
-                        name="agentId"
-                        value={agentId}
-                        options={searchableOptions.agents}
-                        onAsyncSearch={handleAsyncAgentSearch}
-                        onChange={(e) => setAgentId(e.target.value)}
-                        placeholder="All Agents"
-                        searchPlaceholder="Search agents..."
                       />
                     </Box>
                     <Box>
@@ -493,19 +450,6 @@ const SupplierPayment = () => {
                         portalDropdown
                       />
                     </Box>
-                    <Box>
-                      <Typography component="label" sx={fieldLabelSx}>Section</Typography>
-                      <SearchableSelect
-                        name="section"
-                        value={section}
-                        options={searchableOptions.sections}
-                        onChange={(e) => setSection(e.target.value)}
-                        placeholder="All Sections"
-                        triggerSx={searchableTriggerSx}
-                        showEmptyOption={false}
-                        portalDropdown
-                      />
-                    </Box>
                   </Stack>
                 </Box>
                 <Box sx={{ borderTop: 1, borderColor: "divider", px: 1.5, py: 1.5 }}>
@@ -522,7 +466,7 @@ const SupplierPayment = () => {
               </Card>
 
               {/* ── RIGHT PANEL: Results table ────────────────────────────────── */}
-              <Card sx={{ display: "flex", flex: 1, minHeight: 0, minWidth: 0, flexDirection: "column", overflow: "hidden" }}>
+              <Card sx={{ display: "flex", flex: { xs: "none", md: 1 }, height: { xs: 520, md: "auto" }, minHeight: 0, minWidth: 0, flexDirection: "column", overflow: "hidden" }}>
                 <Stack
                   direction={{ xs: "column", sm: "row" }}
                   spacing={1}
@@ -628,7 +572,7 @@ const SupplierPayment = () => {
               <Box sx={{ borderBottom: 1, borderColor: "divider", px: 2, py: 1.5 }}>
                 <Typography sx={{ fontSize: 13, fontWeight: 700 }}>Supplier-Payment-Search</Typography>
                 <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 0.25 }}>
-                  {historyRows.length} record{historyRows.length !== 1 ? "s" : ""} with paid amount greater than zero
+                  {historyRows.length} record{historyRows.length !== 1 ? "s" : ""} of money paid to suppliers
                 </Typography>
               </Box>
               <Box sx={{ display: "flex", flex: 1, minHeight: 0, minWidth: 0, flexDirection: "column", p: { xs: 1.5, sm: 2 } }}>
@@ -642,8 +586,7 @@ const SupplierPayment = () => {
                   showExport={false}
                   enableColumnResize
                   tablePreferenceKey="finance.supplier_payment.history"
-                  rowKey={rowKey}
-                  onRowClick={handlePaySingle}
+                  rowKey="id"
                   enableKeyboardNav
                   fillHeight
                   searchButtonClassName="glass-btn glass-btn-primary flex items-center justify-center disabled:opacity-50"
@@ -885,7 +828,6 @@ const SupplierPayment = () => {
                     {companyId && (
                       <SummaryField label="Company">{companies.find((c) => String(c.id) === String(companyId))?.name || "—"}</SummaryField>
                     )}
-                    {location && <SummaryField label="Location">{location}</SummaryField>}
 
                     <Box>
                       <Typography component="label" sx={fieldLabelSx}>Payment Mode</Typography>

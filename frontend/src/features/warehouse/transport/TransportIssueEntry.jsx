@@ -1,5 +1,6 @@
 import { TYPE } from "@/shared/theme/typeScale";
 import PageHeader from "@/shared/components/PageHeader";
+import OpenFromDashboard from "@/features/warehouse/OpenFromDashboard";
 import { useEffect, useMemo, useState } from "react";
 import { Save, Search, Plus } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -229,14 +230,16 @@ const TransportIssueEntry = () => {
 
     setSaving(true);
     try {
-      await api.put(`/transport-entries/${transportEntryId}`, {
+      const res = await api.put(`/transport-entries/${transportEntryId}`, {
         issueNo: form.issueNumber,
         issueDate: form.issueDate,
         issueCollectedById: form.collectedById,
         issueItems,
         status: "issue_generated",
       });
-      showToast("success", moveNext ? "Issue saved" : "Issue saved successfully");
+      // The number is given at the first save: another store user may have taken the one shown before.
+      setForm((prev) => ({ ...prev, issueNumber: res.data?.data?.issue_no || prev.issueNumber }));
+      showToast("success", "Issue saved.");
       if (moveNext) {
         navigate(`/warehouse/transport-receipt?transport_entry_id=${transportEntryId}`);
       }
@@ -256,7 +259,7 @@ const TransportIssueEntry = () => {
     return (
       <Box sx={{ minHeight: "100vh", bgcolor: "background.default", p: 3 }}>
         <Box sx={{ borderRadius: "3.5px", border: "1px solid", borderColor: "divider", bgcolor: "background.paper", p: 3, fontSize: 12.25, color: "text.secondary" }}>
-          Open this page from a lorry transport entry.
+          <OpenFromDashboard>A transport issue belongs to a lorry transport entry. Choose the entry in the Warehouse Dashboard first.</OpenFromDashboard>
         </Box>
       </Box>
     );

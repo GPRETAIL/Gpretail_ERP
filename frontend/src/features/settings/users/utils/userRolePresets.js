@@ -85,6 +85,8 @@ const buildPresetPermissions = (presetRole) => {
     getPagePath("Finance", "Payable"),
     getPagePath("Finance", "Receivable"),
     getPagePath("Finance", "Trial Balance"),
+    getPagePath("Finance", "GSTR-1"),
+    getPagePath("Finance", "GSTR-3B"),
     getPagePath("Finance", "Trading Account"),
     getPagePath("Finance", "Profit & Loss Account"),
     getPagePath("Finance", "Balance Sheet"),
@@ -101,6 +103,7 @@ const buildPresetPermissions = (presetRole) => {
       // Managers keep the store's books: ledgers and day-to-day expense/receipt vouchers.
       setActionsForPath(permissions, getPagePath("Finance", "Manage Ledger"), OPERATE_ACTIONS);
       setActionsForPath(permissions, getPagePath("Finance", "Voucher Entry"), FULL_ACTIONS);
+      setActionsForPath(permissions, getPagePath("Finance", "Opening Balance"), OPERATE_ACTIONS);
       setActionsForPath(permissions, getPagePath("Masters", "Product"), FULL_ACTIONS);
       // Managers receive store-to-store transfers at their branch.
       setActionsForPath(permissions, getPagePath("Store", "Stock Inward"), OPERATE_ACTIONS);
@@ -149,6 +152,8 @@ const buildPresetPermissions = (presetRole) => {
 
     case "store_user":
       setActionsForPaths(permissions, storePaths, FULL_ACTIONS);
+      // Store staff count; approving or cancelling an audit is a supervisor's, whatever is ticked here.
+      setActionsForPath(permissions, getPagePath("Store", "Physical Stock Audit"), { edit: false, delete: false });
       setActionsForPath(permissions, getPagePath("Warehouse", "Physical Stock"), VIEW_ONLY_ACTIONS);
       break;
 

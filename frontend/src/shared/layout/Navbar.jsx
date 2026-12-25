@@ -60,6 +60,7 @@ import { savePrinterRouting } from "@/features/printing/utils/localPrinterServic
 import CounterAssignmentDialog from "@/features/sales/pos/components/CounterAssignmentDialog";
 import HeaderNotifications from "@/features/notifications/components/HeaderNotifications";
 import { HeaderApprovalButton, HeaderRenewalNotice } from "./HeaderStatusActions";
+import { askBeforeLeaving } from "./posFocus";
 import QuickNavigation from "./QuickNavigation";
 import { navItems, ownerNavItems } from "./navItems";
 import { canSwitchStores, getVisibleNavItems } from "@/features/auth/utils/accessControl";
@@ -635,7 +636,7 @@ const Navbar = ({ sidebarExpanded, isMobile = false, toggleSidebar, onEnterPosFo
               <MenuItem
                 onClick={() => {
                   closeMenu();
-                  handleLogout();
+                  askBeforeLeaving(handleLogout);
                 }}
                 sx={{ color: "error.main" }}
               >
@@ -819,7 +820,7 @@ const Navbar = ({ sidebarExpanded, isMobile = false, toggleSidebar, onEnterPosFo
           </Button>
           <Button
             variant="contained"
-            onClick={handleSaveStoreSwitch}
+            onClick={() => askBeforeLeaving(handleSaveStoreSwitch)}
             disabled={loadingStores || switchingStore || selectedStoreIds.size !== 1}
           >
             Switch Store

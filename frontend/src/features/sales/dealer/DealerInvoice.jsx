@@ -24,9 +24,8 @@ import { createGroupFetchers } from "@/shared/utils/serverGrouping";
 import SearchableSelect from "@/shared/components/SearchableSelect";
 import AsyncSearchSelect from "@/shared/components/AsyncSearchSelect";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
-import { Box, Stack, Typography, TextField, MenuItem, IconButton, Button, Checkbox, Table, TableHead, TableBody, TableRow, TableCell, alpha } from "@mui/material";
+import { Box, Stack, Typography, TextField, MenuItem, IconButton, Button, Table, TableHead, TableBody, TableRow, TableCell, alpha } from "@mui/material";
 import { muiFieldSx } from "@/shared/theme/formControlSizes";
-import productTaxRate from "@/features/sales/pos/utils/productTaxRate";
 import { repriceLines, specialPrice, useCustomerPrices } from "@/features/sales/pos/utils/customerPrices";
 
 // Matches config('pagination.resources.dealer_invoices.groupable_columns') on the backend.
@@ -193,7 +192,7 @@ const DealerInvoice = () => {
   const navigate = useNavigate();
 
   const [now, setNow] = useState(new Date());
-  const [billNo, setBillNo] = useState(1);
+  const [billNo, setBillNo] = useState("");
   const [customers, setCustomers] = useState([]);
   const [taxes, setTaxes] = useState([]);
   const [customerId, setCustomerId] = useState("");
@@ -202,8 +201,6 @@ const DealerInvoice = () => {
   const [soNo, setSoNo] = useState("");
   const [remarks, setRemarks] = useState("");
 
-  const [discountEnabled, setDiscountEnabled] = useState(false);
-  const [dealerSales, setDealerSales] = useState(true);
 
   const [addlDiscount, setAddlDiscount] = useState("0");
   const [payments, setPayments] = useState([]); // money taken now (Payment block)
@@ -268,21 +265,20 @@ const DealerInvoice = () => {
   const loadNextBillNo = useCallback(async () => {
     try {
       const res = await api.get("/dealer-invoices/next-bill-no");
-      setBillNo(toNum(res.data?.data?.billNo, 1));
+      setBillNo(res.data?.data || "");
     } catch {
-      setBillNo(1);
+      setBillNo("");
     }
   }, []);
 
   const loadMasterData = useCallback(async () => {
     try {
-      const [customersRes, barcodesRes, productsRes, taxesRes] = await Promise.all([
+      const [customersRes, barcodesRes, taxesRes] = await Promise.all([
         // Was default (~50 rows), no way to search beyond it -- customer now has real async
         // search (handleAsyncCustomerSearch below) covering the real table.
         api.get("/customers", { params: { limit: 300 } }).catch(() => ({ data: { data: [] } })),
         // Labels with their real stock: plain /barcodes carries no qty, which emptied the in-stock list.
         fetchAllRows("/barcodes/physical-stock", { params: { view: "picker" } }).catch(() => []),
-        api.get("/products", { params: { limit: 500 } }).catch(() => ({ data: { data: [] } })),
         api.get("/taxes").catch(() => ({ data: { data: [] } })),
       ]);
 
@@ -292,18 +288,9 @@ const DealerInvoice = () => {
       setCustomers(customerRows.map(mapCustomerOption));
       setTaxes(taxesRes.data?.data || []);
 
-      const products = productsRes.data?.data || [];
-      const productTaxMap = new Map();
-      products.forEach((p) => {
-        const key = normalize(p.name);
-        if (!key) return;
-        productTaxMap.set(key, productTaxRate(p));
-      });
-
       const stock = barcodesRes
         .map((row) => {
           const productName = row.product_name || "Unknown Product";
-          const tax = productTaxMap.get(normalize(productName)) || 0;
           return {
             id: String(row.id),
             // Every label of a variant reports that variant's whole stock; totals count it once.
@@ -316,7 +303,7 @@ const DealerInvoice = () => {
             mrp: firstPrice(row.mrp, row.final_price, row.selling_price),
             cost: toNum(row.cost, 0),
             price: firstPrice(row.final_price, row.selling_price, row.mrp),
-            tax,
+            tax: toNum(row.sales_tax_rate, 0), // The product's sales tax at this price, from the server.
           };
         });
 
@@ -688,8 +675,6 @@ const DealerInvoice = () => {
     setCustomerId("");
     setSoNo("");
     setRemarks("");
-    setDiscountEnabled(false);
-    setDealerSales(true);
     setAddlDiscount("0");
     setAddlCharge("0");
     setTaxLines([]);
@@ -722,8 +707,6 @@ const DealerInvoice = () => {
       customerId,
       soNo: String(soNo || "").trim() || null,
       remarks: String(remarks || "").trim() || null,
-      discountEnabled,
-      dealerSales,
       addlDiscount: summary.addlDiscountNum,
       addlCharge: summary.addlChargeNum,
       taxLines: taxRows.map((row) => ({
@@ -751,7 +734,7 @@ const DealerInvoice = () => {
     try {
       const res = await api.post("/dealer-invoices", withApprovalTokens(payload, approvalTokens));
       const savedBillNo = res.data?.data?.bill_no;
-      toast.success(`Dealer invoice saved successfully (Bill #${savedBillNo})`);
+      toast.success(`Dealer invoice ${savedBillNo} saved`);
       handleResetEntry();
       await Promise.all([loadMasterData(), loadNextBillNo()]);
     } catch (err) {
@@ -837,6 +820,11 @@ const DealerInvoice = () => {
         valueGetter: (row) => row.customer_name || row.customer?.name || "-",
       },
       {
+        key: "so_no",
+        label: "SO No",
+        valueGetter: (row) => row.so_no || "",
+      },
+      {
         key: "products",
         label: "Products",
         valueGetter: (row) =>
@@ -901,7 +889,7 @@ const DealerInvoice = () => {
         <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 0.5, fontSize: TYPE.small }}>
           <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: "3.5px", px: 1, py: 0.5 }}>
             <Typography sx={{ fontSize: TYPE.small, lineHeight: 1, color: "text.secondary" }}>Bill No</Typography>
-            <Typography sx={{ mt: 0.5, fontSize: TYPE.small, fontWeight: 600, lineHeight: 1 }}>{billNo}</Typography>
+            <Typography sx={{ mt: 0.5, fontSize: TYPE.small, fontWeight: 600, lineHeight: 1, overflowWrap: "anywhere" }}>{billNo || "-"}</Typography>
           </Box>
           <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: "3.5px", px: 1, py: 0.5 }}>
             <Typography sx={{ fontSize: TYPE.small, lineHeight: 1, color: "text.secondary" }}>Date</Typography>
@@ -930,28 +918,6 @@ const DealerInvoice = () => {
             </Typography>
           )}
         </Box>
-
-        <Stack direction="row" spacing={2} sx={{ fontSize: 12.25 }}>
-          <Stack component="label" direction="row" spacing={1} sx={{ alignItems: "center" }}>
-            <Checkbox
-              size="small"
-              checked={discountEnabled}
-              onChange={(e) => setDiscountEnabled(e.target.checked)}
-              sx={{ p: 0 }}
-            />
-            Discount
-          </Stack>
-
-          <Stack component="label" direction="row" spacing={1} sx={{ alignItems: "center" }}>
-            <Checkbox
-              size="small"
-              checked={dealerSales}
-              onChange={(e) => setDealerSales(e.target.checked)}
-              sx={{ p: 0 }}
-            />
-            Dealer Sales
-          </Stack>
-        </Stack>
 
         <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1 }}>
           <Box>
@@ -1511,7 +1477,7 @@ const DealerInvoice = () => {
         actions={<>
           <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
           <Button
-            onClick={handleSave}
+            onClick={() => void handleSave()}
             disabled={saving || showSearchPage}
             className="glass-btn glass-btn-success"
             sx={{ display: "inline-flex", alignItems: "center" }}

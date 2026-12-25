@@ -17,12 +17,42 @@ import { useMemo, useRef, useState } from "react";
 import { Upload, X } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
-import { Box, Typography } from "@mui/material";
+import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import api from "@/shared/api/apiClient";
 import { apiErrorMessage } from "@/shared/api/apiErrorMessage";
 import { ALLOWED_IMPORT_EXTENSIONS, MAX_IMPORT_FILE_BYTES, MAX_IMPORT_ROWS, isSafeImportKey } from "@/shared/utils/importSafety";
 import { useTransferActivity } from "@/features/store/context/TransferActivityContext";
+
+const two = (n) => String(n).padStart(2, "0");
+/** The day written in a date cell. toISOString() would give the day before for every time zone east of London. */
+const cellDay = (date) => {
+  const day = new Date(date.getTime() + 30000); // the reader can be a few seconds short of midnight
+  return `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
+};
+
+/** The text of a .csv. Old Excel saves it in the Windows code page: those bytes are not valid UTF-8. */
+const csvText = (buffer) => {
+  const bytes = new Uint8Array(buffer);
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes); // leaves out the UTF-8 mark, if there is one
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+};
+
+/** Excel keeps a cell that shows 18% as 0.18. Every rate in the app is the 18. */
+const readPercentCells = (sheet) => (sheet["!data"] || []).forEach((row) => (row || []).forEach((cell) => {
+  if (cell?.t === "n" && /%\s*$/.test(cell.w || "")) cell.v = Number((cell.v * 100).toPrecision(12));
+}));
+
+/** Rows the server left out, as plain lines: it sends either texts or { row, message }. */
+const skippedLines = (body) => {
+  const list = body?.data?.skipped || body?.data?.errors || body?.skipped || [];
+  return (Array.isArray(list) ? list : []).map((item) => (typeof item === "string" ? item
+    : [item?.row ? `Row ${item.row}` : "", item?.message || ""].filter(Boolean).join(": "))).filter(Boolean);
+};
 
 /** Strip spaces, underscores, dashes, parens, slashes → lowercase for fuzzy matching */
 const norm = (h) => String(h).toLowerCase().replace(/[\s_\-()./]+/g, "");
@@ -38,8 +68,9 @@ export default function UploadImportButton({
   const isDark = theme.palette.mode === "dark";
   const inputRef = useRef(null);
   const [open, setOpen] = useState(false);
+  const [leftOut, setLeftOut] = useState([]); // reasons for the rows of the last file that were not added
   const location = useLocation();
-  const { startActivity, updateActivity, finishActivity, TYPE, STATUS } = useTransferActivity();
+  const { startActivity, updateActivity, finishActivity, TYPE: ACTIVITY, STATUS } = useTransferActivity();
 
   const sampleHeaders = useMemo(() => {
     if (Array.isArray(fieldConfig?.sampleHeaders) && fieldConfig.sampleHeaders.length > 0) {
@@ -80,7 +111,7 @@ export default function UploadImportButton({
       return;
     }
     const activityId = startActivity({
-      type: TYPE.IMPORT,
+      type: ACTIVITY.IMPORT,
       label: file.name || "Import",
       path: location.pathname,
       progressPercent: 5,
@@ -90,16 +121,19 @@ export default function UploadImportButton({
     try {
       const [buffer, XLSX] = await Promise.all([file.arrayBuffer(), import("xlsx")]);
       updateActivity(activityId, { progressPercent: 20, statusMessage: "Parsing spreadsheet..." });
-      const wb = XLSX.read(buffer, {
-        type: "array", cellDates: true, cellFormula: false, cellHTML: false,
-        dense: true, sheetRows: MAX_IMPORT_ROWS + 2,
-      });
+      const readOptions = { cellFormula: false, cellHTML: false, dense: true, sheetRows: MAX_IMPORT_ROWS + 2 };
+      // A .csv has no cell types. Guessing them turns 05-01-2026 into 1 May and drops the 0 of a mobile number,
+      // so every cell stays as typed (raw) and the server reads the dates and amounts.
+      const wb = /\.csv$/i.test(file.name)
+        ? XLSX.read(csvText(buffer), { ...readOptions, type: "string", raw: true })
+        : XLSX.read(buffer, { ...readOptions, type: "array", cellDates: true });
       const ws = wb.Sheets[wb.SheetNames[0]];
       if (!ws) throw new Error("File does not contain a worksheet.");
       // A truncated worksheet must be rejected rather than partially imported.
       if (ws["!fullref"] && ws["!fullref"] !== ws["!ref"]) {
         throw new Error(`Import supports a maximum of ${MAX_IMPORT_ROWS.toLocaleString("en-US")} rows. Split the file and retry.`);
       }
+      readPercentCells(ws);
       const rawRows = XLSX.utils.sheet_to_json(ws, { defval: "" });
       if (rawRows.length > MAX_IMPORT_ROWS) {
         throw new Error(`Import supports a maximum of ${MAX_IMPORT_ROWS.toLocaleString("en-US")} rows. Split the file and retry.`);
@@ -157,8 +191,8 @@ export default function UploadImportButton({
           if (val == null || String(val).trim() === "") continue;
           // A time cell (fieldConfig.timeFields) arrives as a Date on 30 Dec 1899; keep its clock time, not the date.
           if (val instanceof Date) val = (fieldConfig.timeFields || []).includes(fieldName)
-            ? `${String(val.getHours()).padStart(2, "0")}:${String(val.getMinutes()).padStart(2, "0")}`
-            : val.toISOString().slice(0, 10);
+            ? `${two(val.getHours())}:${two(val.getMinutes())}`
+            : cellDay(val);
           if ((fieldConfig.boolFields || []).includes(fieldName)) {
             val =
               val === 1 ||
@@ -203,19 +237,18 @@ export default function UploadImportButton({
           });
         },
       });
-      const count = res.data?.created ?? res.data?.data?.length ?? validRows.length;
-      const skipped = rawRows.length - validRows.length;
-      const successMessage = `Imported ${count} record${count !== 1 ? "s" : ""}`;
+      // Only the server knows how many it kept: never show this page's own row count as "imported".
+      const body = res.data || {};
+      const count = body.created ?? body.data?.imported ?? body.data?.added ?? (Array.isArray(body.data) ? body.data.length : null);
+      const lines = skippedLines(body);
+      const blank = rawRows.length - validRows.length;
+      const done = count === null ? body.message || "File uploaded." : `Imported ${count} record${count !== 1 ? "s" : ""}`;
+      const message = `${done}${lines.length ? `, ${lines.length} not added` : ""}${blank > 0 ? ` (${blank} blank row${blank !== 1 ? "s" : ""} left out)` : ""}`;
 
-      finishActivity(activityId, {
-        status: STATUS.SUCCESS,
-        progressPercent: 100,
-        statusMessage: skipped > 0 ? `${successMessage} (${skipped} skipped)` : successMessage,
-      });
-
-      toast.success(
-        `Imported ${count} record${count !== 1 ? "s" : ""}${skipped > 0 ? ` (${skipped} skipped: missing required fields)` : ""}`
-      );
+      finishActivity(activityId, { status: STATUS.SUCCESS, progressPercent: 100, statusMessage: message });
+      if (lines.length) toast.warning(message);
+      else toast.success(message);
+      setLeftOut(lines);
       onDone?.();
     } catch (err) {
       finishActivity(activityId, {
@@ -248,6 +281,15 @@ export default function UploadImportButton({
       >
         <Upload size={12} style={{ marginRight: 4 }} /> Upload
       </Box>
+
+      <Dialog open={leftOut.length > 0} onClose={() => setLeftOut([])} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontSize: 14, fontWeight: 600 }}>{leftOut.length === 1 ? "1 row was not added" : `${leftOut.length} rows were not added`}</DialogTitle>
+        <DialogContent dividers sx={{ maxHeight: 360 }}>
+          <Typography component="p" sx={{ fontSize: TYPE.small, color: "text.secondary", mb: 1 }}>Correct these rows in the file, then upload only them.</Typography>
+          <Box component="ul" sx={{ m: 0, pl: 2.5, fontSize: TYPE.small }}>{leftOut.map((line, i) => <li key={i}>{line}</li>)}</Box>
+        </DialogContent>
+        <DialogActions><Button onClick={() => setLeftOut([])}>Close</Button></DialogActions>
+      </Dialog>
 
       {open && (
         <Box

@@ -33,6 +33,17 @@ it("shows cash, bank, today, GST, dues and profit from the books above the payab
   expect(screen.getByText("payables and dues")).toBeInTheDocument();
 });
 
+it("names the months whose salaries are missing from the books", async () => {
+  mocks.get.mockResolvedValue({ data: { data: {
+    date: "2026-11-17", cash: [], bank: [], clearing: [], gst: { output: 0, input: 0, net_payable: 0 }, net_profit_month: 0,
+    totals: { cash: 0, bank: 0, clearing: 0, in_today: 0, out_today: 0, receivable: 0, payable: 0 }, salaries_not_posted: ["October 2026"],
+  } } });
+  render(<MemoryRouter><FinanceDashboard /></MemoryRouter>);
+
+  expect(await screen.findByText(/The salaries of October 2026 are not in the books/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Manage Ledger" })).toHaveAttribute("href", "/finance/manage-ledger");
+});
+
 it("says so when the books cannot be read, and the rest of the dashboard still shows", async () => {
   mocks.get.mockRejectedValue({ response: { data: { message: "Accounting is not set up for this store yet." } } });
   render(<MemoryRouter><FinanceDashboard /></MemoryRouter>);

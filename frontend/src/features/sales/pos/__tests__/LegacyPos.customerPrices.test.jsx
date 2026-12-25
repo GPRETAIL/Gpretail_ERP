@@ -23,7 +23,7 @@ beforeEach(() => {
 });
 
 const scan = (value) => {
-  const barcode = screen.getByPlaceholderText("Barcode_Product_Name");
+  const barcode = screen.getByPlaceholderText("Barcode or product name");
   fireEvent.change(barcode, { target: { value } });
   fireEvent.keyDown(barcode, { key: "Enter" });
 };
@@ -35,7 +35,7 @@ it("puts the existing customer's special price on POS Old lines, and the normal 
   await waitFor(() => { scan("COFFEE"); expect(screen.getAllByText("Coffee beans").length).toBeGreaterThan(0); });
   expect(within(lineRow()).getAllByText(/^200\.0$/).length).toBeGreaterThan(0);
 
-  fireEvent.mouseDown(screen.getByText("WalkinCustomer"));
+  fireEvent.mouseDown(screen.getByText("Walk-in Customer"));
   fireEvent.click(await screen.findByRole("option", { name: "Existing Customer" }));
   const number = screen.getByPlaceholderText("Customer number, press Enter");
   fireEvent.change(number, { target: { value: "9876543210" } });

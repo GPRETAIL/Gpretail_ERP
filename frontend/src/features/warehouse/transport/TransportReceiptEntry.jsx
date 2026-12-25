@@ -1,5 +1,6 @@
 import { TYPE } from "@/shared/theme/typeScale";
 import PageHeader from "@/shared/components/PageHeader";
+import OpenFromDashboard from "@/features/warehouse/OpenFromDashboard";
 import useResetOnChange from "@/shared/hooks/useResetOnChange";
 import { useEffect, useMemo, useState } from "react";
 import { Save, Search } from "lucide-react";
@@ -237,7 +238,7 @@ const TransportReceiptEntry = () => {
 
     setSaving(true);
     try {
-      await api.put(`/transport-entries/${transportEntryId}`, {
+      const res = await api.put(`/transport-entries/${transportEntryId}`, {
         receiptNo: form.receiptNumber || null,
         receiptDate: form.receivedOn,
         receiptReceivedById: form.receivedById || null,
@@ -257,7 +258,8 @@ const TransportReceiptEntry = () => {
         status: "receipt_generated",
       });
 
-      showToast("success", moveNext ? "Receipt saved" : "Receipt saved successfully");
+      setForm((prev) => ({ ...prev, receiptNumber: res.data?.data?.receipt_no || prev.receiptNumber }));
+      showToast("success", "Receipt saved.");
 
       if (moveNext && transportEntry) {
         navigate("/warehouse/invoice", { state: buildInvoiceNavigationState(transportEntry) });
@@ -278,7 +280,7 @@ const TransportReceiptEntry = () => {
     return (
       <Box sx={{ minHeight: "100vh", bgcolor: "background.default", p: 3 }}>
         <Box sx={{ borderRadius: "3.5px", border: "1px solid", borderColor: "divider", bgcolor: "background.paper", p: 3, fontSize: 12.25, color: "text.secondary" }}>
-          Open this page from a lorry transport entry.
+          <OpenFromDashboard>A transport receipt belongs to a lorry transport entry. Choose the entry in the Warehouse Dashboard first.</OpenFromDashboard>
         </Box>
       </Box>
     );

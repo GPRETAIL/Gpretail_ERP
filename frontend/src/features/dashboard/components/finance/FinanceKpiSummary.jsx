@@ -98,8 +98,8 @@ export function NetPositionCard({ summary = {}, loading, privacyMode }) {
       <Typography sx={{ mt: 1, fontSize: 21, fontWeight: 800, color: positive ? "success.main" : "error.main", ...blurSx(privacyMode) }}>
         {loading ? <LoadingSkeleton /> : formatCurrency(summary.net_position)}
       </Typography>
-      <Typography sx={{ mt: 0.5, fontSize: TYPE.small, color: "text.secondary", ...blurSx(privacyMode) }}>
-        Refunds due: {formatCurrency(summary.refunds_due)}
+      <Typography sx={{ mt: 0.5, fontSize: TYPE.small, color: "text.secondary" }}>
+        What customers owe you, less what you owe suppliers
       </Typography>
     </Box>
   );

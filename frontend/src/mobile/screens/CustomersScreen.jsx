@@ -45,7 +45,7 @@ export default function CustomersScreen({ onOpenCustomer }) {
             <Box className="vx-trans-left">
               <Box component="span" className="vx-trans-id">{customer.name}</Box>
               {customer.phone ? <Box component="span" className="vx-trans-meta" sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}><Phone size={11} /> {customer.phone}</Box> : null}
-              {customer.city ? <Box component="span" className="vx-trans-meta">{customer.city}</Box> : null}
+              {customer.city_name || customer.city ? <Box component="span" className="vx-trans-meta">{customer.city_name || customer.city}</Box> : null}
             </Box>
             <Box className="vx-trans-right">
               {owes > 0 ? <Box component="span" className="vx-trans-amount">{rupees(owes)} due</Box> : null}

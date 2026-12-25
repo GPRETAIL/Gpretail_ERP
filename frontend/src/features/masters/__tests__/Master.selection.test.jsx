@@ -73,8 +73,8 @@ it("keeps failed deletions selected while removing successful ones", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Delete Selected", exact: true }));
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete", exact: true }));
   await waitFor(() => expect(screen.getByText("1 row selected")).toBeTruthy());
-  expect(mocks.success).toHaveBeenCalledWith("1 record deleted successfully.");
-  expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining("1 record could not be deleted"));
+  expect(mocks.success).toHaveBeenCalledWith(expect.stringMatching(/^1 deleted\.$/));
+  expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining("1 not deleted"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   const selectAll = screen.getByRole("checkbox", { name: "Select all on this page" });
   const rowBoxes = screen.getAllByRole("checkbox").filter(box => box !== selectAll);

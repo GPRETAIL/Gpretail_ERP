@@ -53,3 +53,28 @@ it("keeps two sizes as separate return lines, adds one when a size is scanned ag
   expect(screen.getAllByRole("spinbutton").map((box) => box.value)).toEqual(["1", "2", "1"]);
   expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("CX1 is already in this return"));
 });
+
+it("sends the line that came back, and says what comes off the bill and what to pay back", async () => {
+  api.get.mockImplementation(async url => ({ data: { data:
+    url === "/pos-returns/next-return-no" ? "RET-MAIN-20261225-0002" :
+    url === "/pos-returns/source-bill" ? { id: 7, billNo: "261031-0001", dueAmount: 50, items: [
+      { saleItemId: 71, productId: 3, variantId: 31, productName: "Shirt", barcode: "S", qty: 2, maxQty: 2, originalQty: 3, returnedQty: 1, price: 100, tax: 5, discount: 30, linePaid: 283.5, refundLeft: 189 }] } : []
+  } }));
+  api.post.mockResolvedValue({ data: { data: { id: 57, display_return_no: "RR/57", total_refund: "189.00", due_adjusted: "50.00", items: [] } } });
+  render(<MemoryRouter><PosReturn /></MemoryRouter>);
+  const lookup = await screen.findByPlaceholderText("Bill (SB/…) or product barcode");
+  expect(await screen.findByText("RET-MAIN-20261225-0002")).toBeInTheDocument();
+  fireEvent.change(lookup, { target: { value: "261031-0001" } });
+  fireEvent.keyDown(lookup, { key: "Enter" });
+  await screen.findByText("Shirt");
+  // Two thirds of what was paid for three, discount and tax included; the cost is not sent to a cashier.
+  expect(screen.getAllByText("-189.00").length).toBeGreaterThan(0);
+  expect(screen.getByText("Off what is owed").nextSibling).toHaveTextContent("50.00");
+  expect(screen.getByText("Pay back").nextSibling).toHaveTextContent("139.00");
+  expect(screen.getByText("Gross Value").nextSibling).toHaveTextContent("-");
+
+  fireEvent.change(lookup, { target: { value: "0" } });
+  fireEvent.keyDown(lookup, { key: "Enter" });
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith("/pos-returns", expect.objectContaining({ items: [expect.objectContaining({ saleItemId: 71, variantId: 31, qty: 2 })] })));
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Return RR/57 saved. ₹50.00 taken off what the customer owes. Pay back ₹139.00."));
+});

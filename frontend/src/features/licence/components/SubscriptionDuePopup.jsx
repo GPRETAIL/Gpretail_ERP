@@ -147,17 +147,19 @@ export default function SubscriptionDuePopup() {
       sx={{
         position: "fixed", bottom: 64, right: 16, zIndex: 50, width: 320, borderRadius: 2,
         border: "1px solid", borderColor: "warning.main",
-        bgcolor: (theme) => alpha(theme.palette.warning.main, theme.palette.mode === "dark" ? 0.16 : 0.08),
+        // The tint lies on a solid colour, so the page under the box does not show through its text.
+        bgcolor: "background.paper",
+        backgroundImage: (theme) => { const tint = alpha(theme.palette.warning.main, theme.palette.mode === "dark" ? 0.16 : 0.08); return `linear-gradient(${tint}, ${tint})`; },
         p: 1.5, boxShadow: 6,
       }}
     >
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
         <AlertTriangle size={16} style={{ flexShrink: 0, color: "inherit", marginTop: 2 }} />
         <Box sx={{ minWidth: 0, flex: 1 }}>
-          <Typography sx={{ fontSize: 14, fontWeight: 600, color: "warning.dark" }}>
+          <Typography sx={{ fontSize: 14, fontWeight: 600, color: (theme) => (theme.palette.mode === "dark" ? "warning.light" : "warning.dark") }}>
             {pushedNotice ? pushedNotice.subject : status?.onTrial ? "Trial" : "Subscription due"}
           </Typography>
-          <Typography sx={{ mt: 0.25, fontSize: 12, lineHeight: 1.4, color: "warning.dark" }}>{message}</Typography>
+          <Typography sx={{ mt: 0.25, fontSize: 12, lineHeight: 1.4, color: "text.primary" }}>{message}</Typography>
           <Button
             onClick={() => window.open(status?.subscription_portal_url || COMPANY_PORTAL_LOGIN_URL, "_blank", "noopener,noreferrer")}
             variant="contained"

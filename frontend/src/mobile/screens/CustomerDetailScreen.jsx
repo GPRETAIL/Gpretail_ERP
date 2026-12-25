@@ -24,7 +24,7 @@ export default function CustomerDetailScreen({ customerId, onOpenSale }) {
   if (!customer) return state;
 
   const owes = Number(customer.current_balance || 0);
-  const address = [customer.address, customer.city, customer.state, customer.pincode].filter(Boolean).join(", ");
+  const address = [customer.address, customer.city_name || customer.city, customer.state_name || customer.state, customer.pincode].filter(Boolean).join(", ");
   const sales = data.sales;
   const reminder = `Dear ${customer.name}, ${owes > 0 ? `${rupees(owes)} is pending on your account. Please arrange the payment.` : "thank you for shopping with us."}`;
 

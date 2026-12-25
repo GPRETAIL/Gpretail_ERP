@@ -32,44 +32,23 @@ import { useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import api from "@/shared/api/apiClient";
 import fetchAllRows from "@/shared/api/fetchAllRows";
-import { fetchReceiptCompanyInfo, requireReceiptStoreName, getReceiptCompanyId } from "@/features/printing/utils/receiptCompanyInfo";
+import { buildSimplePosSaleReceiptData } from "@/features/printing/utils/posSaleReceiptPrinter";
+import { fetchReceiptCompanyInfo, getReceiptCompanyId } from "@/features/printing/utils/receiptCompanyInfo";
 import CounterAssignmentDialog from "./components/CounterAssignmentDialog";
-import UploadImportButton from "@/shared/components/UploadImportButton";
 import { usePrintContext } from "@/features/printing/context/PrintContext";
 import { usePosFocusMode, useReportUnsavedBill } from "@/shared/layout/posFocus";
 import { buildPosSaleReceiptHtml } from "@/features/printing/utils/posReceiptHtml";
 import {
-  DEFAULT_SALES_RECEIPT_MESSAGE,
-  getPosBillBarcodeValue,
-  getSalesReceiptPaperSize,
   loadSalesReceiptCustomization,
   fetchSalesReceiptCustomization,
-  buildPaymentQrMarkup,
-  buildReceiptCodeMarkupAsync,
   paymentDialogOn,
   giftCreditRedeemOn,
 } from "@/features/sales/customisation/utils/salesReceiptCustomisation";
 import { Box, Stack, Typography, IconButton, Button, Checkbox, Table, TableHead, TableBody, TableRow, TableCell, alpha } from "@mui/material";
 
-import productTaxRate from "@/features/sales/pos/utils/productTaxRate";
 import { repriceLines, specialPrice, useCustomerPrices } from "./utils/customerPrices";
 import { fetchServiceRows } from "./utils/serviceItems";
-
-// A touch sale is stored as a POS sale (the backend delegates both create and bulk import to
-// PosSaleService), so the import columns are deliberately identical to POS Sale's.
-const TOUCH_SALE_IMPORT_CONFIG = {
-  aliases: {
-    companyid: "company_id", company: "company_id", store: "company_id",
-    saleat: "saleAt", saledate: "saleAt", date: "saleAt",
-    amount: "amount", billamount: "amount",
-    customerid: "customerId",
-    customername: "customerName", customer: "customerName",
-    customermobile: "customerMobile", mobile: "customerMobile",
-  },
-  required: ["amount"],
-  sampleFileName: "touch_sale_sample.xlsx",
-  sampleHeaders: ["company", "saleAt", "amount", "customerName", "customerMobile"],
-};
+import { formatSaleBillNo } from "./utils/posBillNumbers";
 
 const LETTER_KEYS = [
   "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
@@ -90,8 +69,6 @@ const formatMoney = (value) =>
   });
 
 const round2 = (value) => Math.round((toNum(value, 0) + Number.EPSILON) * 100) / 100;
-
-const formatSaleBillNo = (value) => `SB/${toNum(value, 0)}`;
 
 const formatReturnNo = (value) => {
   const raw = String(value || "").trim().toUpperCase();
@@ -125,7 +102,7 @@ const TouchSales = () => {
   const [now, setNow] = useState(new Date());
   // After cash closing bills go on the next business day (BusinessDate on the server); show that date.
   const { state: billingDate } = useBillingDate();
-  const [billNo, setBillNo] = useState(1);
+  const [billNo, setBillNo] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [customerMobile, setCustomerMobile] = useState("");
 
@@ -156,21 +133,12 @@ const TouchSales = () => {
 
   const loadMasterData = useCallback(async () => {
     try {
-      const [barcodesRes, productsRes, customersRes, serviceRows] = await Promise.all([
+      const [barcodesRes, customersRes, serviceRows] = await Promise.all([
         // Labels with their real stock: plain /barcodes has no qty, which left this screen with no products.
         fetchAllRows("/barcodes/physical-stock", { params: { view: "picker" } }).catch(() => []),
-        api.get("/products", { params: { limit: 500 } }).catch(() => ({ data: { data: [] } })),
         api.get("/customers", { params: { limit: 300 } }).catch(() => ({ data: { data: [] } })),
         fetchServiceRows(),
       ]);
-
-      const products = productsRes.data?.data || [];
-      const productTaxMap = new Map();
-      products.forEach((p) => {
-        const key = normalize(p.name);
-        if (!key) return;
-        productTaxMap.set(key, productTaxRate(p));
-      });
 
       // Every label of a variant reports the variant's whole stock: one tile per variant.
       const seenVariants = new Set();
@@ -183,7 +151,6 @@ const TouchSales = () => {
         })
         .map((row) => {
           const productName = row.product_name || "Unknown Product";
-          const tax = productTaxMap.get(normalize(productName)) || 0;
           return {
             id: String(row.id),
             productId: row.product_id,
@@ -194,7 +161,7 @@ const TouchSales = () => {
             cost: toNum(row.cost, 0),
             // Prices are decimal strings: "0.00" is truthy, so take the first one above zero.
             price: [row.final_price, row.selling_price, row.mrp].map((v) => toNum(v, 0)).find((v) => v > 0) ?? 0,
-            tax,
+            tax: toNum(row.sales_tax_rate, 0),
           };
         })
         .filter((row) => row.qty > 0 && row.barcode);
@@ -209,9 +176,9 @@ const TouchSales = () => {
   const loadNextBillNo = useCallback(async () => {
     try {
       const res = await api.get("/touch-sales/next-bill-no");
-      setBillNo(toNum(res.data?.data?.billNo, 1));
+      setBillNo(res.data?.data?.billNo || "");
     } catch {
-      setBillNo(1);
+      setBillNo("");
     }
   }, []);
 
@@ -396,8 +363,8 @@ const TouchSales = () => {
 
         if (returnData.customerId) {
           const matched = customers.find((c) => String(c.id) === String(returnData.customerId));
-          if (matched?.mobile_no) {
-            setCustomerMobile(String(matched.mobile_no).replace(/\D/g, ""));
+          if (matched?.phone) {
+            setCustomerMobile(String(matched.phone).replace(/\D/g, ""));
           }
         }
         if (returnData.customerMobile) {
@@ -542,130 +509,33 @@ const TouchSales = () => {
     async (savedSale) => {
       const receiptCompanyId = getReceiptCompanyId(savedSale, { company_id: authUser?.company_id });
       const receiptCustomization = loadSalesReceiptCustomization(receiptCompanyId || "default");
-      const billNumber = savedSale?.bill_no ?? billNo;
-      const displayBillNo = getPosBillBarcodeValue(billNumber);
-      const saleAt = savedSale?.sale_at || new Date().toISOString();
-      const savedItems = savedSale?.items || [];
-
-      const appliedReturnId = toNum(
-        savedSale?.applied_pos_return_id ?? savedSale?.appliedPosReturnId ?? appliedReturn?.id,
-        0
-      );
-      const [companyInfo, linkedReturnRes] = await Promise.all([
-        fetchReceiptCompanyInfo(receiptCompanyId),
-        appliedReturnId
-          ? api.get(`/pos-returns/${appliedReturnId}`).catch(() => ({ data: { data: null } }))
-          : Promise.resolve({ data: { data: null } }),
-      ]);
-      const linkedReturn = linkedReturnRes?.data?.data || null;
-
-      const receiptItems = savedItems.map((item) => {
-        const qty = Math.max(0, toNum(item.qty, 0));
-        const rate = Math.max(0, toNum(item.price, 0));
-        const taxPerc = Math.max(0, toNum(item.tax_perc ?? item.taxPerc ?? item.tax, 0));
-        const discountAmount = round2(Math.max(0, toNum(item.discount, 0)));
-        const subtotal = round2(qty * rate);
-        const taxAmount = round2((subtotal * taxPerc) / 100);
-        const amount = round2(toNum(item.total, subtotal + taxAmount - discountAmount));
-        return {
-          name: item.product_name || item.productName || item.barcode || "-",
-          qty,
-          rate,
-          taxPerc,
-          taxName: item.tax_name || item.taxName || "",
-          taxType: item.tax_type || item.taxType || "",
-          baseAmount: subtotal,
-          taxAmount,
-          discountAmount,
-          amount,
-          code: item.barcode || "",
-        };
-      });
-
-      const receiptTaxAmount = round2(receiptItems.reduce((sum, row) => sum + toNum(row.taxAmount, 0), 0));
-      const receiptTotalDiscount = Math.max(0, toNum(savedSale?.total_discount, 0));
-      const receiptNetAmount = round2(toNum(savedSale?.amount, 0));
-      const receiptReceived = Math.max(0, toNum(savedSale?.received_amount, receiptNetAmount));
-      const receiptChange = Math.max(0, toNum(savedSale?.change_amount, 0));
-      const receiptReturnAdjustment = Math.min(0, toNum(savedSale?.applied_return_amount, 0));
-      const receiptRefundAmount = Math.max(0, toNum(savedSale?.return_refund_amount, 0));
-      const receiptReturnItems = (linkedReturn?.items || appliedReturn?.items || []).map((item) => ({
-        name: item.product_name || item.productName || item.barcode || "-",
-        qty: Math.max(0, toNum(item.qty, 0)),
-        amount: Math.abs(toNum(item.total ?? item.amount, 0)),
-        code: item.barcode || item.barcodeRef?.barcode || "",
-      }));
-
-      const storeName =
-        requireReceiptStoreName(companyInfo);
+      const mobile = customerMobile.trim();
       const receiptData = {
+        ...(await buildSimplePosSaleReceiptData(savedSale, {
+          authUser,
+          customerName:
+            String(savedSale?.customer?.name || savedSale?.customer_name || "").trim()
+            || (mobile ? `Walking (${mobile})` : "Walking customer"),
+          receiptCustomization,
+          companyInfo: await fetchReceiptCompanyInfo(receiptCompanyId),
+        })),
         companyId: receiptCompanyId,
         receiptCustomization,
-        storeName,
-        storeAddress: companyInfo.storeAddress,
-        storePhone: companyInfo.storePhone,
-        storeGstNo: companyInfo.storeGstNo,
-        storeDetails: companyInfo,
-        billNo: displayBillNo,
-        billBarcode: displayBillNo,
-        dateTime: saleAt,
-        cashierName: String(authUser?.name || authUser?.email || "POS").trim(),
-        counterName: String(authUser?.counter_name || savedSale?.counter_name || "").trim(),
-        customerName:
-          String(savedSale?.customer_name || savedSale?.customer?.name || "").trim()
-          || (customerMobile.trim() ? `Walking (${customerMobile.trim()})` : "Walking customer"),
-        paperSize: getSalesReceiptPaperSize(receiptCustomization.receiptWidthInches),
-        items: receiptItems,
-        billAmount: round2(receiptItems.reduce((sum, row) => sum + toNum(row.amount, 0), 0) + receiptTotalDiscount),
-        discountAmount: receiptTotalDiscount,
-        taxAmount: receiptTaxAmount,
-        returnAdjustment: receiptReturnAdjustment,
-        refundAmount: receiptRefundAmount,
-        appliedReturnNo:
-          linkedReturn?.display_return_no
-          || appliedReturn?.displayReturnNo
-          || savedSale?.applied_return_no
-          || (appliedReturn?.returnNo ? formatReturnNo(appliedReturn.returnNo) : ""),
-        returnItems: receiptReturnItems,
-        total: receiptNetAmount,
-        paidAmount: receiptReceived,
-        receivedAmount: receiptReceived,
-        balanceAmount: 0,
-        changeAmount: receiptChange,
-        paymentMethod: "Cash",
-        generalTaxVisible: Boolean(receiptCustomization.generalFields?.tax?.visible),
-        generalPaidVisible: Boolean(receiptCustomization.generalFields?.paid?.visible),
-        generalReceivedVisible: Boolean(receiptCustomization.generalFields?.receivedAmount?.visible),
-        generalBalanceVisible: Boolean(receiptCustomization.generalFields?.balanceAmt?.visible),
-        generalYouSavedVisible: Boolean(receiptCustomization.generalFields?.youSaved?.visible),
-        loyalty: savedSale?.loyalty || null, // points redeemed / earned / balance (sale response)
-        vouchers: savedSale?.vouchers || [], // gift vouchers, credit notes and coupons the bill used (sale response)
-        message: receiptCustomization.thankYouMessage || DEFAULT_SALES_RECEIPT_MESSAGE,
-        billCodeMarkup: await buildReceiptCodeMarkupAsync(displayBillNo, receiptCustomization, "bill"),
-        paymentQrMarkup: await buildPaymentQrMarkup(receiptCustomization, {
-          billAmount: receiptNetAmount,
-          billNo: displayBillNo,
-          storeName,
-        }),
       };
-
       const html = buildPosSaleReceiptHtml(receiptData, receiptCustomization);
-      const isDirectPrint = receiptCustomization.printMode !== "browser";
-
-      if (isDirectPrint) {
-        await queuePrintHtml(html, {
-          label: `TouchPOS-${billNumber}`,
-          docType: "pos_sale_receipt",
-          copies: 1,
-          companyId: receiptCompanyId,
-          receiptData,
-        });
+      if (receiptCustomization.printMode === "browser") {
+        browserPrintHtml(html, { copies: 1 });
         return;
       }
-
-      browserPrintHtml(html, { copies: 1 });
+      await queuePrintHtml(html, {
+        label: `TouchPOS-${savedSale?.bill_no ?? savedSale?.id ?? ""}`,
+        docType: "pos_sale_receipt",
+        copies: 1,
+        companyId: receiptCompanyId,
+        receiptData,
+      });
     },
-    [authUser?.company_id, authUser?.counter_name, authUser?.email, authUser?.name, billNo, customerMobile, appliedReturn, queuePrintHtml]
+    [authUser, customerMobile, queuePrintHtml]
   );
 
   // Loyalty points redeemed for the detected customer (another customer: none); cash covers the rest.
@@ -771,11 +641,7 @@ const TouchSales = () => {
         </>}
         actions={<>
           <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
-          <UploadImportButton
-            endpoint="/touch-sales/bulk"
-            fieldConfig={TOUCH_SALE_IMPORT_CONFIG}
-          />
-          <Typography sx={{ fontSize: 12.25, color: "text.secondary" }}>Next bill: <Box component="b">{formatSaleBillNo(billNo)}</Box></Typography>
+          <Typography sx={{ fontSize: 12.25, color: "text.secondary" }}>Next bill: <Box component="b">{formatSaleBillNo(billNo) || "-"}</Box></Typography>
         </Stack>
         </>}
       />
@@ -913,7 +779,7 @@ const TouchSales = () => {
 
           <Stack sx={{ minHeight: 0, borderRadius: "7px", border: "1px solid", borderColor: "divider", bgcolor: "background.paper", p: 1.5, boxShadow: 1, gridColumn: { lg: "span 4" } }}>
             <Box sx={{ flexShrink: 0 }}>
-              <Typography sx={{ fontSize: 12.25, fontWeight: 600 }}>COUNTER : //</Typography>
+              <Typography sx={{ fontSize: 12.25, fontWeight: 600 }}>COUNTER : {authUser?.counter_name || "Not assigned"}</Typography>
               <Typography sx={{ mb: 1, fontSize: 12.25, fontWeight: 600 }}>DATE/TIME : {billDateText(billingDate, now)}, {now.toLocaleTimeString()}</Typography>
 
               <Stack direction="row" spacing={1} sx={{ mb: 1 }}>

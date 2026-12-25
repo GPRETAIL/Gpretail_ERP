@@ -89,6 +89,21 @@ it("Quick Customer: Close and the X both close it without choosing anyone", asyn
   expect(screen.queryByText("Quick Customer")).not.toBeInTheDocument();
 });
 
+it("Quick Customer: keeps the card number and the area of a new customer", async () => {
+  const get = api.get.getMockImplementation();
+  api.get.mockImplementation(async (url, config) => (url === "/configurations/sale_area" ? { data: { data: [{ id: 4, name: "Anna Nagar" }] } } : url === "/customers" ? { data: { data: [] } } : get(url, config)));
+  api.post.mockResolvedValue({ data: { data: { id: 12, name: "Latha", loyalty_card_number: "CARD-1" } } });
+  const barcode = await renderPos();
+  await scan(barcode, "C");
+  await screen.findByText("Quick Customer");
+  await screen.findByRole("option", { name: "Anna Nagar", hidden: true });
+  const type = (name, value) => fireEvent.change(document.querySelector(`[name="${name}"]`), { target: { name, value } });
+  type("mobileNo", "9000000012"); type("name", "Latha"); type("cardNo", "CARD-1"); type("address", "12 Lake Road"); type("areaId", "4");
+  expect(document.querySelector('[name="sectionReligion"]')).toBeNull(); // Was typed and never kept.
+  fireEvent.click(screen.getAllByRole("button", { name: /^Save/ }).at(-1)); // The dialog's own, after the page's.
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith("/customers", expect.objectContaining({ mobileNo: "9000000012", loyaltyCardNumber: "CARD-1", address: "12 Lake Road, Anna Nagar" })));
+});
+
 it("Sale Discount: opens with D, applies a percentage to the selected lines", async () => {
   const barcode = await renderPos();
   await scan(barcode, "COFFEE");

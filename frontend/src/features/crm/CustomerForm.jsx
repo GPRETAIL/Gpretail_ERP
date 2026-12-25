@@ -7,6 +7,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Box, Button, Stack, Typography } from "@mui/material";
 import api from "@/shared/api/apiClient";
+import optionsWith, { isSwitchedOff } from "@/shared/utils/optionsWith";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import { TextInput, SelectInput, CheckboxInput } from "@/shared/components/CustomInputs";
 import LoadingSkeleton from "@/shared/components/LoadingSkeleton";
@@ -84,17 +86,16 @@ const CustomerForm = () => {
 
   useEffect(() => {
     const cfg = (type) =>
-      api
-        .get(`/configurations/${type}`)
-        .then((r) => (r.data?.data || []).map((x) => ({ value: String(x.id), label: x.name })))
+      fetchAllRows(`/configurations/${type}`)
+        .then((rows) => rows.map((x) => ({ value: String(x.id), label: x.name, off: isSwitchedOff(x) })))
         .catch(() => []);
 
     const empList = () =>
-      api
-        .get("/employees")
-        .then((r) =>
-          (r.data?.data || []).map((e) => ({
+      fetchAllRows("/employees")
+        .then((rows) =>
+          rows.map((e) => ({
             value: String(e.id),
+            off: isSwitchedOff(e),
             label: `${e.name || ""} ${e.surname || ""}`.trim() || e.employee_code,
           }))
         )
@@ -144,7 +145,7 @@ const CustomerForm = () => {
           tanPan: c.tan_pan || "",
           supportCredit: !!c.support_credit,
           creditDays: c.credit_days != null ? String(c.credit_days) : "",
-          creditAmount: c.credit_amount != null ? String(c.credit_amount) : "",
+          creditAmount: Number(c.credit_limit) > 0 ? String(c.credit_limit) : "",
           address: c.address || "",
           cityId: c.city ? String(c.city) : "",
           districtId: c.district_id ? String(c.district_id) : "",
@@ -242,7 +243,7 @@ const CustomerForm = () => {
               <SelectInput
                 label="Category"
                 name="customerCategoryId"
-                options={opts.customerCategories}
+                options={optionsWith(opts.customerCategories, formData.customerCategoryId)}
                 value={formData.customerCategoryId}
                 onChange={handleChange}
               />
@@ -307,17 +308,17 @@ const CustomerForm = () => {
 
               {/* Row 8 - Address */}
               <TextInput label="Address" name="address" value={formData.address} onChange={handleChange} />
-              <SelectInput label="City" name="cityId" options={opts.cities} value={formData.cityId} onChange={handleChange} />
-              <SelectInput label="District" name="districtId" options={opts.districts} value={formData.districtId} onChange={handleChange} />
+              <SelectInput label="City" name="cityId" options={optionsWith(opts.cities, formData.cityId)} value={formData.cityId} onChange={handleChange} />
+              <SelectInput label="District" name="districtId" options={optionsWith(opts.districts, formData.districtId)} value={formData.districtId} onChange={handleChange} />
 
               {/* Row 9 */}
               <TextInput label="PIN Code" name="pinCode" value={formData.pinCode} onChange={handleChange} />
-              <SelectInput label="State" name="stateId" options={opts.states} value={formData.stateId} onChange={handleChange} />
-              <SelectInput label="Country" name="countryId" options={opts.countries} value={formData.countryId} onChange={handleChange} />
+              <SelectInput label="State" name="stateId" options={optionsWith(opts.states, formData.stateId)} value={formData.stateId} onChange={handleChange} />
+              <SelectInput label="Country" name="countryId" options={optionsWith(opts.countries, formData.countryId)} value={formData.countryId} onChange={handleChange} />
 
               {/* Row 10 */}
-              <SelectInput label="Registering At" name="registeringAtId" options={opts.locations} value={formData.registeringAtId} onChange={handleChange} />
-              <SelectInput label="Approved" name="approvedById" options={opts.employees} value={formData.approvedById} onChange={handleChange} />
+              <SelectInput label="Registering At" name="registeringAtId" options={optionsWith(opts.locations, formData.registeringAtId)} value={formData.registeringAtId} onChange={handleChange} />
+              <SelectInput label="Approved" name="approvedById" options={optionsWith(opts.employees, formData.approvedById)} value={formData.approvedById} onChange={handleChange} />
               <TextInput label="Bank A/C Name" name="bankAccountName" value={formData.bankAccountName} onChange={handleChange} />
 
               {/* Row 11 */}

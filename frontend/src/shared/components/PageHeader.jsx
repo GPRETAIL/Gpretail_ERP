@@ -1,6 +1,7 @@
 import { ArrowLeft } from "lucide-react";
 import { IconButton, Stack, Typography } from "@mui/material";
 import { erpActionSx } from "@/shared/theme/erpUi";
+import { askBeforeLeaving } from "@/shared/layout/posFocus";
 import { TYPE } from "@/shared/theme/typeScale";
 
 // Shared page-header shell: back button + title on the left, arbitrary actions on the right.
@@ -30,7 +31,7 @@ const PageHeader = ({ title, onBack, actions, backLabel = "Back" }) => (
   >
     {(onBack || title) && <Stack direction="row" spacing={1} sx={{ alignItems: "center", minWidth: 0 }}>
       {onBack && (
-        <IconButton size="small" onClick={onBack} aria-label={backLabel} sx={{ color: "text.secondary" }}>
+        <IconButton size="small" onClick={() => askBeforeLeaving(onBack)} aria-label={backLabel} sx={{ color: "text.secondary" }}>
           <ArrowLeft size={16} />
         </IconButton>
       )}

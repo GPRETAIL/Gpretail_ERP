@@ -73,11 +73,7 @@ export default function WarehouseSellingModeBreakdown({ inventory = {}, performa
       <Box sx={{ borderTop: "1px solid", borderColor: "divider", pt: 1.5 }}>
         <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
           <Typography sx={{ fontSize: 12, fontWeight: 600, color: "text.secondary" }}>Physical Stock Accuracy</Typography>
-          <Typography sx={{ fontSize: 12, fontWeight: 600, color: "success.main" }}>{performance.stock_accuracy || "98.5%"}</Typography>
-        </Stack>
-        <Stack direction="row" sx={{ mt: 0.5, alignItems: "center", justifyContent: "space-between" }}>
-          <Typography sx={{ fontSize: 12, color: "text.secondary" }}>On-Time Dispatch Rate</Typography>
-          <Typography sx={{ fontSize: 12, color: "text.secondary" }}>{performance.on_time_dispatch_rate || "96.2%"}</Typography>
+          <Typography sx={{ fontSize: 12, fontWeight: 600, color: "success.main" }}>{performance.stock_accuracy || "Not counted yet"}</Typography>
         </Stack>
       </Box>
     </Box>

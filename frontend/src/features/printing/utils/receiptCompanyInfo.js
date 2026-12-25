@@ -16,6 +16,15 @@ const EMPTY_INFO = { storeName: "", storeAddress: "", storePhone: "", storeGstNo
 const panOf = (company, gstin) => [String(company.tan_pan || "").trim().toUpperCase(), gstin.toUpperCase().slice(2, 12)]
   .find((value) => /^[A-Z]{5}\d{4}[A-Z]$/.test(value)) || "";
 
+/** The typed address, with the store's city, state and pincode after it where the address does not have them already. */
+const fullAddress = (company) => {
+  const typed = String(company.address || "").trim();
+  const plain = (value) => String(value).toLowerCase().replace(/\s+/g, "");
+  const missing = [company.city, company.state, company.pincode ?? company.pinCode].map((value) => String(value ?? "").trim())
+    .filter((value) => value && !plain(typed).includes(plain(value)));
+  return missing.length ? [typed.replace(/[\s,]+$/, ""), ...missing].filter(Boolean).join(", ") : typed;
+};
+
 // The last copy is also kept on this device, so a till that is offline (see features/sales/pos/offline/posOffline.js)
 // still prints the store's name, address and GST number on its receipts.
 const savedKey = (id) => {
@@ -54,7 +63,7 @@ export const fetchReceiptCompanyInfo = async (companyId) => {
       const gstin = String(company.gst_no || company.gstin || company.gstNo || "").trim();
       const info = {
         storeName: String(company.name || company.reg_name || company.regName || "").trim(),
-        storeAddress: String(company.address || "").trim(),
+        storeAddress: fullAddress(company),
         storePhone: String(company.contact_no || company.phone || company.contactNo || "").trim(),
         storeGstNo: gstin,
         storeEmail: String(company.email || "").trim(),

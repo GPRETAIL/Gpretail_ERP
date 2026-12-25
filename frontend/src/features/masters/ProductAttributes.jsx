@@ -4,11 +4,11 @@ import useMasterBulkDelete from "./hooks/useMasterBulkDelete";
 import MasterSearchPanel from "./components/MasterSearchPanel";
 import { masterSearchAreaSx } from "@/shared/theme/erpUi";
 import { ArrowLeft, Pencil, PlusCircle, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Box, Stack, Card, Typography, Button } from "@mui/material";
-import api from "@/shared/api/apiClient";
+import { deleteManyQuestion, deleteQuestion, deleteRecords } from "@/shared/utils/deleteRecords";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import SearchableSelect from "@/shared/components/SearchableSelect";
@@ -51,6 +51,14 @@ const mockOptions = [
   { label: "COMPANY TYPE", value: "COMPANYTYPE" },
 ];
 
+const attributeRow = row => ({
+  ...row, name: row.size_name ?? row.group_name ?? row.name,
+  isActive: recordBoolean(row.is_active ?? true),
+  code: row.code || "—",
+  sizes_text: (row.sizes || []).map(recordName).filter(Boolean).join(", ") || "—",
+  created_by: row.created_by || row.createdByName || "—",
+});
+
 const ProductAttributes = () => {
   const [formData, setFormData] = useState({ productType: "" });
   const [selectedRows, setSelectedRows] = useState([]);
@@ -68,19 +76,16 @@ const ProductAttributes = () => {
 
   const type = formData.productType;
   const endpoint = type === "SIZE" ? "/sizes" : type === "SIZEGROUP" ? "/size-groups" : `/attributes/${type.toLowerCase()}`;
-  const attributeRow = row => ({
-    ...row, name: row.size_name ?? row.group_name ?? row.name,
-    isActive: recordBoolean(row.is_active ?? true),
-    code: row.code || "—",
-    sizes_text: (row.sizes || []).map(recordName).filter(Boolean).join(", ") || "—",
-    created_by: row.created_by || row.createdByName || "—",
-  });
   const grid = useSearchGrid({
     adapter: createSearchGridAdapter(endpoint, attributeRow, { paginate: true }),
     enabled: Boolean(type), scopeKey: type,
     onError: err => toast.error(err.response?.data?.message || "Failed to load attributes"),
   });
-  const { rows: attributeValues, setRows: setAttributeValues, page: tablePage, setPage: setTablePage, limit: tableLimit, setLimit: setTableLimit } = grid;
+  const { rows: attributeValues, page: tablePage, setPage: setTablePage, limit: tableLimit, setLimit: setTableLimit } = grid;
+  const { onFetchAllRows, ...groupFetchers } = useMemo(
+    () => createGroupFetchers(endpoint, {}, undefined, { inline: true, baseParams: { paginate: true }, mapRow: attributeRow }),
+    [endpoint]
+  );
   const handleSearch = grid.refresh;
   const bulkDelete = useMasterBulkDelete({ endpoint, setSelectedRows, onDeleted: grid.refresh });
 
@@ -102,16 +107,11 @@ const ProductAttributes = () => {
   };
 
   const handleDeleteConfirmed = async () => {
-    const { id, name } = confirm;
+    const { id } = confirm;
     setConfirm({ open: false, id: null, name: "" });
-    try {
-      await api.delete(getDeleteEndpoint(formData.productType, id));
-      toast.success(`"${name}" deleted successfully.`);
-      setAttributeValues((prev) => prev.filter((r) => r.id !== id));
-      setSelectedRows((prev) => prev.filter((key) => key !== id));
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to delete record");
-    }
+    if (!await deleteRecords([{ url: getDeleteEndpoint(formData.productType, id) }])) return;
+    setSelectedRows((prev) => prev.filter((key) => key !== id));
+    grid.refresh();
   };
 
   const attributeColumns = [
@@ -145,13 +145,13 @@ const ProductAttributes = () => {
     <Box sx={{ height: "100%", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", bgcolor: "background.default", color: "text.primary" }}>
       <ConfirmDialog
         open={Boolean(bulkDelete.confirmation)}
-        message={`Delete ${bulkDelete.confirmation?.keys.length ?? 0} selected record(s)? This action cannot be undone.`}
+        message={deleteManyQuestion(bulkDelete.confirmation?.keys.length ?? 0)}
         onConfirm={bulkDelete.confirmDelete}
         onCancel={bulkDelete.cancelDelete}
       />
       <ConfirmDialog
         open={confirm.open}
-        message={`Are you sure you want to delete "${confirm.name}"? This action cannot be undone.`}
+        message={deleteQuestion(confirm.name)}
         onConfirm={handleDeleteConfirmed}
         onCancel={() => setConfirm({ open: false, id: null, name: "" })}
       />
@@ -228,7 +228,8 @@ const ProductAttributes = () => {
               showExport={false}
               tablePreferenceKey={`masters.product-attributes.${formData.productType.toLowerCase()}`}
               paginationMode="server"
-              {...createGroupFetchers(endpoint, {}, undefined, { inline: true, baseParams: { paginate: true }, mapRow: attributeRow })}
+              {...groupFetchers}
+              onExportRows={onFetchAllRows}
               enableServerSearch
               onServerSearch={grid.onServerSearch}
               pagination={grid.rawPagination}

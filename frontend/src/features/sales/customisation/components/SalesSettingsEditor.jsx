@@ -491,7 +491,7 @@ const ReceiptPreview = ({ companyInfo, settings }) => {
     cashier: "Admin",
     counter: "Main Counter",
     paymentMethod,
-    date: sampleDate.toLocaleDateString(),
+    date: sampleDate.toLocaleDateString("en-IN"),
     time: sampleDate.toLocaleTimeString(),
     customer: "Walking customer",
     paid: formatMoney(paidAmount),
@@ -1601,7 +1601,7 @@ export default function SalesSettingsEditor({ section = "sales", onDirtyChange }
           <Box sx={{ ...baseCardSx, p: 2.5 }}>
             <Box sx={{ display: "flex", alignItems: "center", mb: 1.5 }}>
               <Typography component="label" sx={fieldLabelSx}>Payment QR</Typography>
-              <InfoHint label="About Payment QR">Prints a &ldquo;Scan to Pay&rdquo; QR at the end of the receipt. Only the UPI ID option can carry the bill amount -- an uploaded image is a fixed picture, so the customer types the amount themselves.</InfoHint>
+              <InfoHint label="About Payment QR">Prints a &ldquo;Scan to Pay&rdquo; QR at the end of the receipt. Only the UPI ID option can carry the bill amount. An uploaded image is a fixed picture, so the customer types the amount themselves.</InfoHint>
             </Box>
             <Stack direction="row" sx={{ flexWrap: "wrap", gap: 1.5 }}>
               {PAYMENT_QR_MODE_OPTIONS.map((option) => (

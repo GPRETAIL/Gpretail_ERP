@@ -72,7 +72,7 @@ export const normalizeReturn = (ret = {}) => ({
   date: ret.return_date || ret.created_at,
   status: String(ret.status || "completed").toLowerCase(),
   against: ret.pos_sale?.invoice_no || ret.posSale?.invoice_no || "",
-  refundMode: ret.refund_mode || "",
+  refundMode: { DUE: "Taken off what is owed", CREDIT_NOTE: "Credit note" }[ret.refund_mode] || ret.refund_mode || "",
   customer: { name: ret.customer?.name || "Walk-in customer", phone: ret.customer?.phone || "" },
   items: (ret.items || []).map((item) => ({ name: item.product?.name || item.product_name || "Product", qty: num(item.quantity), rate: num(item.refund_price), amount: num(item.subtotal) })),
   total: num(ret.total_refund),

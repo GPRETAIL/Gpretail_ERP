@@ -7,10 +7,12 @@ import { expect, it, vi } from "vitest";
 function worker() {
   const handlers = {};
   const saved = new Map();
-  const cache = { put: vi.fn(async (key, value) => saved.set(key.url, value.clone())), match: vi.fn(async key => saved.get(key.url)?.clone()) };
+  const address = key => new URL(key.url || key, "https://erp.example").href;
+  const skipWaiting = vi.fn();
+  const cache = { addAll: vi.fn(async () => {}), put: vi.fn(async (key, value) => saved.set(address(key), value.clone())), match: vi.fn(async key => saved.get(address(key))?.clone()) };
   const fetch = vi.fn();
-  const self = { crypto: webcrypto, location: { origin: "https://erp.example" }, addEventListener: (type, handler) => { handlers[type] = handler; } };
-  const caches = { open: vi.fn(async () => cache), keys: vi.fn(async () => ["vynerix-api-test", "vynerix-static-test"]), delete: vi.fn(async () => { saved.clear(); return true; }) };
+  const self = { crypto: webcrypto, skipWaiting, location: { origin: "https://erp.example" }, addEventListener: (type, handler) => { handlers[type] = handler; } };
+  const caches = { match: key => cache.match(key), open: vi.fn(async () => cache), keys: vi.fn(async () => ["vynerix-api-test", "vynerix-static-test"]), delete: vi.fn(async () => { saved.clear(); return true; }) };
   vm.runInNewContext(fs.readFileSync("public/sw.js", "utf8"), {
     self, caches, fetch, URL, Request, Response, TextEncoder, Uint8Array, console,
   });
@@ -31,7 +33,9 @@ function worker() {
     handlers.message({ data: { type: "VX_CLEAR_API_CACHE" }, waitUntil: promise => { work = promise; } });
     return work;
   };
-  return { fetch, cache, saved, request, run, caches, purge };
+  const install = () => { let work; handlers.install({ waitUntil: promise => { work = promise; } }); return work; };
+  const message = data => handlers.message({ data, waitUntil: () => {} });
+  return { fetch, cache, saved, request, run, caches, purge, install, message, skipWaiting };
 }
 
 it("makes one network attempt and falls back only within the same authenticated store", async () => {
@@ -103,4 +107,25 @@ it("checks logout again after opening asynchronous cache storage", async () => {
   resolveOpen(cache);
   await response;
   expect(cache.put).not.toHaveBeenCalled();
+});
+
+it("waits for the person before a new version takes over, so an unsaved invoice is not lost", async () => {
+  const { install, message, skipWaiting } = worker();
+  await install();
+  expect(skipWaiting).not.toHaveBeenCalled();
+  message({ type: "SKIP_WAITING" });
+  expect(skipWaiting).toHaveBeenCalledOnce();
+});
+
+it("opens an address not visited before from the newest page when offline", async () => {
+  const { fetch, run } = worker();
+  const page = path => Object.defineProperty(new Request(`https://erp.example${path}`), "mode", { value: "navigate" });
+  const text = async path => (await run(page(path))).text();
+  for (const [path, body] of [["/app/", "app of an old release"], ["/app/home", "app, new release"], ["/pos-sales", "web, new release"], ["/hr/leave", "staff, new release"]]) {
+    fetch.mockResolvedValueOnce(new Response(body)); await text(path);
+  }
+  fetch.mockRejectedValue(new Error("offline"));
+  expect(await text("/app/sales")).toBe("app, new release");
+  expect(await text("/customers")).toBe("web, new release");
+  expect(await text("/hr/payslips")).toBe("staff, new release");
 });

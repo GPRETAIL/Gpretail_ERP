@@ -66,6 +66,12 @@ async function apiCacheKey(request) {
   return new Request(key.href);
 }
 
+/** The saved page an address starts from when offline: the staff app, the mobile app or the web page. */
+function startPage(url) {
+  if (/^\/hr(\/|$)/.test(url.pathname)) return "/hr";
+  return /^\/app(\/|$)/.test(url.pathname) ? "/app/" : "/";
+}
+
 // ─── 1. INSTALL: Precache App Shell ──────────────────────────────────────────
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -74,7 +80,8 @@ self.addEventListener("install", (event) => {
       .then((cache) => cache.addAll(PRECACHE_ASSETS).catch((err) => {
         console.warn("[PWA SW] Precache warning:", err);
       }))
-      .then(() => self.skipWaiting())
+    // No skipWaiting() here: a new version waits until the person taps Update (message 4) or closes the app. Taking
+    // over by itself reloads the open screen, and an invoice that is not saved yet would be lost.
   );
 });
 
@@ -153,8 +160,10 @@ self.addEventListener("fetch", (event) => {
       fetch(request)
         .then((response) => {
           if (response && response.status === 200) {
-            const clone = response.clone();
-            caches.open(CACHE_STATIC).then((cache) => cache.put(request, clone));
+            // Kept twice: for this address, and as the page any address not opened before starts from when offline.
+            // The copy saved at install names the files of that release, which may be gone.
+            const clone = response.clone(), start = response.clone();
+            caches.open(CACHE_STATIC).then((cache) => Promise.all([cache.put(request, clone), cache.put(startPage(url), start)]));
           }
           return response;
         })
@@ -163,9 +172,8 @@ self.addEventListener("fetch", (event) => {
           const cachedPage = await caches.match(request);
           if (cachedPage) return cachedPage;
 
-          // The staff app opens its own saved page, not the business app.
-          const staffShell = /^\/hr(\/|$)/.test(url.pathname) ? await caches.match("/hr") : null;
-          const shell = staffShell || (await caches.match("/app/")) || (await caches.match("/")) || (await caches.match("/index.html"));
+          // The staff app and the mobile app open their own saved page, not another one's.
+          const shell = (await caches.match(startPage(url))) || (await caches.match("/app/")) || (await caches.match("/")) || (await caches.match("/index.html"));
           return shell || Response.error();
         })
     );

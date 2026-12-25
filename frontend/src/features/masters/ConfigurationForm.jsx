@@ -11,6 +11,8 @@ import {
   TextareaInput,
 } from "@/shared/components/CustomInputs";
 import api from "@/shared/api/apiClient";
+import fetchAllRows from "@/shared/api/fetchAllRows";
+import optionsWith, { isSwitchedOff } from "@/shared/utils/optionsWith";
 import PageHeader from "@/shared/components/PageHeader";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import { normalizeFormSignature } from "@/shared/utils/formSignature";
@@ -297,7 +299,7 @@ const ConfigurationForm = () => {
   // ─── Dropdown data ─────────────────────────────────────────────────────────
   const [dropdowns, setDropdowns] = useState({
     locations: [], banks: [], cities: [], states: [], vendors: [],
-    taxes: [], additionalCharges: [], productGroups: [],
+    taxes: [], additionalCharges: [], productGroups: [], companies: [],
   });
 
   useEffect(() => {
@@ -310,11 +312,12 @@ const ConfigurationForm = () => {
       taxes: ["ADDITIONAL_CHARGES", "JOB_WORK_CHARGE", "TAILORING_CHARGE"],
       additionalCharges: ["JOB_WORK_CHARGE", "TAILORING_CHARGE"],
       productGroups: ["FOOD_COUNTER"],
+      companies: ["LOCATION", "DELIVERY_LOCATION"],
     };
 
     const fetch = (key, endpoint, mapper) => {
       if (!needs[key].includes(typeKey)) return Promise.resolve([]);
-      return api.get(endpoint).then(r => (r.data?.data || []).map(mapper)).catch(() => []);
+      return fetchAllRows(endpoint).then(rows => rows.map(r => ({ ...mapper(r), off: isSwitchedOff(r) }))).catch(() => []);
     };
 
     Promise.all([
@@ -326,8 +329,9 @@ const ConfigurationForm = () => {
       fetch("taxes",     "/taxes",                       r => ({ value: String(r.id), label: r.tax_name || r.name })),
       fetch("additionalCharges", "/configurations/additional_charges", r => ({ value: String(r.id), label: r.name })),
       fetch("productGroups",     "/attributes/productgroups",          r => ({ value: String(r.id), label: r.name })),
-    ]).then(([locations, banks, cities, states, vendors, taxes, additionalCharges, productGroups]) => {
-      setDropdowns({ locations, banks, cities, states, vendors, taxes, additionalCharges, productGroups });
+      fetch("companies", "/companies",                   r => ({ value: String(r.id), label: r.name })),
+    ]).then(([locations, banks, cities, states, vendors, taxes, additionalCharges, productGroups, companies]) => {
+      setDropdowns({ locations, banks, cities, states, vendors, taxes, additionalCharges, productGroups, companies });
     });
   }, [typeKey]);
 
@@ -438,10 +442,10 @@ const ConfigurationForm = () => {
         return (
           <>
             <C>
-              <SelectInput label="Company"         name="company_id"            options={[]} value={formData.company_id} onChange={handleChange} />
+              <SelectInput label="Company"         name="company_id"            options={optionsWith(dropdowns.companies, formData.company_id)} value={formData.company_id} onChange={handleChange} />
               <TextInput   label="Address"          name="address"               value={formData.address}          onChange={handleChange} />
-              <SelectInput label="City"             name="city_id"               options={cities}   value={formData.city_id}           onChange={handleChange} />
-              <SelectInput label="State"            name="state_id"              options={states}   value={formData.state_id}          onChange={handleChange} />
+              <SelectInput label="City"             name="city_id"               options={optionsWith(cities, formData.city_id)}   value={formData.city_id}           onChange={handleChange} />
+              <SelectInput label="State"            name="state_id"              options={optionsWith(states, formData.state_id)}   value={formData.state_id}          onChange={handleChange} />
               <TextInput   label="Pincode"          name="pincode"               value={formData.pincode}          onChange={handleChange} />
               <CheckboxInput label="Is WareHouse"  name="is_warehouse"          checked={formData.is_warehouse}   onChange={handleChange} />
             </C>
@@ -454,8 +458,7 @@ const ConfigurationForm = () => {
               <TextInput   label="Contact No"       name="contact_no"            value={formData.contact_no}       onChange={handleChange} />
             </C>
             <C>
-              <SelectInput label="Default Vendor"   name="default_vendor_id"     options={vendors}  value={formData.default_vendor_id} onChange={handleChange} />
-              <SelectInput label="Default Customer" name="default_customer_id"   options={[]}       value={formData.default_customer_id} onChange={handleChange} />
+              <SelectInput label="Default Vendor"   name="default_vendor_id"     options={optionsWith(vendors, formData.default_vendor_id)}  value={formData.default_vendor_id} onChange={handleChange} />
               <TextInput   label="Tally Server"     name="tally_server"          value={formData.tally_server}    onChange={handleChange} />
               <TextInput   label="Tally Company"    name="tally_company"         value={formData.tally_company}   onChange={handleChange} />
             </C>
@@ -466,7 +469,7 @@ const ConfigurationForm = () => {
       case "COUNTER":
         return (
           <C>
-            <SelectInput   label="Location"               name="location_id"            options={locations}   value={formData.location_id}             onChange={handleChange} />
+            <SelectInput   label="Location"               name="location_id"            options={optionsWith(locations, formData.location_id)}   value={formData.location_id}             onChange={handleChange} />
             <SelectInput   label="Floor"                  name="floor"                  options={floorOptions} value={formData.floor}                   onChange={handleChange} />
             <CheckboxInput label="Dot Matrix Print"       name="dot_matrix_print"       checked={formData.dot_matrix_print}       onChange={handleChange} />
             <CheckboxInput label="Single Window Settlement" name="single_window_settlement" checked={formData.single_window_settlement} onChange={handleChange} />
@@ -496,7 +499,7 @@ const ConfigurationForm = () => {
       case "BANK":
         return (
           <C>
-            <SelectInput label="Location"     name="location_id"  options={locations} value={formData.location_id}  onChange={handleChange} />
+            <SelectInput label="Location"     name="location_id"  options={optionsWith(locations, formData.location_id)} value={formData.location_id}  onChange={handleChange} />
             <TextInput   label="Account Name" name="account_name" value={formData.account_name} onChange={handleChange} />
             <TextInput   label="Account No"   name="account_no"   value={formData.account_no}   onChange={handleChange} />
             <TextInput   label="Bank Branch"  name="bank_branch"  value={formData.bank_branch}  onChange={handleChange} />
@@ -509,8 +512,8 @@ const ConfigurationForm = () => {
       case "UPI_PROVIDER":
         return (
           <C>
-            <SelectInput label="Location" name="location_id" options={locations} value={formData.location_id} onChange={handleChange} />
-            <SelectInput label="Bank"     name="bank_id"     options={banks}     value={formData.bank_id}     onChange={handleChange} />
+            <SelectInput label="Location" name="location_id" options={optionsWith(locations, formData.location_id)} value={formData.location_id} onChange={handleChange} />
+            <SelectInput label="Bank"     name="bank_id"     options={optionsWith(banks, formData.bank_id)}     value={formData.bank_id}     onChange={handleChange} />
           </C>
         );
 
@@ -566,7 +569,7 @@ const ConfigurationForm = () => {
       case "OFFLINE_CLIENT":
         return (
           <C>
-            <SelectInput label="Location"    name="location_id" options={locations} value={formData.location_id} onChange={handleChange} />
+            <SelectInput label="Location"    name="location_id" options={optionsWith(locations, formData.location_id)} value={formData.location_id} onChange={handleChange} />
             <TextInput   label="License Key" name="license_key"                     value={formData.license_key} onChange={handleChange} />
           </C>
         );
@@ -576,10 +579,10 @@ const ConfigurationForm = () => {
         return (
           <>
             <C>
-              <SelectInput label="Company"    name="company_id" options={[]}     value={formData.company_id}  onChange={handleChange} />
+              <SelectInput label="Company"    name="company_id" options={optionsWith(dropdowns.companies, formData.company_id)}     value={formData.company_id}  onChange={handleChange} />
               <TextInput   label="Address"    name="address"                     value={formData.address}     onChange={handleChange} />
-              <SelectInput label="City"       name="city_id"    options={cities} value={formData.city_id}     onChange={handleChange} />
-              <SelectInput label="State"      name="state_id"   options={states} value={formData.state_id}    onChange={handleChange} />
+              <SelectInput label="City"       name="city_id"    options={optionsWith(cities, formData.city_id)} value={formData.city_id}     onChange={handleChange} />
+              <SelectInput label="State"      name="state_id"   options={optionsWith(states, formData.state_id)} value={formData.state_id}    onChange={handleChange} />
               <TextInput   label="Pincode"    name="pincode"                     value={formData.pincode}     onChange={handleChange} />
             </C>
             <C>
@@ -603,7 +606,7 @@ const ConfigurationForm = () => {
             <C>
               <CheckboxInput label="Tax Component"     name="tax_component"         checked={formData.tax_component}     onChange={handleChange} />
               <TextInput     label="HSN"               name="hsn"                                                        value={formData.hsn}          onChange={handleChange} />
-              <AsyncSelectInput label="Tax"            name="tax_id"                options={taxes}                      value={formData.tax_id}       onChange={handleChange} onAsyncSearch={handleAsyncTaxSearch} />
+              <AsyncSelectInput label="Tax"            name="tax_id"                options={optionsWith(taxes, formData.tax_id)}                      value={formData.tax_id}       onChange={handleChange} onAsyncSearch={handleAsyncTaxSearch} />
             </C>
           </>
         );
@@ -615,8 +618,8 @@ const ConfigurationForm = () => {
           <>
             <C>
               <TextInput   label="Charges"           name="charges"              value={formData.charges}             onChange={handleChange} />
-              <AsyncSelectInput label="Tax"           name="tax_id"               options={taxes}               value={formData.tax_id}              onChange={handleChange} onAsyncSearch={handleAsyncTaxSearch} />
-              <SelectInput label="Additional Charge" name="additional_charge_id" options={additionalCharges}   value={formData.additional_charge_id} onChange={handleChange} />
+              <AsyncSelectInput label="Tax"           name="tax_id"               options={optionsWith(taxes, formData.tax_id)}               value={formData.tax_id}              onChange={handleChange} onAsyncSearch={handleAsyncTaxSearch} />
+              <SelectInput label="Additional Charge" name="additional_charge_id" options={optionsWith(additionalCharges, formData.additional_charge_id)}   value={formData.additional_charge_id} onChange={handleChange} />
             </C>
             <C>
               <TextareaInput label="Measurement" name="measurement" value={formData.measurement} onChange={handleChange} rows={4} />
@@ -647,8 +650,8 @@ const ConfigurationForm = () => {
       case "FOOD_COUNTER":
         return (
           <C>
-            <SelectInput label="Location"      name="location_id"    options={locations}    value={formData.location_id}    onChange={handleChange} />
-            <SelectInput label="Product Group" name="product_group_id" options={productGroups} value={formData.product_group_id} onChange={handleChange} />
+            <SelectInput label="Location"      name="location_id"    options={optionsWith(locations, formData.location_id)}    value={formData.location_id}    onChange={handleChange} />
+            <SelectInput label="Product Group" name="product_group_id" options={optionsWith(productGroups, formData.product_group_id)} value={formData.product_group_id} onChange={handleChange} />
           </C>
         );
 

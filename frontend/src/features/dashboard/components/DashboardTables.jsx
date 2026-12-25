@@ -297,7 +297,7 @@ export const SupplierPaymentsTable = ({ table, loading, privacyMode }) => {
       )}
       {rows.length > 0 && (
         <Typography sx={{ mt: 1, fontSize: TYPE.small, color: "text.secondary" }}>
-          Overdue = invoice date older than {overdueDays} days.
+          Overdue: past the due date, or older than {overdueDays} days when the bill has no due date.
         </Typography>
       )}
     </Box>

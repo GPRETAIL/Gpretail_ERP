@@ -122,19 +122,19 @@ const PhysicalStock = () => {
           sx={{ flexWrap: "wrap", alignItems: "center", fontSize: 12.25, fontWeight: 600, bgcolor: "background.paper", p: 1.5, borderRadius: "7px", boxShadow: 3, border: "1px solid", borderColor: "divider" }}
         >
           <Box sx={{ color: "text.secondary" }}>
-            Rows: <Box component="span" sx={{ color: "primary.main" }}>{stats.rows}</Box>
+            Rows on this page: <Box component="span" sx={{ color: "primary.main" }}>{stats.rows}</Box>
           </Box>
           <Box sx={{ color: "text.secondary" }}>
-            Total Qty: <Box component="span" sx={{ color: "#9333ea" }}>{stats.qty}</Box>
+            Qty: <Box component="span" sx={{ color: "#9333ea" }}>{stats.qty}</Box>
           </Box>
           <Box sx={{ color: "text.secondary" }}>
-            Total Cost: <Box component="span" sx={{ color: "warning.main" }}>{stats.cost.toFixed(2)}</Box>
+            Cost: <Box component="span" sx={{ color: "warning.main" }}>{stats.cost.toFixed(2)}</Box>
           </Box>
           <Box sx={{ color: "text.secondary" }}>
-            Total Net: <Box component="span" sx={{ color: "success.main" }}>{stats.net.toFixed(2)}</Box>
+            Net: <Box component="span" sx={{ color: "success.main" }}>{stats.net.toFixed(2)}</Box>
           </Box>
           <Typography sx={{ fontSize: TYPE.small, color: "text.secondary" }}>
-            Source: Completed transport entries and direct purchases.
+            These figures add up the rows on this page. Export has every row.
           </Typography>
         </Stack>
       </Box>

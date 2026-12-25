@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 
 const scan = (value) => {
-  const barcode = screen.getByPlaceholderText("Barcode_Product_Name");
+  const barcode = screen.getByPlaceholderText("Barcode or product name");
   fireEvent.change(barcode, { target: { value } });
   fireEvent.keyDown(barcode, { key: "Enter" });
 };

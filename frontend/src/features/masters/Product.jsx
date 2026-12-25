@@ -148,6 +148,7 @@ const PRODUCT_COLUMNS = [
   { key: "sizeGroup", label: "Size Group" },
   { key: "barcodeMode", label: "Barcode Mode" },
   { key: "barcodeSource", label: "Barcode Source" },
+  { key: "barcode", label: "Barcode" },
   { key: "barcodeId", label: "Barcode ID" },
   { key: "discountMode", label: "Discount Mode" },
   { key: "discountModeValue", label: "Discount Value" },

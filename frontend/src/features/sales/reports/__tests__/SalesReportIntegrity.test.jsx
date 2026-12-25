@@ -24,12 +24,48 @@ async function open(group, report) {
 
 it.each([
   ["Sales Reports", "Unsettled Bill Report", "open"],
-  ["Sales Reports", "Sales Report - Cancelled Sales Report", "canceled"],
-  ["Settlement Reports", "Credit Sale Collection Report", "credit"],
   ["Customer Reports", "Credit Customer Outstanding Report", "credit"],
 ])("%s / %s requests the correct status", async (group, report, status) => {
   await open(group, report);
   expect(api.get).toHaveBeenCalledWith("/settlements/unpaid-bills", { params: { status, all: "true", batch: 1 } });
+});
+
+// Cancelling removes the bill, so the list comes from the Change Log; collections are payments, not open bills.
+it.each([
+  ["Sales Reports", "Sales Report - Cancelled Sales Report", "cancelled_bills"],
+  ["Settlement Reports", "Credit Sale Collection Report", "credit_collections"],
+])("%s / %s reads its own rows", async (group, report, key) => {
+  await open(group, report);
+  expect(api.get).toHaveBeenCalledWith(`/sales-reports/store/${key}`, { params: { all: "true", batch: 1 } });
+});
+
+it("Settlement Reconcilation and Day End group the closings by day, with expected and counted cash", async () => {
+  const closing = { closed_at: "2026-12-25T10:00:00Z", opening_cash: 1000, expected_cash: 1500, closing_cash: 1450, difference: -50, user: { name: "Ravi" } };
+  api.get.mockResolvedValue({ data: { data: [{ ...closing, id: 1, counter: { name: "Till 1" } }, { ...closing, id: 2, counter: { name: "Till 2" } }] } });
+  const [day] = await open("Settlement Reports", "Settlement Reconcilation");
+  expect(day).toMatchObject({ bill_count: 2, counter_count: 2, cashier_count: 1, expected_amount: 3000, closing_amount: 2900, difference: -100 });
+  expect(day.closing_date).toBeTruthy();
+});
+
+it("Delivery Report lists deliveries", async () => {
+  api.get.mockImplementation((url) => Promise.resolve({ data: { data: url === "/deliveries" ? [{ id: 1, bill_no: "261225-0001" }] : [] } }));
+  expect(await open("Sales Reports", "Delivery Report")).toEqual([{ id: 1, bill_no: "261225-0001" }]);
+});
+
+it("Salesman Wise gross is the selling value", async () => {
+  api.get.mockResolvedValue({ data: { data: [sale(1, "PAID")] } });
+  expect((await open("Sales Reports", "Sales Report - Salesman Wise"))[0]).toMatchObject({ gross: 90, margin: 40 });
+});
+
+it("Approved Bill Report has the amount and the discount", async () => {
+  api.get.mockResolvedValue({ data: { data: [{ id: 1, status: "approved", amount: 450, total_amount: "450.00", items: [{ quantity: 1, discount: "50.00" }] }] } });
+  await open("Sales Reports", "Approved Bill Report");
+  expect(JSON.parse(screen.getByTestId("report-values").textContent)[0]).toMatchObject({ amount: 450, total_discount: 50 });
+});
+
+it("My Customers leaves out the walk-in customer", async () => {
+  api.get.mockResolvedValue({ data: { data: [{ ...sale(1, "PAID"), customer_name: "Walk-in Customer" }] } });
+  expect(await open("Customer Reports", "My Customers Report")).toEqual([]);
 });
 
 const sale = (id, status) => ({ id, status, invoice_no: `BILL-${id}`, sale_date: "2026-09-01T12:00:00Z", created_at: "2026-10-01T12:00:00Z", grand_total: 100, paid_amount: 100, subtotal: 90, tax_amount: 10, items: [{ quantity: 1, selling_price: 90, cost_price: 50, subtotal: 100, tax_rate: 10, tax_amount: 10, product: { name: "Same product", hsn_code: "1234" } }] });

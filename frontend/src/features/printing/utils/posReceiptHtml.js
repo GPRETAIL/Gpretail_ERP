@@ -1,8 +1,10 @@
+import QRCode from "qrcode";
 import {
   buildSalesReceiptGeneralLayout,
   buildSalesReceiptTaxRows,
   buildReceiptCodeMarkupSync,
   buildReceiptFormatCss,
+  buildUpiPaymentUri,
   DEFAULT_SALES_RECEIPT_MESSAGE,
   RECEIPT_QR_CODE_DISPLAY_PX,
   getVisibleSalesReceiptProductColumns,
@@ -14,6 +16,8 @@ import {
   wrapSalesReceiptText,
 } from "@/features/sales/customisation/utils/salesReceiptCustomisation";
 import { buildDesignedDocumentHtml } from "./designedDocumentHtml";
+import { partyOf } from "./documentPrintHtml";
+import { amountStillDue, creditNoteRows, loyaltyRows, refundRows, slipDate, slipQty, slipTime, splitGst } from "./slipValues";
 
 const toNum = (value, fallback = 0) => {
   const parsed = Number(value);
@@ -74,6 +78,25 @@ const escapeHtml = (value) =>
 // print connector's headless-browser path).
 const escapeHtmlWithBreaks = (value) => escapeHtml(value).replaceAll("\n", "<br>");
 
+// Same settings as createReceiptQrCodeDataUrl (quiet zone 4, error correction H), as an SVG because that one is async.
+const qrCodeDataUrl = (text) => {
+  const { size, data } = QRCode.create(text, { errorCorrectionLevel: "H" }).modules;
+  const side = size + 8;
+  const dark = Array.from(data).map((on, index) => (on ? `M${(index % size) + 4} ${Math.floor(index / size) + 4}h1v1h-1z` : "")).join("");
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${side * 12}" height="${side * 12}" viewBox="0 0 ${side} ${side}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="${dark}"/></svg>`)}`;
+};
+
+/** "Scan to Pay" asks for what is still due, and is left out when nothing is. The pages make the code for the whole bill. */
+const paymentQrHtml = (receiptData, customization) => {
+  const markup = receiptData.paymentQrMarkup || "";
+  const due = amountStillDue(receiptData);
+  if (!markup || due <= 0) return "";
+  const uri = due < round2(receiptData.total) && (customization?.paymentQrMode || "upi") === "upi" && buildUpiPaymentUri({
+    upiId: customization?.paymentUpiId, payeeName: receiptData.storeName, amount: due, transactionNote: receiptData.billNo ? `Bill ${receiptData.billNo}` : "",
+  });
+  return uri ? markup.replace(/src="[^"]*"/, `src="${qrCodeDataUrl(uri)}"`) : markup; // same place and size
+};
+
 const getReceiptPositionClass = (position) =>
   position === "right" ? "text-right" : position === "center" ? "text-center" : "text-left";
 
@@ -131,15 +154,15 @@ const buildThermalSaleReceiptHtml = (receiptData, customization) => {
     cashier: receiptData.cashierName || "Admin",
     counter: receiptData.counterName || "",
     paymentMethod: receiptData.paymentMethod || "",
-    date: receiptData.dateTime ? new Date(receiptData.dateTime).toLocaleDateString() : "",
-    time: receiptData.dateTime ? new Date(receiptData.dateTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "",
+    date: slipDate(receiptData.dateTime),
+    time: slipTime(receiptData.dateTime),
     customer: receiptData.customerName || "Walking customer",
   };
   const { topRows, groupedLines } = buildSalesReceiptGeneralLayout(customization, generalContent);
 
   const productCellValue = (item, key) => {
     if (key === "productName") return wrapSalesReceiptText(item.name || "-");
-    if (key === "qty") return Number(item.qty || 0).toFixed(0);
+    if (key === "qty") return slipQty(item.qty);
     if (key === "mrp") return Number(item.rateWithTax || 0).toFixed(2);
     if (key === "rate") return Number(item.rate || 0).toFixed(2);
     if (key === "discount") return Number(item.discountAmount || 0).toFixed(2);
@@ -158,7 +181,7 @@ const buildThermalSaleReceiptHtml = (receiptData, customization) => {
 
   const returnCellValue = (item, key) => {
     if (key === "productName") return wrapSalesReceiptText(item.name || "-");
-    if (key === "qty") return Number(item.qty || 0).toFixed(0);
+    if (key === "qty") return slipQty(item.qty);
     if (key === "amount") return Number(item.amount || 0).toFixed(2);
     return "";
   };
@@ -192,7 +215,7 @@ const buildThermalSaleReceiptHtml = (receiptData, customization) => {
     receiptData.billCodeMarkup
     || (billBarcode ? buildReceiptCodeMarkupSync(billBarcode, customization, "bill") : "")
   );
-  const paymentQrMarkup = receiptData.paymentQrMarkup || "";
+  const paymentQrMarkup = paymentQrHtml(receiptData, customization);
 
   return `<!DOCTYPE html><html><head><title>POS Receipt #${escapeHtml(receiptData.billNo)}</title><style>
     @page { margin: 0; size: auto; }
@@ -300,6 +323,25 @@ const buildThermalSaleReceiptHtml = (receiptData, customization) => {
   </div></body></html>`;
 };
 
+/**
+ * What a GST invoice needs beside a plain bill: the business customer, the place of supply and the kind of GST. Null for
+ * a customer without a GSTIN buying within the state, whose bill prints as a plain one.
+ */
+const gstInvoiceDetails = (receiptData) => {
+  const customer = receiptData.customer;
+  if (!customer?.gstin && !receiptData.igst) return null;
+  // The city is kept as its Configuration number: without its name it is left out.
+  const city = /^\d+$/.test(String(customer?.city ?? "").trim()) ? "" : customer?.city;
+  return {
+    party: partyOf({ customer: customer && { ...customer, city }, customer_name: receiptData.customerName }),
+    igst: Boolean(receiptData.igst),
+    placeOfSupply: receiptData.placeOfSupply || "",
+  };
+};
+
+// Two decimals like the invoice's other figures, and a third only for a quantity that has one (0.125).
+const invoiceQty = (value) => (/\.\d{3}$/.test(slipQty(value)) ? slipQty(value) : Number(value || 0).toFixed(2));
+
 // Formal A4 GST tax invoice - a genuinely different layout from the thermal receipt (letterhead,
 // HSN/tax-rate columns, signature block), not the same narrow design just stretched wider. Used
 // automatically whenever the store's configured receipt width is A4 (see the dispatcher below).
@@ -311,12 +353,11 @@ const buildA4SaleInvoiceHtml = (receiptData, customization) => {
   const taxRows = buildSalesReceiptTaxRows(items);
   const hasDiscount = items.some((item) => toNum(item.discountAmount, 0) > 0);
 
-  const formattedDate = receiptData.dateTime
-    ? new Date(receiptData.dateTime).toLocaleDateString()
-    : new Date().toLocaleDateString();
-  const formattedTime = receiptData.dateTime
-    ? new Date(receiptData.dateTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    : new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const billedAt = receiptData.dateTime || new Date();
+  const formattedDate = slipDate(billedAt);
+  const formattedTime = slipTime(billedAt);
+  const gst = gstInvoiceDetails(receiptData);
+  const taxCells = (row) => (gst ? splitGst(row.taxAmount, gst.igst) : [["Tax Amt", row.taxAmount]]);
 
   const storeName = receiptData.storeName || "Store";
   const storeAddress = receiptData.storeAddress || "";
@@ -328,7 +369,7 @@ const buildA4SaleInvoiceHtml = (receiptData, customization) => {
       <td class="num">${index + 1}</td>
       <td>${escapeHtmlWithBreaks(String(item.name || "-").trim())}</td>
       <td>${escapeHtml(item.hsnCode || "-")}</td>
-      <td class="num">${Number(item.qty || 0).toFixed(2)}</td>
+      <td class="num">${invoiceQty(item.qty)}</td>
       <td class="num">${Number(item.rate || 0).toFixed(2)}</td>
       ${hasDiscount ? `<td class="num">${Number(item.discountAmount || 0).toFixed(2)}</td>` : ""}
       <td class="num">${Number(item.baseAmount || 0).toFixed(2)}</td>
@@ -343,7 +384,7 @@ const buildA4SaleInvoiceHtml = (receiptData, customization) => {
       <td>${escapeHtml(row.label)}</td>
       <td class="num">${Number(row.taxPerc || 0).toFixed(2)}%</td>
       <td class="num">${Number(row.baseAmount || 0).toFixed(2)}</td>
-      <td class="num">${Number(row.taxAmount || 0).toFixed(2)}</td>
+      ${taxCells(row).map(([, value]) => `<td class="num">${Number(value || 0).toFixed(2)}</td>`).join("")}
     </tr>
   `).join("");
 
@@ -352,7 +393,7 @@ const buildA4SaleInvoiceHtml = (receiptData, customization) => {
     receiptData.billCodeMarkup
     || (billBarcode ? buildReceiptCodeMarkupSync(billBarcode, customization, "bill") : "")
   );
-  const paymentQrMarkup = receiptData.paymentQrMarkup || "";
+  const paymentQrMarkup = paymentQrHtml(receiptData, customization);
 
   return `<!DOCTYPE html><html><head><title>Tax Invoice #${escapeHtml(receiptData.billNo)}</title><style>
     @page { size: A4; margin: 14mm; }
@@ -411,7 +452,10 @@ const buildA4SaleInvoiceHtml = (receiptData, customization) => {
         ${receiptData.counterName ? `<div><span class="label">Counter:</span> ${escapeHtml(receiptData.counterName)}</div>` : ""}
       </div>
       <div>
-        <div><span class="label">Billed To:</span> ${escapeHtml(receiptData.customerName || "Walking customer")}</div>
+        <div><span class="label">Billed To:</span> ${escapeHtml(gst?.party.name || receiptData.customerName || "Walking customer")}</div>${gst ? [
+          ["Address", gst.party.address], ["GSTIN", gst.party.gstin], ["Place of Supply", gst.placeOfSupply],
+        ].filter(([, value]) => value).map(([label, value]) => `
+        <div><span class="label">${label}:</span> ${escapeHtml(value)}</div>`).join("") : ""}
         <div><span class="label">Payment Mode:</span> ${escapeHtml(receiptData.paymentMethod || "-")}</div>
       </div>
     </div>
@@ -443,7 +487,7 @@ const buildA4SaleInvoiceHtml = (receiptData, customization) => {
       </div>
     </div>
     ${couponIssuedHtml(receiptData.couponsIssued)}
-    ${taxRowsHtml ? `<div class="tax-summary"><table class="tax-summary-table"><thead><tr><th>Tax</th><th class="num">Rate</th><th class="num">Taxable Amt</th><th class="num">Tax Amt</th></tr></thead><tbody>${taxRowsHtml}</tbody></table></div>` : ""}
+    ${taxRowsHtml ? `<div class="tax-summary"><table class="tax-summary-table"><thead><tr><th>Tax</th><th class="num">Rate</th><th class="num">Taxable Amt</th>${taxCells({}).map(([heading]) => `<th class="num">${heading}</th>`).join("")}</tr></thead><tbody>${taxRowsHtml}</tbody></table></div>` : ""}
     <div class="footer">
       <div class="terms">${escapeHtml(receiptData.message || DEFAULT_SALES_RECEIPT_MESSAGE)}</div>
       <div class="signature">
@@ -459,15 +503,9 @@ const buildA4SaleInvoiceHtml = (receiptData, customization) => {
 // Dispatches to the A4 tax-invoice layout when the store is configured for A4 paper, otherwise the
 // thermal receipt layout - every existing call site (live print, "Last Bill" reprint, PDF download)
 // picks up the right template automatically with no changes needed at the call site.
-/** Loyalty points on a bill (from the sale's `loyalty`): redeemed, earned and the balance after it. */
-const loyaltyRows = (loyalty) => (loyalty ? [
-  Number(loyalty.redeemed) > 0 && ["Points Redeemed", String(loyalty.redeemed)],
-  Number(loyalty.earned) > 0 && ["Points Earned", String(loyalty.earned)],
-  ["Points Balance", String(Number(loyalty.balance) || 0)],
-].filter(Boolean) : []);
-const rowsHtml = (rows) => rows.map(([label, value]) => `<div class="totals-row"><span>${escapeHtml(label)}</span><span>${escapeHtml(value)}</span></div>`).join("");
+const totalsRowsHtml = (rows) => rows.map(([label, value]) => `<div class="totals-row"><span>${escapeHtml(label)}</span><span>${escapeHtml(value)}</span></div>`).join("");
 
-export const loyaltyRowsHtml = (loyalty) => rowsHtml(loyaltyRows(loyalty));
+export const loyaltyRowsHtml = (loyalty) => totalsRowsHtml(loyaltyRows(loyalty));
 
 const VOUCHER_LABELS = { GIFT_VOUCHER: "Gift Voucher", CREDIT_NOTE: "Credit Note", COUPON: "Coupon" };
 
@@ -477,7 +515,7 @@ const voucherRows = (vouchers) => (Array.isArray(vouchers) ? vouchers : []).flat
   ...(used.kind === "COUPON" ? [] : [["Balance Left On It", Number(used.balance_after || 0).toFixed(2)]]),
 ]);
 
-export const voucherRowsHtml = (vouchers) => rowsHtml(voucherRows(vouchers));
+export const voucherRowsHtml = (vouchers) => totalsRowsHtml(voucherRows(vouchers));
 
 /** Coupons this bill earned: the number to show on a later bill, its value, last day and the smallest bill it can be used on. */
 export const couponIssuedHtml = (coupons, { divider = false } = {}) => {
@@ -502,6 +540,7 @@ export const saleBillDocument = (receiptData, customization) => {
   const amountRow = (label, value, kind) => ({ label, value: toNum(value, 0), kind });
   const optional = (label, value) => (toNum(value, 0) > 0 ? [amountRow(label, value)] : []);
   const returned = receiptData.returnItems || [];
+  const gst = gstInvoiceDetails(receiptData);
 
   return {
     title: "Tax Invoice", number: receiptData.billNo || "",
@@ -510,10 +549,12 @@ export const saleBillDocument = (receiptData, customization) => {
       name: receiptData.storeName || "Store", address: receiptData.storeAddress, phone: receiptData.storePhone, gstin: receiptData.storeGstNo,
       email: store.storeEmail, pan: store.storePan, state: store.storeState,
     },
-    partyLabel: "Bill To", party: { name: receiptData.customerName || "Walking customer" },
+    partyLabel: "Bill To",
+    party: { name: gst?.party.name || receiptData.customerName || "Walking customer", ...(gst && { address: gst.party.address, gstin: gst.party.gstin }) },
     details: [
       ["Time", at.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })],
       ["Cashier", receiptData.cashierName], ["Counter", receiptData.counterName], ["Payment Mode", receiptData.paymentMethod],
+      ...(gst ? [["Place of Supply", gst.placeOfSupply]] : []),
     ],
     lines: (receiptData.items || []).map((item) => ({
       name: String(item.name || "-").trim(), code: item.code, hsn: item.hsnCode, qty: item.qty, rate: item.rate, discount: item.discountAmount,
@@ -529,7 +570,8 @@ export const saleBillDocument = (receiptData, customization) => {
       ...[...loyaltyRows(receiptData.loyalty), ...voucherRows(receiptData.vouchers)].map(([label, value]) => ({ label, value })),
     ],
     taxRows: buildSalesReceiptTaxRows(receiptData.items || []).map((row) => ({
-      label: /\d/.test(row.label) ? row.label : `${row.label} ${toNum(row.taxPerc, 0)}%`, taxable: row.baseAmount, cells: [["GST", row.taxAmount]],
+      label: /\d/.test(row.label) ? row.label : `${row.label} ${toNum(row.taxPerc, 0)}%`, taxable: row.baseAmount,
+      cells: gst ? splitGst(row.taxAmount, gst.igst) : [["GST", row.taxAmount]],
     })),
     wordsAmount: toNum(receiptData.total, 0), savings: discount,
     returned: returned.length ? {
@@ -538,7 +580,7 @@ export const saleBillDocument = (receiptData, customization) => {
     } : null,
     couponHtml: couponIssuedHtml(receiptData.couponsIssued),
     message: receiptData.message || DEFAULT_SALES_RECEIPT_MESSAGE,
-    paymentQrHtml: receiptData.paymentQrMarkup || "",
+    paymentQrHtml: paymentQrHtml(receiptData, customization),
     codeHtml: wrapSvgMarkupAsImg(receiptData.billCodeMarkup || (billCode ? buildReceiptCodeMarkupSync(billCode, customization, "bill") : "")),
   };
 };
@@ -585,15 +627,15 @@ export const buildPosReturnReceiptHtml = (receiptData, customization) => {
     cashier: receiptData.cashierName || "Admin",
     counter: receiptData.counterName || "",
     paymentMethod: receiptData.paymentMethod || "",
-    date: receiptData.dateTime ? new Date(receiptData.dateTime).toLocaleDateString() : "",
-    time: receiptData.dateTime ? new Date(receiptData.dateTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "",
+    date: slipDate(receiptData.dateTime),
+    time: slipTime(receiptData.dateTime),
     customer: receiptData.customerName || "Walking customer",
   };
   const { topRows, groupedLines } = buildSalesReceiptGeneralLayout(customization, generalContent);
 
   const productCellValue = (item, key) => {
     if (key === "productName") return wrapSalesReceiptText(item.name || "-");
-    if (key === "qty") return Number(item.qty || 0).toFixed(0);
+    if (key === "qty") return slipQty(item.qty);
     if (key === "mrp") return Number(item.rateWithTax || 0).toFixed(2);
     if (key === "rate") return Number(item.rate || 0).toFixed(2);
     if (key === "discount") return Number(item.discountAmount || 0).toFixed(2);
@@ -720,9 +762,9 @@ export const buildPosReturnReceiptHtml = (receiptData, customization) => {
     <div class="line"></div>
     ${productColumns.length > 0 ? `<table class="receipt-table"><thead><tr>${productColumns.map((column) => `<th class="${column.key === "productName" ? "text-left" : "num"}">${escapeHtml(column.label)}</th>`).join("")}</tr></thead><tbody>${rowsHtml || `<tr><td colspan="${productColumns.length}" class="center">No items</td></tr>`}</tbody></table>` : ""}
     <div class="line"></div>
-    <div class="totals-row"><span>Bill Amount</span><span>${escapeHtml(Number(receiptData.billAmount || 0).toFixed(2))}</span></div>${customization?.showDiscountOnReceipt && !showDiscountColumn ? `<div class="totals-row"><span>Discount</span><span>${escapeHtml(Number(receiptData.discountAmount || 0).toFixed(2))}</span></div>` : ""}<div class="totals-row grand"><span>Net Amount</span><span>${escapeHtml(Number(receiptData.total || 0).toFixed(2))}</span></div>
+    <div class="totals-row"><span>Bill Amount</span><span>${escapeHtml(Number(receiptData.billAmount || 0).toFixed(2))}</span></div>${customization?.showDiscountOnReceipt && !showDiscountColumn ? `<div class="totals-row"><span>Discount</span><span>${escapeHtml(Number(receiptData.discountAmount || 0).toFixed(2))}</span></div>` : ""}<div class="totals-row grand"><span>Net Amount</span><span>${escapeHtml(Number(receiptData.total || 0).toFixed(2))}</span></div>${totalsRowsHtml(refundRows(receiptData))}
     ${taxRowsHtml ? `<div class="section-label">Tax Summary</div><table class="receipt-table"><thead><tr>${taxColumns.map((column) => `<th class="${column.key === "taxName" ? "text-left" : "num"}">${escapeHtml(column.label)}</th>`).join("")}</tr></thead><tbody>${taxRowsHtml}</tbody></table>` : ""}
-    ${receiptData.creditNote ? `<div class="line"></div><div class="section-label">Credit Note</div><div class="totals-row"><span>Number</span><span>${escapeHtml(receiptData.creditNote.display_number || receiptData.creditNote.number || "")}</span></div><div class="totals-row"><span>Value</span><span>${escapeHtml(Number(receiptData.creditNote.amount || 0).toFixed(2))}</span></div>${receiptData.creditNote.expires_on ? `<div class="totals-row"><span>Valid Until</span><span>${escapeHtml(receiptData.creditNote.expires_on)}</span></div>` : ""}` : ""}
+    ${receiptData.creditNote ? `<div class="line"></div><div class="section-label">Credit Note</div>${totalsRowsHtml(creditNoteRows(receiptData.creditNote))}` : ""}
     ${barcodeMarkup ? `<div class="line"></div><div class="barcode-wrap">${barcodeMarkup}</div>` : ""}
     <div class="line"></div>
     <div class="thanks">${escapeHtml(receiptData.message || DEFAULT_SALES_RECEIPT_MESSAGE)}</div>

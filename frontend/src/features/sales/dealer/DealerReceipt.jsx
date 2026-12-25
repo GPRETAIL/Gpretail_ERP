@@ -41,7 +41,7 @@ export default function DealerReceipt() {
 
   const loadDealers = useCallback(async () => {
     try {
-      const res = await api.get("/dealer-receipts/dealers");
+      const res = await api.get("/dealer-receipts/dealers", { params: { with_credit: 1 } });
       const list = res.data?.data || [];
       setDealers(list);
       const wanted = Number(params.get("customer_id") || 0);
@@ -174,7 +174,7 @@ export default function DealerReceipt() {
         <Box sx={{ p: { xs: 1, md: 2 }, display: "flex", flexDirection: "column", gap: 2 }}>
           <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "2fr 1fr 1fr" } }}>
             <Autocomplete size="small" options={dealers} value={dealer} onChange={(_e, value) => { setDealer(value); setForm((f) => ({ ...f, amount: "" })); }}
-              getOptionLabel={(d) => `${d.customer_name} — due ₹${money(d.due)} (${d.invoices} invoice${d.invoices === 1 ? "" : "s"})`}
+              getOptionLabel={(d) => d.credit > 0 ? `${d.customer_name}: credit ₹${money(d.credit)}, nothing due` : `${d.customer_name}: due ₹${money(d.due)} (${d.invoices} invoice${d.invoices === 1 ? "" : "s"})`}
               isOptionEqualToValue={(a, b) => a.customer_id === b.customer_id}
               renderInput={(p) => <TextField {...p} label="Dealer" placeholder={dealers.length ? "Choose a dealer with dues" : "No dealer owes anything"} />} />
             <TextField size="small" type="date" label="Receipt date" value={form.receipt_date} onChange={(e) => setForm((f) => ({ ...f, receipt_date: e.target.value }))} slotProps={{ inputLabel: { shrink: true } }} />
@@ -193,11 +193,14 @@ export default function DealerReceipt() {
             <TextField size="small" label="Notes" value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} slotProps={{ htmlInput: { maxLength: 500 } }} sx={{ gridColumn: { md: "1 / -1" } }} />
           </Box>
 
+          {dealer?.credit > 0 && (
+            <Typography variant="body2">This dealer owes nothing and has ₹{money(dealer.credit)} credit from returned goods or a cancelled invoice. It is taken off their next invoice.</Typography>
+          )}
           {dealer && (
             <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, overflowX: "auto", bgcolor: "background.paper" }}>
               <Table size="small" aria-label="Open invoices">
                 <TableHead>
-                  <TableRow><TableCell>Invoice</TableCell><TableCell>Date</TableCell><TableCell align="right">Total</TableCell><TableCell align="right">Paid</TableCell><TableCell align="right">Returned</TableCell><TableCell align="right">Balance</TableCell><TableCell align="right">Pay now</TableCell></TableRow>
+                  <TableRow><TableCell>Invoice</TableCell><TableCell>Date</TableCell><TableCell align="right">Total</TableCell><TableCell align="right">Paid</TableCell><TableCell align="right">Returned</TableCell><TableCell align="right">Credit used</TableCell><TableCell align="right">Balance</TableCell><TableCell align="right">Pay now</TableCell></TableRow>
                 </TableHead>
                 <TableBody>
                   {invoices.map((inv) => (
@@ -207,6 +210,7 @@ export default function DealerReceipt() {
                       <TableCell align="right">{money(inv.total)}</TableCell>
                       <TableCell align="right">{money(inv.paid_now + inv.received)}</TableCell>
                       <TableCell align="right">{money(inv.returned)}</TableCell>
+                      <TableCell align="right">{money(inv.credit_used)}</TableCell>
                       <TableCell align="right"><b>{money(inv.balance)}</b></TableCell>
                       <TableCell align="right">
                         <TextField size="small" type="number" value={split[inv.id] ?? ""} onChange={(e) => setSplit((s) => ({ ...s, [inv.id]: e.target.value }))}

@@ -12,39 +12,8 @@ import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 import ExportBottomSheet from "@/shared/components/ExportBottomSheet";
-import UploadImportButton from "@/shared/components/UploadImportButton";
 import { Box, Stack, IconButton, Button } from "@mui/material";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
-
-const INVENTORY_ENTRY_IMPORT_CONFIG = {
-  aliases: {
-    companyid: "company_id", company: "company_id", store: "company_id",
-    supplierid: "supplier_id", supplier: "supplier_id", suppliername: "supplier_name",
-    productid: "product_id", product: "product_id", productname: "product_name",
-    brandid: "brand_id", brand: "brand_id", brandname: "brand_name",
-    hsncode: "hsn_code", hsn: "hsn_code",
-    taxid: "tax_id", tax: "tax_id",
-    buyingprice: "buying_price", cost: "buying_price",
-    ptax: "p_tax",
-    discount: "discount",
-    itemvalue: "item_value",
-    total: "total",
-    purchaseorder: "purchase_order",
-    serialno: "serial_no",
-    batchexpiry: "batch_expiry",
-    itemname: "item_name",
-    weight: "weight",
-    wastage: "wastage",
-    workingcharge: "working_charge",
-  },
-  required: ["product_name"],
-  sampleFileName: "inventory_entry_sample.xlsx",
-  sampleHeaders: [
-    "company", "supplier_name", "product_name", "brand_name", "hsn_code",
-    "buying_price", "p_tax", "discount", "item_value", "total",
-    "purchase_order", "serial_no", "batch_expiry", "item_name", "weight", "wastage", "working_charge",
-  ],
-};
 
 const InventoryEntrySearch = () => {
   const navigate = useNavigate();
@@ -85,7 +54,7 @@ const InventoryEntrySearch = () => {
       {
         key: "tax",
         label: "Tax",
-        valueGetter: (row) => (row.tax ? `${row.tax.name} ${row.tax.tax_percentage}%` : "-"),
+        valueGetter: (row) => (row.tax ? `${row.tax.name} ${Number(row.tax.rate || 0)}%` : "-"),
       },
       {
         key: "item_value",
@@ -178,11 +147,6 @@ const InventoryEntrySearch = () => {
         </>}
         actions={<>
           <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-          <UploadImportButton
-            endpoint="/inventory-entries/bulk"
-            fieldConfig={INVENTORY_ENTRY_IMPORT_CONFIG}
-            onDone={() => fetchEntries({ pageOverride: 1 })}
-          />
           <ExportBottomSheet
             columns={columns}
             rows={results}

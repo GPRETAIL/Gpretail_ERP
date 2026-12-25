@@ -48,10 +48,6 @@ export default function CrmSegmentationBreakdown({ segmentation = {}, performanc
 
       <Box sx={{ borderTop: "1px solid", borderColor: "divider", pt: 1.5 }}>
         <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
-          <Typography sx={{ fontSize: 12, fontWeight: 600, color: "text.secondary" }}>On-Time Delivery Rate</Typography>
-          <Typography sx={{ fontSize: 12, fontWeight: 600, color: "success.main" }}>{performance.on_time_delivery_rate || "-"}</Typography>
-        </Stack>
-        <Stack direction="row" sx={{ mt: 0.5, alignItems: "center", justifyContent: "space-between" }}>
           <Typography sx={{ fontSize: 12, color: "text.secondary" }}>Customer Retention</Typography>
           <Typography sx={{ fontSize: 12, color: "text.secondary" }}>{performance.customer_retention_rate || "-"}</Typography>
         </Stack>

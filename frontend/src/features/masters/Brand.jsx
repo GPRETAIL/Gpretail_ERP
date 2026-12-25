@@ -6,7 +6,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Pencil, PlusCircle, Save, Search, Trash2 } from "lucide-react";
 import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
-import { Box, Stack, Card, Typography, Button, Table, TableBody, TableRow, TableCell, IconButton, alpha } from "@mui/material";
+import { Box, Stack, Card, Typography, Button, Table, TableBody, TableRow, TableCell, IconButton } from "@mui/material";
 import api from "@/shared/api/apiClient";
 import fetchAllRows from "@/shared/api/fetchAllRows";
 import { apiErrorMessage } from "@/shared/api/apiErrorMessage";
@@ -14,6 +14,7 @@ import FilterableDataTable from "@/shared/components/FilterableDataTable";
 import { createGroupFetchers } from "@/shared/utils/serverGrouping";
 import ExportBottomSheet from "@/shared/components/ExportBottomSheet";
 import UploadImportButton from "@/shared/components/UploadImportButton";
+import { deleteManyQuestion, deleteQuestion, deleteRecords } from "@/shared/utils/deleteRecords";
 import ConfirmDialog from "@/shared/components/ConfirmDialog";
 import PageHeader from "@/shared/components/PageHeader";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
@@ -38,7 +39,7 @@ const buildActiveColumnFilters = (filters = {}) =>
     }));
 
 // Matches config('pagination.resources.brands.groupable_columns') on the backend.
-const { onFetchGroupSummaries: fetchBrandGroupSummaries, onFetchGroupRows: fetchBrandGroupRows } =
+const { onFetchGroupSummaries: fetchBrandGroupSummaries, onFetchGroupRows: fetchBrandGroupRows, onFetchAllRows: fetchEveryBrand } =
   createGroupFetchers("/brands", { is_active: "is_active" }, buildActiveColumnFilters);
 
 const BRAND_IMPORT_CONFIG = {
@@ -238,7 +239,7 @@ const Brand = ({ initialCreate = false }) => {
     enabled: showSearchPage,
     onError: (err) => toast.error(err.response?.data?.message || "Failed to load brand records"),
   });
-  const { rows: searchResults, setRows: setSearchResults, loading: searchLoading, page, setPage, limit, setLimit, pagination, rawPagination } = grid;
+  const { rows: searchResults, loading: searchLoading, page, setPage, limit, setLimit, pagination, rawPagination } = grid;
   const fetchBrands = grid.refresh;
   const handleBrandsNextCursor = grid.navigateCursor;
   const handleBrandsPreviousCursor = grid.navigateCursor;
@@ -294,15 +295,9 @@ const Brand = ({ initialCreate = false }) => {
   };
 
   const handleDeleteConfirmed = async () => {
-    const { id, name: delName } = confirm;
+    const { id } = confirm;
     setConfirm({ open: false, id: null, name: "" });
-    try {
-      await api.delete(`/brands/${id}`);
-      toast.success(`"${delName}" deleted successfully`);
-      setSearchResults((prev) => prev.filter((r) => r.id !== id));
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to delete brand");
-    }
+    if (await deleteRecords([{ url: `/brands/${id}` }])) fetchBrands();
   };
 
   const handleBulkDelete = (keys) => {
@@ -312,14 +307,8 @@ const Brand = ({ initialCreate = false }) => {
   const handleBulkDeleteConfirmed = async () => {
     const { keys } = bulkConfirm;
     setBulkConfirm({ open: false, keys: [] });
-    try {
-      await Promise.all(keys.map((id) => api.delete(`/brands/${id}`)));
-      toast.success(`${keys.length} record(s) deleted`);
-      setSelectedRows([]);
-      fetchBrands();
-    } catch {
-      toast.error("Failed to delete some records");
-    }
+    if (await deleteRecords(keys.map((id) => ({ url: `/brands/${id}` })))) setSelectedRows([]);
+    fetchBrands();
   };
 
   const brandTableColumns = [
@@ -358,13 +347,13 @@ const Brand = ({ initialCreate = false }) => {
     <Box sx={{ height: "100%", display: "flex", flexDirection: "column", bgcolor: "background.default", color: "text.primary" }}>
       <ConfirmDialog
         open={confirm.open}
-        message={`Are you sure you want to delete brand "${confirm.name}"? This action cannot be undone.`}
+        message={deleteQuestion(confirm.name)}
         onConfirm={handleDeleteConfirmed}
         onCancel={() => setConfirm({ open: false, id: null, name: "" })}
       />
       <ConfirmDialog
         open={bulkConfirm.open}
-        message={`Are you sure you want to delete ${bulkConfirm.keys.length} selected record(s)? This action cannot be undone.`}
+        message={deleteManyQuestion(bulkConfirm.keys.length)}
         onConfirm={handleBulkDeleteConfirmed}
         onCancel={() => setBulkConfirm({ open: false, keys: [] })}
       />
@@ -501,35 +490,6 @@ const Brand = ({ initialCreate = false }) => {
                   onChange={(e) => (e.target.name === "discountType" ? setDiscountType : setDiscountValue)(e.target.value)}
                 />
 
-                <Stack direction="row" sx={{ alignItems: "center" }}>
-                  <Typography component="label" sx={{ width: "40%", fontSize: TYPE.label, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5 }}>
-                    Logo
-                  </Typography>
-                  <Stack direction="row" sx={{ flex: 1, alignItems: "center", gap: 1 }}>
-                    <Typography
-                      component="label"
-                      htmlFor="logoUpload"
-                      sx={{ cursor: "pointer", px: 1.5, py: 0.75, bgcolor: (theme) => alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.24 : 0.12), border: 1, borderColor: (theme) => alpha(theme.palette.primary.main, 0.4), borderRadius: "3.5px", color: "primary.main", fontSize: 12.25, "&:hover": { bgcolor: (theme) => alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.32 : 0.2) } }}
-                    >
-                      📁 Choose Image
-                    </Typography>
-                    <Box
-                      component="input"
-                      id="logoUpload"
-                      type="file"
-                      accept="image/*"
-                      sx={{ display: "none" }}
-                      onChange={(e) => {
-                        if (e.target.files && e.target.files[0]) {
-                          const file = e.target.files[0];
-                          console.log("Selected file:", file.name);
-                        }
-                      }}
-                    />
-                    <Typography component="span" sx={{ fontSize: TYPE.small, color: "text.secondary", fontStyle: "italic" }}>No file selected</Typography>
-                  </Stack>
-                </Stack>
-
                 <CheckboxInput
                   label="Active"
                   name="isActive"
@@ -635,6 +595,7 @@ const Brand = ({ initialCreate = false }) => {
               onPreviousCursor={handleBrandsPreviousCursor}
               onFetchGroupSummaries={fetchBrandGroupSummaries}
               onFetchGroupRows={fetchBrandGroupRows}
+              onExportRows={fetchEveryBrand}
               onLimitChange={(value) => {
                 setLimit(value);
                 setPage(1);

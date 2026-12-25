@@ -281,14 +281,14 @@ main > .p-6 {
   display: flex;
   align-items: center;
   padding: 4px 12px;
-  background: #3b82f6;
+  background: #2563eb;
   color: #fff;
   border: none;
   border-radius: var(--erp-control-radius, 0.5rem);
   font-size: 12px;
 }
 .fdt-search-btn:hover:not(:disabled) {
-  background: #2563eb;
+  background: #1d4ed8;
 }
 .fdt-search-btn:disabled {
   opacity: 0.5;
@@ -965,4 +965,9 @@ main > .p-6 {
   html[data-text-size] :is(.pos-sale-page, .pos-billing) :is(td, th, .MuiTableCell-root) { font-size: var(--erp-font-pos-row) !important; }
   html[data-text-size] :is(.pos-sale-page, .pos-billing) .MuiButton-root { font-size: var(--erp-font-pos-button) !important; min-height: 44px; }
   html[data-text-size] :is(.pos-sale-page, .pos-billing) { font-variant-numeric: tabular-nums; }
+}
+
+/* The browser's own parts (calendar icon in a date box, scrollbars) follow the dark theme too. */
+:root.dark {
+  color-scheme: dark;
 }

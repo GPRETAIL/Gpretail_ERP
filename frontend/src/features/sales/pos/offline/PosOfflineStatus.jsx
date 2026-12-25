@@ -65,14 +65,14 @@ export default function PosOfflineStatus({ offline, pack, bills, pending, attent
                       <TableRow key={bill.checkoutKey}>
                         <TableCell>
                           {bill.sale?.bill_no}
-                          {bill.savedBillNo && bill.savedBillNo !== bill.sale?.bill_no ? <Typography variant="caption" display="block" color="text.secondary">Saved as {bill.savedBillNo}</Typography> : null}
+                          {bill.savedBillNo && bill.savedBillNo !== bill.sale?.bill_no ? <Typography variant="caption" component="div" color="text.secondary">Saved as {bill.savedBillNo}</Typography> : null}
                         </TableCell>
                         <TableCell>{time(bill.createdAt)}</TableCell>
                         <TableCell align="right">{money(bill.sale?.grand_total)}</TableCell>
                         <TableCell>
                           <Chip size="small" color={STATUS[bill.status]?.color} label={STATUS[bill.status]?.label || bill.status} />
-                          {bill.error ? <Typography variant="caption" display="block" color="error.main" sx={{ maxWidth: 280 }}>{bill.error}</Typography> : null}
-                          {bill.review ? <Typography variant="caption" display="block" color="text.secondary">Listed for a manager to check</Typography> : null}
+                          {bill.error ? <Typography variant="caption" component="div" color="error.main" sx={{ maxWidth: 280 }}>{bill.error}</Typography> : null}
+                          {bill.review ? <Typography variant="caption" component="div" color="text.secondary">Listed for a manager to check</Typography> : null}
                         </TableCell>
                         <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
                           <Button size="small" onClick={() => onReprint(bill)}>Reprint</Button>

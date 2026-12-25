@@ -1,3 +1,5 @@
+import { saleInvoiceDetails } from "./slipValues";
+import { savedRefundParts } from "@/features/sales/pos/utils/returnRefund";
 import { fetchReceiptCompanyInfo, requireReceiptStoreName, getReceiptCompanyId } from "./receiptCompanyInfo";
 import { buildPosSaleReceiptHtml } from "./posReceiptHtml";
 import {
@@ -27,7 +29,7 @@ const WALKING_CUSTOMER_NAME = "Walking customer";
 // PosSale itself has no cash_amount/card_amount/upi_amount columns - the real tender
 // breakdown lives in its `payments` relation (each row's own `payment_mode`), same as
 // the desktop POS Sales page's own copy of this logic.
-const getSaleReceiptPaymentMethod = (sale = {}) => {
+export const getSaleReceiptPaymentMethod = (sale = {}) => {
   const payments = Array.isArray(sale?.payments) ? sale.payments : [];
   if (payments.length > 0) {
     const modes = [...new Set(payments.map((p) => String(p.payment_mode || "").trim()).filter(Boolean))];
@@ -98,6 +100,14 @@ export const browserPrintHtml = (html, { copies = 1 } = {}) => {
   return true;
 };
 
+/** The goods given back on this bill (its applied return), as the receipt lists them. */
+export const receiptReturnItems = (savedReturn) => (savedReturn?.items || []).map((item) => ({
+  name: String(item.product?.name || item.product_name || item.productName || "-").trim(),
+  qty: Math.max(0, toNum(item.quantity ?? item.qty, 0)),
+  amount: Math.abs(toNum(item.subtotal ?? item.total ?? item.amount, 0)),
+  code: item.barcode?.barcode || item.product?.barcode || "",
+}));
+
 /**
  * Builds the same receiptData shape the desktop POS Sales page's printSaleReceipt()
  * builds, but from only the saved-sale API response plus caller-supplied context --
@@ -115,6 +125,10 @@ export const buildSimplePosSaleReceiptData = async (
   const storeName =
     requireReceiptStoreName(companyInfo);
   const grandTotal = round2(toNum(savedSale?.grand_total, 0));
+
+  // Goods given back on this bill: their value pays for it, and what is over goes back to the customer.
+  const appliedReturn = savedSale?.applied_return || null;
+  const returnCredit = round2(Math.abs(toNum(appliedReturn?.total_refund, 0)));
 
   const receiptItems = items.map((item) => {
     const qty = Math.max(0, toNum(item.quantity, 0));
@@ -147,6 +161,7 @@ export const buildSimplePosSaleReceiptData = async (
     storePhone: companyInfo?.storePhone || "",
     storeGstNo: companyInfo?.storeGstNo || "",
     storeDetails: companyInfo,
+    ...saleInvoiceDetails(savedSale),
     billNo: displayBillNo,
     billBarcode: displayBillNo,
     dateTime: savedSale?.sale_date || new Date().toISOString(),
@@ -158,14 +173,14 @@ export const buildSimplePosSaleReceiptData = async (
     billAmount: round2(toNum(savedSale?.subtotal, 0) + Math.max(0, toNum(savedSale?.discount_amount, 0))),
     discountAmount: Math.max(0, toNum(savedSale?.discount_amount, 0)),
     taxAmount: round2(toNum(savedSale?.tax_amount, 0)),
-    returnAdjustment: 0,
-    refundAmount: 0,
-    appliedReturnNo: savedSale?.applied_return_no || "",
-    returnItems: [],
+    returnAdjustment: returnCredit > 0 ? -returnCredit : 0,
+    refundAmount: round2(Math.max(0, returnCredit - grandTotal)),
+    appliedReturnNo: appliedReturn ? getPosReturnBarcodeValue(appliedReturn.display_return_no || appliedReturn.id) : savedSale?.applied_return_no || "",
+    returnItems: receiptReturnItems(appliedReturn),
     total: grandTotal,
     paidAmount: Math.max(0, toNum(savedSale?.paid_amount, 0)),
     receivedAmount: Math.max(0, toNum(savedSale?.paid_amount, 0)),
-    balanceAmount: 0,
+    balanceAmount: round2(Math.max(0, grandTotal - toNum(savedSale?.paid_amount, 0) - returnCredit)), // still owed (a credit bill)
     changeAmount: Math.max(0, toNum(savedSale?.change_amount, 0)),
     paymentMethod: getSaleReceiptPaymentMethod(savedSale),
     generalTaxVisible: Boolean(receiptCustomization?.generalFields?.tax?.visible),
@@ -203,11 +218,13 @@ export const buildSimplePosReturnReceiptData = async (savedReturn, { cashierName
     return {
       name: String(item.product?.name || "-").trim(), qty, rate, taxPerc: Math.max(0, toNum(item.tax_rate, 0)),
       taxName: item.tax_name || "", taxType: item.tax_type || "", baseAmount: round2(amount - taxAmount), taxAmount,
-      discountAmount, amount, code: item.product?.barcode || "",
+      discountAmount, amount, code: item.barcode?.barcode || item.product?.barcode || "",
     };
   });
   const discount = round2(items.reduce((sum, item) => sum + item.discountAmount, 0));
   const net = round2(-Math.abs(toNum(savedReturn?.total_refund, 0)));
+  // Goods of a bill that was not fully paid come off what the customer still owes first; only the rest is paid back.
+  const { offDue, payBack } = savedRefundParts(savedReturn);
   const fields = receiptCustomization?.generalFields || {};
 
   return {
@@ -224,7 +241,10 @@ export const buildSimplePosReturnReceiptData = async (savedReturn, { cashierName
     items,
     billAmount: round2(net - discount), discountAmount: discount,
     taxAmount: round2(items.reduce((sum, item) => sum + item.taxAmount, 0)),
-    total: net, paidAmount: 0, receivedAmount: 0, balanceAmount: 0, paymentMethod: "Return",
+    total: net, paidAmount: 0, receivedAmount: 0, balanceAmount: 0,
+    paymentMethod: savedReturn?.credit_note ? "Credit note" : offDue > 0 && payBack === 0 ? "Off bill balance" : "Return",
+    creditNote: savedReturn?.credit_note || null,
+    dueAdjusted: offDue, refundPaid: payBack,
     generalTaxVisible: Boolean(fields.tax?.visible), generalPaidVisible: Boolean(fields.paid?.visible),
     generalReceivedVisible: Boolean(fields.receivedAmount?.visible), generalBalanceVisible: Boolean(fields.balanceAmt?.visible),
     generalYouSavedVisible: Boolean(fields.youSaved?.visible),

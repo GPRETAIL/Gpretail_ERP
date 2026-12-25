@@ -12,7 +12,6 @@ const BREAKDOWN_COLORS = {
   payments_made: "emerald",
   purchases: "purple",
   credit_sales: "amber",
-  refunds_due: "slate",
 };
 
 // red/blue/emerald/amber map onto real theme tokens; purple is a decorative, non-semantic accent

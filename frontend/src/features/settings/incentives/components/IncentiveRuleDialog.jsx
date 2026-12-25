@@ -156,7 +156,7 @@ export default function IncentiveRuleDialog({ open, type, rule, options, onClose
 
           {multi("Only these salespeople (blank = everyone)", (options.employees || []).map((e) => ({ id: e.id, name: `${e.name}${e.code ? ` (${e.code})` : ""}` })),
             form.employee_ids, (ids) => set({ employee_ids: ids }))}
-          {multi("Only these HR sections (blank = all)", (options.departments || []).map((d) => ({ id: d.id, name: d.name })),
+          {multi("Only these HR departments (blank = all)", (options.departments || []).map((d) => ({ id: d.id, name: d.name })),
             form.department_ids, (ids) => set({ department_ids: ids }))}
 
           <Stack direction="row" spacing={1.5}>

@@ -195,6 +195,7 @@ export const PrintProvider = ({ children }) => {
     setJobs((prev) => prev.map((j) => (j.id === jobId ? { ...j, ...patch } : j)));
   }, []);
 
+  // A job that failed stays, with its Retry button, until it is retried or cleared.
   const cleanupJobs = useCallback(() => {
     const cutoff = Date.now() - 8000;
     setJobs((prev) =>
@@ -202,6 +203,7 @@ export const PrintProvider = ({ children }) => {
         (j) =>
           j.status === STATUS.QUEUED ||
           j.status === STATUS.PRINTING ||
+          j.status === STATUS.FAILED ||
           j.createdAt > cutoff
       )
     );
@@ -472,6 +474,7 @@ export const PrintProvider = ({ children }) => {
     const job = jobs.find((j) => j.id === jobId);
     if (!job) return;
     if (!window.confirm("Check the printer first: this job may already have printed. Print another copy?")) return;
+    setJobs((prev) => prev.filter((j) => j.id !== jobId)); // the new job takes its place
     enqueue({
       html: job.html,
       receiptData: job.receiptData,

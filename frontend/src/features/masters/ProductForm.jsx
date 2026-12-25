@@ -14,6 +14,8 @@ import {
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import api from "@/shared/api/apiClient";
+import optionsWith, { isSwitchedOff } from "@/shared/utils/optionsWith";
+import fetchAllRows from "@/shared/api/fetchAllRows";
 import PageHeader from "@/shared/components/PageHeader";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
 
@@ -34,6 +36,7 @@ const buildProductPayload = (formData, attributes) => ({
   sales_tax_id: formData.salesTax || null,
   purchase_tax_id: formData.purchaseTax || null,
   size_group_id: formData.sizeGroup || null,
+  barcode: formData.barcode || null,
   barcode_id: formData.barcodeID || null,
   hsn: formData.hsn,
   type: formData.type,
@@ -132,6 +135,8 @@ const initialFormData = {
   isCoreValue: "",
   excludeReward: false, // Changed to simple boolean
   sizeGroup: "",
+  brand: "",
+  barcode: "",
   barcodeID: "",
   autoPO: false,
   autoPOValue: "",
@@ -211,8 +216,21 @@ const uomOptions = [
   { label: "LTR - Litres", value: "LTR" },
   { label: "NOS - Numbers", value: "NOS" },
 ];
-// A saved unit outside the list still shows (and stays) selected.
-const uomOptionsFor = (value) => (value && !uomOptions.some((option) => option.value === value) ? [...uomOptions, { label: value, value }] : uomOptions);
+const EMPTY_LISTS = { brands: [], sizeGroups: [], productGroups: [], barcodeIds: [], companyTypes: [], sections: [], dumpingGroups: [], dailyPriceGroups: [], coreGroups: [] };
+const byId = (row) => ({ label: row.name, value: row.id, off: isSwitchedOff(row) });
+const byName = (row) => ({ label: row.name, value: row.name, off: isSwitchedOff(row) });
+// The lists the form offers, each with every choice. Most are kept in Product Attributes (its "SECTION" type is saved as division).
+const LIST_SOURCES = {
+  brands: ["/brands", byId],
+  sizeGroups: ["/size-groups", (group) => ({ label: group.group_name, value: group.id, off: isSwitchedOff(group) })],
+  productGroups: ["/attributes/productgroups", byId],
+  barcodeIds: ["/attributes/barcodeid", byId],
+  companyTypes: ["/attributes/companytype", byName],
+  sections: ["/attributes/division", byName],
+  dumpingGroups: ["/attributes/dumpinggroup", byName],
+  dailyPriceGroups: ["/attributes/dailypricegroup", byName],
+  coreGroups: ["/attributes/coreproductgroup", byName],
+};
 // typeOptions removed — now loaded dynamically from companytype attribute
 const sellingModeOptions = [
   { label: "Piece", value: "Piece" },
@@ -254,33 +272,13 @@ const ProductForm = () => {
       return [];
     }
   };
-  const [productGroupOptions, setProductGroupOptions] = useState([]);
-  const [sizeGroupOptions, setSizeGroupOptions] = useState([]);
-  const [barcodeIdOptions, setBarcodeIdOptions] = useState([]);
-  const [companyTypeOptions, setCompanyTypeOptions] = useState([]);
+  const [lists, setLists] = useState(EMPTY_LISTS);
 
   useEffect(() => {
     // Each list loads on its own: a list this user may not open (sizes, attributes) must not empty the others, taxes included.
-    const loadDropdowns = async () => {
-      const rows = (res) => (Array.isArray(res?.data?.data) ? res.data.data : res?.data?.data?.data || []);
-      const [taxRes, sizeGrpRes, productGrpRes, barcodeRes, companyTypeRes] = await Promise.allSettled([
-        api.get("/taxes"),
-        api.get("/size-groups"),
-        api.get("/attributes/productgroups"),
-        api.get("/attributes/barcodeid"),
-        api.get("/attributes/companytype"),
-      ]);
-      const loaded = (result) => (result.status === "fulfilled" ? rows(result.value) : []);
-      [taxRes, sizeGrpRes, productGrpRes, barcodeRes, companyTypeRes].forEach((result) => {
-        if (result.status === "rejected") console.error("Failed to load a product form list", result.reason);
-      });
-      setTaxOptions(loaded(taxRes).map(mapTaxOption));
-      setSizeGroupOptions(loaded(sizeGrpRes).map((g) => ({ label: g.group_name, value: g.id })));
-      setProductGroupOptions(loaded(productGrpRes).map((a) => ({ label: a.name, value: a.id })));
-      setBarcodeIdOptions(loaded(barcodeRes).map((a) => ({ label: a.name, value: a.id })));
-      setCompanyTypeOptions(loaded(companyTypeRes).map((a) => ({ label: a.name, value: a.name })));
-    };
-    loadDropdowns();
+    const load = (url, use) => fetchAllRows(url).then(use).catch((err) => console.error("Failed to load a product form list", err));
+    load("/taxes", (rows) => setTaxOptions(rows.map(mapTaxOption)));
+    Object.entries(LIST_SOURCES).forEach(([key, [url, toOption]]) => load(url, (rows) => setLists((prev) => ({ ...prev, [key]: rows.map(toOption) }))));
   }, []);
 
   // Load product data when editing
@@ -324,6 +322,8 @@ const ProductForm = () => {
           isCoreValue: p.is_core_value || "",
           excludeReward: p.exclude_reward || false,
           sizeGroup: p.size_group_id || "",
+          brand: p.brand_id || "",
+          barcode: p.barcode || "",
           barcodeID: p.barcode_id || "",
           autoPO: p.auto_po || false,
           autoPOValue: p.auto_po_value || "",
@@ -482,7 +482,14 @@ const ProductForm = () => {
                 name="productGroup"
                 value={formData.productGroup}
                 onChange={handleChange}
-                options={productGroupOptions}
+                options={optionsWith(lists.productGroups, formData.productGroup)}
+              />
+              <SelectInput
+                label="Brand"
+                name="brand"
+                value={formData.brand}
+                onChange={handleChange}
+                options={optionsWith(lists.brands, formData.brand)}
               />
               <TextInput
                 label="Code"
@@ -562,13 +569,14 @@ const ProductForm = () => {
                 name="uom"
                 value={formData.uom}
                 onChange={handleChange}
-                options={uomOptionsFor(formData.uom)}
+                options={optionsWith(uomOptions, formData.uom)}
               />
               <SelectInput
                 label="Section"
                 name="section"
                 value={formData.section}
                 onChange={handleChange}
+                options={optionsWith(lists.sections, formData.section)}
               />
             </Box>
             {/* --- Column 2: Middle --- */}
@@ -581,7 +589,7 @@ const ProductForm = () => {
                 name="type"
                 value={formData.type}
                 onChange={handleChange}
-                options={companyTypeOptions}
+                options={optionsWith(lists.companyTypes, formData.type)}
                 creatable
               />
               <TextInput
@@ -613,22 +621,31 @@ const ProductForm = () => {
                 checkValue={formData.dumping}
                 selectName="dumpingValue"
                 selectValue={formData.dumpingValue}
+                options={optionsWith(lists.dumpingGroups, formData.dumpingValue)}
                 onChange={handleChange}
               />
-              <CheckboxSelectInput
+              <CheckboxInput
                 label="Cess"
-                checkName="cess"
-                checkValue={formData.cess}
-                selectName="cessValue"
-                selectValue={formData.cessValue}
+                name="cess"
+                checked={formData.cess}
                 onChange={handleChange}
               />
+              {formData.cess && (
+                <TextInput
+                  label="Cess Value"
+                  name="cessValue"
+                  type="number"
+                  value={formData.cessValue}
+                  onChange={handleChange}
+                />
+              )}
               <CheckboxSelectInput
                 label="Daily Price"
                 checkName="dailyPrice"
                 checkValue={formData.dailyPrice}
                 selectName="dailyPriceValue"
                 selectValue={formData.dailyPriceValue}
+                options={optionsWith(lists.dailyPriceGroups, formData.dailyPriceValue)}
                 onChange={handleChange}
               />
               <CheckboxSelectInput
@@ -637,6 +654,7 @@ const ProductForm = () => {
                 checkValue={formData.isCore}
                 selectName="isCoreValue"
                 selectValue={formData.isCoreValue}
+                options={optionsWith(lists.coreGroups, formData.isCoreValue)}
                 onChange={handleChange}
               />
               <CheckboxInput
@@ -650,21 +668,25 @@ const ProductForm = () => {
                 name="sizeGroup"
                 value={formData.sizeGroup}
                 onChange={handleChange}
-                options={sizeGroupOptions}
+                options={optionsWith(lists.sizeGroups, formData.sizeGroup)}
+              />
+              <TextInput
+                label="Barcode"
+                name="barcode"
+                value={formData.barcode}
+                onChange={handleChange}
               />
               <SelectInput
                 label="Barcode ID"
                 name="barcodeID"
                 value={formData.barcodeID}
                 onChange={handleChange}
-                options={barcodeIdOptions}
+                options={optionsWith(lists.barcodeIds, formData.barcodeID)}
               />
-              <CheckboxSelectInput
+              <CheckboxInput
                 label="Auto PO"
-                checkName="autoPO"
-                checkValue={formData.autoPO}
-                selectName="autoPOValue"
-                selectValue={formData.autoPOValue}
+                name="autoPO"
+                checked={formData.autoPO}
                 onChange={handleChange}
               />
               <CheckboxInput

@@ -1,0 +1,834 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`A4 invoice in the store's design 1`] = `
+"<!doctype html><html><head><meta charset="utf-8"><title>Tax Invoice 261205-0001</title>
+<meta name="vx-page" content="{&quot;widthMm&quot;:210,&quot;heightMm&quot;:297,&quot;margins&quot;:{&quot;top&quot;:10,&quot;bottom&quot;:10,&quot;left&quot;:10,&quot;right&quot;:10},&quot;watermark&quot;:null}">
+<style>@page{size:210mm 297mm;margin:10mm 10mm 10mm 10mm}
+body{margin:0;background:#fff}
+.dz{font-family:Arial,'Nirmala UI',sans-serif;font-size:11.5px;line-height:1.4;color:#111827;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.dz *{box-sizing:border-box}
+.dz-cols{display:flex;justify-content:space-between;align-items:stretch}
+.dz-grow{flex:1 1 0;min-width:0}
+.dz-half{flex:1 1 0;min-width:0;padding:.7em .9em}
+.dz-side{border-left:1px solid #c5cad3}
+.dz-pad{padding:.6em .9em}
+.dz-top{border-top:1px solid #c5cad3}
+.dz-left{text-align:left}.dz-center{text-align:center}.dz-right{text-align:right}
+.dz-lines{white-space:pre-line}
+.dz-soft{color:#6b7280}
+.dz-inline span{display:inline-block;margin-right:1.2em}
+.dz-store{font-size:1.75em;font-weight:700;line-height:1.2;color:#2563eb}
+.dz-title{font-size:1.15em;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+.dz-label{font-size:.87em;font-weight:700;color:#4b5563;text-transform:uppercase;margin-bottom:.2em}
+.dz-party{font-size:1.12em;font-weight:700}
+.dz-pair{display:flex;justify-content:space-between;padding:.15em 0}
+.dz-pair span{color:#4b5563;padding-right:1em}
+.dz-pair b{text-align:right}
+.dz-box,.dz-frame{border:1px solid #c5cad3;margin-bottom:.7em}
+.dz-heavy{border:2px solid #2563eb;margin-bottom:.7em}
+.dz-round{border:1px solid #c5cad3;border-radius:6px;overflow:hidden;margin-bottom:.7em}
+.dz-frame .dz-title{padding:.35em;border-bottom:1px solid #c5cad3;color:#2563eb}
+.dz-tint{background:#2563eb14}
+.dz-strip{padding:.35em;border-bottom:1px solid #c5cad3;background:#ececec}
+.dz-grid .dz-pair{border-bottom:1px solid #c5cad3}.dz-grid .dz-pair:last-child{border-bottom:0}
+.dz-band{background:#2563eb;color:#fff;padding:.6em .9em}
+.dz-band .dz-store{color:#fff}
+.dz-rule{border-bottom:2px solid #111;padding-bottom:.6em;margin-bottom:.7em}
+.dz-hair{border-bottom:1px solid #d1d5db;padding-bottom:.7em;margin-bottom:.7em}
+.dz-hair .dz-side{border-left:0;min-width:32%}
+.dz-flag{border:1px solid #2563eb40;border-top:4px solid #2563eb;background:#2563eb0d;padding:.8em;margin-bottom:.7em}
+.dz-chip{display:inline-block;background:#2563eb;color:#fff;font-weight:700;font-size:.9em;letter-spacing:.04em;text-transform:uppercase;padding:.15em .7em;border-radius:3px;margin-bottom:.3em}
+.dz-card{background:#fff;border:1px solid #2563eb40;border-radius:3px;padding:.6em .8em;margin-left:1em}
+.dz-number{font-size:1.15em;font-weight:700;color:#2563eb}
+.dz-thirds>div{flex:1 1 0;min-width:0;padding:.6em .8em}.dz-thirds>div+div{border-left:1px solid #c5cad3}
+.dz-thirds .dz-store{font-size:1.2em}
+.dz-table{width:100%;border-collapse:collapse}
+.dz-table th{background:#2563eb1a;color:#2563eb;font-size:.9em;font-weight:700;padding:.45em .5em;border:1px solid #c5cad3;white-space:nowrap}
+.dz-table td{padding:.38em .5em;border:1px solid #c5cad3;vertical-align:top}
+.dz-table td.dz-right,.dz-table td.dz-center{white-space:nowrap}
+.dz-items{margin-bottom:.8em}
+.dz-items thead{display:table-header-group}
+.dz-table tr{break-inside:avoid}
+.dz-sum td{font-weight:700;background:#f3f4f6}
+.dz-after{align-items:flex-start}
+.dz-after>.dz-grow{padding-right:1.2em}
+.dz-block{margin-bottom:.8em;break-inside:avoid}
+.dz-totals{width:42%;min-width:16em;border:1px solid #c5cad3;padding:.5em .8em;break-inside:avoid}
+.dz-strong{font-weight:700}
+.dz-strong span{color:#111827}
+.dz-grand{font-size:1.2em;font-weight:700;margin:.3em -.5em;padding:.35em .5em;background:#2563eb;color:#fff}
+.dz-grand span{color:inherit}
+.dz-received{display:flex;justify-content:space-between;align-items:center;padding:.8em 1em;margin-bottom:.8em;background:#2563eb;color:#fff}
+.dz-received>div+div{text-align:right;max-width:55%}
+.dz-amount{font-size:1.8em;font-weight:700}
+.dz-end{align-items:flex-end;flex-wrap:wrap;margin-top:.6em;break-inside:avoid}
+.dz-sign{width:15em;text-align:center;margin-left:1.5em}
+.dz-sign div+div{margin-top:3.6em;border-top:1px solid #111;padding-top:.2em}
+.dz-qr{text-align:center;margin-left:1.5em}
+.dz-qr img,.dz-qr svg{width:90px!important;height:90px!important}
+.dz-code{text-align:center;margin-left:1.5em}
+.dz-code img[src^="data:image/svg"]{width:200px!important}
+.dz-foot{margin-top:.8em;padding-top:.3em;border-top:1px solid #d1d5db;text-align:center;font-size:.85em;color:#6b7280}
+.dz-coupon{max-width:24em}.dz-coupon .totals-row{display:flex;justify-content:space-between}.dz-coupon .section-label{font-weight:700}
+.dz-mark{position:fixed;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;pointer-events:none;overflow:hidden}
+.dz-mark div{transform:rotate(-30deg);font-size:60px;font-weight:700;color:#6b7280;text-align:center;text-transform:uppercase;line-height:1.1}</style></head>
+<body><div class="invoice"><div class="dz">
+<div class="dz-frame"><div class="dz-center dz-title dz-tint">Tax Invoice</div><div class="dz-cols"><div class="dz-half"><div class="dz-store">Coffee 1</div><div class="dz-lines">12 Bazaar St</div><div class="dz-inline"><span>Phone: 9876543210</span></div><div class="dz-inline"><span>GSTIN: <b>33AAAAA0000A1Z5</b></span></div></div><div class="dz-half dz-side"><div class="dz-pair"><span>No</span><b>261205-0001</b></div><div class="dz-pair"><span>Date</span><b>05 Dec 2026</b></div><div class="dz-pair"><span>Time</span><b>04:05 pm</b></div><div class="dz-pair"><span>Cashier</span><b>Asha</b></div><div class="dz-pair"><span>Counter</span><b>Till 1</b></div><div class="dz-pair"><span>Payment Mode</span><b>Cash</b></div></div></div></div>
+<div class="dz-box dz-pad"><div class="dz-label">Bill To</div><div class="dz-party">Ravi</div>
+
+</div>
+<table class="dz-table dz-items"><thead><tr><th class="dz-center">SN</th><th class="dz-left">Item</th><th class="dz-center">HSN/SAC</th><th class="dz-right">Qty</th><th class="dz-right">Rate</th><th class="dz-right">Disc</th><th class="dz-right">Taxable</th><th class="dz-right">GST %</th><th class="dz-right">GST</th><th class="dz-right">Amount</th></tr></thead>
+<tbody><tr><td class="dz-center">1</td><td class="dz-left"><b>Cotton Shirt Full Sleeve</b></td><td class="dz-center">6205</td><td class="dz-right">2</td><td class="dz-right">500.00</td><td class="dz-right">100.00</td><td class="dz-right">900.00</td><td class="dz-right">5%</td><td class="dz-right">45.00</td><td class="dz-right"><b>945.00</b></td></tr><tr><td class="dz-center">2</td><td class="dz-left"><b>Belt</b></td><td class="dz-center"></td><td class="dz-right">1</td><td class="dz-right">200.00</td><td class="dz-right"></td><td class="dz-right">200.00</td><td class="dz-right">18%</td><td class="dz-right">36.00</td><td class="dz-right"><b>236.00</b></td></tr>
+<tr class="dz-sum"><td class="dz-center"></td><td class="dz-left">Total</td><td class="dz-center"></td><td class="dz-right">3</td><td class="dz-right"></td><td class="dz-right">100.00</td><td class="dz-right">1,100.00</td><td class="dz-right"></td><td class="dz-right">81.00</td><td class="dz-right">1,181.00</td></tr></tbody></table>
+<div class="dz-cols dz-after"><div class="dz-grow"><div class="dz-block"><div class="dz-label">Amount in Words</div><b>Rupees One Thousand One Hundred Eighty One Only</b></div><div class="dz-block"><div class="dz-label">GST Summary</div><table class="dz-table">
+<thead><tr><th class="dz-left">GST</th><th class="dz-right">Taxable</th><th class="dz-right">GST</th></tr></thead>
+<tbody><tr><td class="dz-left">GST 18</td><td class="dz-right">200.00</td><td class="dz-right">36.00</td></tr><tr><td class="dz-left">GST 5</td><td class="dz-right">900.00</td><td class="dz-right">45.00</td></tr></tbody></table></div><div class="dz-block"><b>You saved ₹100.00.</b></div><div class="dz-block dz-lines">Thank you!</div></div><div class="dz-totals"><div class="dz-pair"><span>Subtotal</span><b>₹1,200.00</b></div><div class="dz-pair"><span>Discount</span><b>-₹100.00</b></div><div class="dz-pair"><span>Total GST</span><b>₹81.00</b></div><div class="dz-pair dz-grand"><span>Grand Total</span><b>₹1,181.00</b></div></div></div>
+<div class="dz-cols dz-end"><div class="dz-grow"></div>
+
+
+<div class="dz-sign"><div><b>For Coffee 1</b></div><div>Authorised Signatory</div></div></div>
+<div class="dz-foot">This is a computer-generated document.</div>
+
+</div></div></body></html>"
+`;
+
+exports[`A4 invoice of a customer without a GSTIN 1`] = `
+"<!DOCTYPE html><html><head><title>Tax Invoice #261205-0001</title><style>
+    @page { size: A4; margin: 14mm; }
+    * { box-sizing: border-box; }
+    body { font-family: Arial, Helvetica, sans-serif; margin: 0; padding: 0; color: #1f2937; background: #ffffff; font-size: 12px; }
+    .invoice { width: 100%; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #1f2937; padding-bottom: 12px; margin-bottom: 16px; }
+    .company-name { font-size: 21px; font-weight: 800; }
+    .company-meta { font-size: 11px; color: #4b5563; line-height: 1.6; margin-top: 4px; }
+    .invoice-title { text-align: right; }
+    .invoice-title h1 { font-size: 20px; letter-spacing: 0.08em; margin: 0; }
+    .invoice-title .inv-no { font-size: 13px; font-weight: 700; margin-top: 8px; }
+    .meta-grid { display: flex; justify-content: space-between; gap: 24px; font-size: 11.5px; margin-bottom: 16px; }
+    .meta-grid .label { color: #6b7280; }
+    .items-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+    .items-table th { background: #1f2937; color: #ffffff; font-size: 10px; text-transform: uppercase; letter-spacing: 0.03em; padding: 7px 6px; text-align: left; }
+    .items-table .num { text-align: right; }
+    .items-table td { padding: 6px; border-bottom: 1px solid #e5e7eb; font-size: 11px; vertical-align: top; }
+    .totals-wrap { display: flex; justify-content: flex-end; margin-bottom: 16px; }
+    .totals { width: 300px; font-size: 11.5px; }
+    .totals-row { display: flex; justify-content: space-between; padding: 3px 0; }
+    .grand { border-top: 2px solid #1f2937; margin-top: 4px; padding-top: 6px; font-size: 15px; font-weight: 800; }
+    .tax-summary { margin-bottom: 16px; }
+    .tax-summary-table { width: auto; min-width: 320px; border-collapse: collapse; font-size: 11px; }
+    .tax-summary-table th { background: #f3f4f6; padding: 5px 8px; text-align: left; }
+    .tax-summary-table td { padding: 5px 8px; border-bottom: 1px solid #e5e7eb; }
+    .footer { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 48px; }
+    .terms { font-size: 10px; color: #6b7280; max-width: 55%; line-height: 1.5; }
+    .signature { text-align: center; font-size: 11px; }
+    .sig-line { border-top: 1px solid #1f2937; width: 170px; margin-bottom: 4px; }
+    .qr-wrap { text-align: center; margin-top: 14px; }
+    .qr-wrap img { width: 90px; height: 90px; }
+    .qr-wrap svg { width: 90px; height: 90px; }
+    .center { text-align: center; }
+    /* The bill barcode image is full-width for 3" receipts; on A4 that made it fill a third of the page. */
+    .bill-barcode img { width: 240px !important; max-width: 100%; }
+  </style></head><body><div class="invoice">
+    <div class="header">
+      <div>
+        <div class="company-name">Coffee 1</div>
+        <div class="company-meta">
+          12 Bazaar St<br>
+          GSTIN: 33AAAAA0000A1Z5<br>
+          Contact: 9876543210
+        </div>
+      </div>
+      <div class="invoice-title">
+        <h1>TAX INVOICE</h1>
+        <div class="inv-no">261205-0001</div>
+      </div>
+    </div>
+    <div class="meta-grid">
+      <div>
+        <div><span class="label">Date:</span> 5/12/2026 &nbsp; <span class="label">Time:</span> 04:05 pm</div>
+        <div><span class="label">Cashier:</span> Asha</div>
+        <div><span class="label">Counter:</span> Till 1</div>
+      </div>
+      <div>
+        <div><span class="label">Billed To:</span> Ravi</div>
+        <div><span class="label">Payment Mode:</span> Cash</div>
+      </div>
+    </div>
+    <table class="items-table">
+      <thead><tr>
+        <th class="num">#</th>
+        <th>Product Description</th>
+        <th>HSN</th>
+        <th class="num">Qty</th>
+        <th class="num">Rate</th>
+        <th class="num">Discount</th>
+        <th class="num">Taxable Value</th>
+        <th class="num">GST %</th>
+        <th class="num">GST Amt</th>
+        <th class="num">Total</th>
+      </tr></thead>
+      <tbody>
+    <tr>
+      <td class="num">1</td>
+      <td>Cotton Shirt Full Sleeve</td>
+      <td>6205</td>
+      <td class="num">2.00</td>
+      <td class="num">500.00</td>
+      <td class="num">100.00</td>
+      <td class="num">900.00</td>
+      <td class="num">5.00%</td>
+      <td class="num">45.00</td>
+      <td class="num">945.00</td>
+    </tr>
+  
+    <tr>
+      <td class="num">2</td>
+      <td>Belt</td>
+      <td>-</td>
+      <td class="num">1.00</td>
+      <td class="num">200.00</td>
+      <td class="num">0.00</td>
+      <td class="num">200.00</td>
+      <td class="num">18.00%</td>
+      <td class="num">36.00</td>
+      <td class="num">236.00</td>
+    </tr>
+  </tbody>
+    </table>
+    <div class="totals-wrap">
+      <div class="totals">
+        <div class="totals-row"><span>Subtotal</span><span>1200.00</span></div>
+        <div class="totals-row"><span>Discount</span><span>-100.00</span></div>
+        <div class="totals-row"><span>Total GST</span><span>81.00</span></div>
+        <div class="totals-row grand"><span>Grand Total</span><span>1181.00</span></div>
+        
+        
+        
+        
+      </div>
+    </div>
+    
+    <div class="tax-summary"><table class="tax-summary-table"><thead><tr><th>Tax</th><th class="num">Rate</th><th class="num">Taxable Amt</th><th class="num">Tax Amt</th></tr></thead><tbody>
+    <tr>
+      <td>GST 18</td>
+      <td class="num">18.00%</td>
+      <td class="num">200.00</td>
+      <td class="num">36.00</td>
+    </tr>
+  
+    <tr>
+      <td>GST 5</td>
+      <td class="num">5.00%</td>
+      <td class="num">900.00</td>
+      <td class="num">45.00</td>
+    </tr>
+  </tbody></table></div>
+    <div class="footer">
+      <div class="terms">Thank you!</div>
+      <div class="signature">
+        
+        <div class="sig-line"></div>
+        <div>Authorized Signatory</div>
+      </div>
+    </div>
+    
+  </div></body></html>"
+`;
+
+exports[`printer text of a bill and of a return 1`] = `
+"<1b>@<1b>a<1><1b>E<1><1b>!<10>Coffee 1
+<1b>!<0><1b>E<0>12 Bazaar St
+GST No: 33AAAAA0000A1Z5
+Contact: 9876543210
+------------------------------------------
+<1b>a<0>Sales No: 261205-0001      Date: 5/12/2026
+Cashier: Asha               Time: 04:05 pm
+Customer: Ravi
+------------------------------------------
+<1b>E<1>Item                  Qty    Rate      Amt
+<1b>E<0>------------------------------------------
+Cotton Shirt Full       2  500.00  1045.00
+Sleeve              
+Belt                    1  200.00   236.00
+------------------------------------------
+Bill Amount                        1200.00
+Discount                            100.00
+<1b>E<1><1b>!<10>Net Amount                         1181.00
+<1b>!<0><1b>E<0>------------------------------------------
+<1b>E<1>Tax Summary
+Tax Name               %      AMT    Total
+<1b>E<0>GST 18             18.00   200.00    36.00
+GST 5               5.00   900.00    45.00
+
+<1b>a<1><1d>H<0><1d>h<<1d>w<2><1d>k<4>261205-0001<0>261205-0001
+<1b>a<0>------------------------------------------
+<1b>a<1>Thank you!
+
+
+
+<1d>V<1>"
+`;
+
+exports[`printer text of a bill and of a return 2`] = `
+"<1b>@<1b>a<1><1b>E<1><1b>!<10>Coffee 1
+<1b>!<0><1b>E<0>12 Bazaar St
+GST No: 33AAAAA0000A1Z5
+Contact: 9876543210
+------------------------------------------
+<1b>a<0>Sales No: RR/4             Date: 5/12/2026
+Cashier: Asha               Time: 04:05 pm
+Customer: Ravi
+Source Bill: 261201-0009
+Reason: Size
+------------------------------------------
+<1b>E<1>Item                  Qty    Rate      Amt
+<1b>E<0>------------------------------------------
+Cotton Shirt Full       2  500.00  1045.00
+Sleeve              
+Belt                    1  200.00   236.00
+------------------------------------------
+Bill Amount                       -1281.00
+Discount                            100.00
+<1b>E<1><1b>!<10>Net Amount                        -1181.00
+<1b>!<0><1b>E<0>------------------------------------------
+<1b>E<1>Tax Summary
+Tax Name               %      AMT    Total
+<1b>E<0>GST 18             18.00   200.00    36.00
+GST 5               5.00   900.00    45.00
+
+<1b>a<1><1d>H<0><1d>h<<1d>w<2><1d>k<4>RR/4<0>RR/4
+<1b>a<0>------------------------------------------
+<1b>a<1>Thank you!
+
+
+
+<1d>V<1>"
+`;
+
+exports[`receipt paper, with goods taken back 1`] = `
+"<!DOCTYPE html><html><head><title>POS Receipt #261205-0001</title><style>
+    @page { margin: 0; size: auto; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      margin: 0;
+      padding: 4px;
+      color: #111827;
+      background: #ffffff;
+    }
+    .receipt {
+      width: 100%;
+      max-width: 265px;
+      margin: 0 auto;
+      font-size: 11px;
+    }
+    .center { text-align: center; }
+    .text-left { text-align: left; }
+    .text-center { text-align: center; }
+    .text-right { text-align: right; }
+    .title { font-size: 16px; font-weight: 800; letter-spacing: 0.12em; text-align: center; margin-bottom: 2px; }
+    .store-meta { margin: 1px 0; font-size: 10.5px; line-height: 1.35; color: #4b5563; text-align: center; }
+    .meta { margin: 6px 0; font-size: 10.5px; }
+    .meta-row { margin: 2px 0; }
+    .meta-row-flex { display: flex; justify-content: space-between; align-items: center; margin: 2px 0; width: 100%; font-size: 10.5px; }
+    .meta-row-grid { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 4px; }
+    .meta-row-single { display: block; }
+    .meta-group { display: flex; flex-wrap: wrap; gap: 2px 8px; width: 100%; }
+    .meta-group.text-right { justify-content: flex-end; }
+    .meta-group.text-center { justify-content: center; }
+    .meta-group.text-left { justify-content: flex-start; }
+    .meta-item { white-space: nowrap; }
+    .line { border-top: 1px dashed #9ca3af; margin: 6px 0; }
+    .receipt-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      overflow: hidden;
+      margin: 4px 0;
+    }
+    .receipt-table th {
+      background: #f9fafb;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #4b5563;
+      padding: 4px 3px;
+      border-bottom: 1px solid #e5e7eb;
+    }
+    .receipt-table td {
+      padding: 4px 3px;
+      border-bottom: 1px solid #f3f4f6;
+      font-size: 10.5px;
+      vertical-align: top;
+    }
+    .receipt-table tr:last-child td { border-bottom: none; }
+    .product-cell { white-space: pre-line; line-height: 1.3; font-weight: 500; }
+    .num { text-align: right; white-space: nowrap; }
+    .totals-row { display: flex; justify-content: space-between; margin: 3px 0; font-size: 11px; }
+    .grand { font-weight: 800; font-size: 13px; margin: 4px 0; }
+    .section-label { margin: 6px 0 2px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #4b5563; }
+    .thanks { margin-top: 8px; text-align: center; font-size: 10px; font-weight: 600; line-height: 1.4; white-space: pre-line; color: #374151; }
+    /* text-align (not flexbox) for centering - html2canvas's flexbox/cross-axis centering support
+       has been unreliable enough in this codebase already (see the container-hiding rewrite in
+       renderPrintableHtml.js) that plain block/inline-block centering, supported since its earliest
+       versions, is the safer bet here too. */
+    /* No overflow:hidden here - it was clipping the caption text underneath the QR/barcode image
+       (and risked clipping the image itself) whenever this container's computed height came out
+       even slightly short of its actual content during capture. Nothing in this wrapper is meant
+       to be cropped, so there's nothing for overflow:hidden to safely protect against. */
+    .barcode-wrap { margin: 8px 0; text-align: center; }
+    .barcode-wrap svg { width: 100%; height: auto; max-width: 160px; display: block; margin: 0 auto; }
+    .barcode-wrap img { max-width: 100%; object-fit: contain; display: block; margin: 0 auto; }
+    
+    .line { border-top: 1px dashed #111827; margin: 10px 0; }
+    .meta, .totals-row { margin: 4px 0; }
+    .receipt { border-radius: 0px; }
+    .totals-row.grand { font-weight: 700; }
+    
+    
+  
+  </style></head><body><div class="receipt">
+    <div class="space-y-1">
+      <div class="text-center store-meta title">Coffee 1</div><div class="text-center store-meta ">12 Bazaar St</div><div class="text-center store-meta ">GST No: 33AAAAA0000A1Z5</div>
+      <div class="store-meta">Contact: 9876543210</div>
+    </div>
+    <div class="line"></div>
+    <div class="meta"><div class="meta-row meta-row-grid"><div class="meta-group text-left">
+    <span class="meta-item">
+      Sales No: <span style="font-weight:700;">261205-0001</span>
+    </span>
+  </div><div class="meta-group text-right">
+    <span class="meta-item">
+      Date: <span>5/12/2026</span>
+    </span>
+  </div></div><div class="meta-row meta-row-grid"><div class="meta-group text-left">
+    <span class="meta-item">
+      Cashier: <span>Asha</span>
+    </span>
+  </div><div class="meta-group text-right">
+    <span class="meta-item">
+      Time: <span>04:05 pm</span>
+    </span>
+  </div></div><div class="meta-row meta-row-single"><div class="meta-group text-left">
+    <span class="meta-item">
+      Customer: <span>Ravi</span>
+    </span>
+  </div></div></div>
+    <div class="line"></div>
+    <table class="receipt-table"><thead><tr><th class="text-left">Product Name</th><th class="num">QTY</th><th class="num">Price</th><th class="num">Amount</th></tr></thead><tbody>
+    <tr>
+      
+        <td class="product-cell">Cotton Shirt<br>Full Sleeve</td>
+      
+        <td class="num">2</td>
+      
+        <td class="num">500.00</td>
+      
+        <td class="num">1045.00</td>
+      
+    </tr>
+  
+    <tr>
+      
+        <td class="product-cell">Belt</td>
+      
+        <td class="num">1</td>
+      
+        <td class="num">200.00</td>
+      
+        <td class="num">236.00</td>
+      
+    </tr>
+  </tbody></table>
+    <div class="line"></div>
+    <div class="totals-row"><span>Bill Amount</span><span>1200.00</span></div><div class="totals-row"><span>Discount</span><span>100.00</span></div><div class="totals-row grand"><span>Net Amount</span><span>1181.00</span></div>
+    
+    
+    <div class="section-label">Returned Items - RR/4</div><table class="receipt-table"><thead><tr><th class="text-left">Product Name</th><th class="num">QTY</th><th class="num">Price</th><th class="num">Amount</th></tr></thead><tbody>
+    <tr>
+      
+        <td class="product-cell">Old Shirt</td>
+      
+        <td class="num">1</td>
+      
+        <td class="num"></td>
+      
+        <td class="num">100.00</td>
+      
+    </tr>
+  </tbody></table>
+    <div class="section-label">Tax Summary</div><table class="receipt-table"><thead><tr><th class="text-left">Tax Name</th><th class="num">%</th><th class="num">AMT</th><th class="num">Total</th></tr></thead><tbody>
+    <tr>
+      
+        <td class="">GST 18</td>
+      
+        <td class="num">18.00</td>
+      
+        <td class="num">200.00</td>
+      
+        <td class="num">36.00</td>
+      
+    </tr>
+  
+    <tr>
+      
+        <td class="">GST 5</td>
+      
+        <td class="num">5.00</td>
+      
+        <td class="num">900.00</td>
+      
+        <td class="num">45.00</td>
+      
+    </tr>
+  </tbody></table>
+    
+    
+    
+    <div class="line"></div>
+    <div class="thanks">Thank you!</div>
+  </div></body></html>"
+`;
+
+exports[`receipt paper, with the payment code of an unpaid bill 1`] = `
+"<!DOCTYPE html><html><head><title>POS Receipt #261205-0001</title><style>
+    @page { margin: 0; size: auto; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      margin: 0;
+      padding: 4px;
+      color: #111827;
+      background: #ffffff;
+    }
+    .receipt {
+      width: 100%;
+      max-width: 265px;
+      margin: 0 auto;
+      font-size: 11px;
+    }
+    .center { text-align: center; }
+    .text-left { text-align: left; }
+    .text-center { text-align: center; }
+    .text-right { text-align: right; }
+    .title { font-size: 16px; font-weight: 800; letter-spacing: 0.12em; text-align: center; margin-bottom: 2px; }
+    .store-meta { margin: 1px 0; font-size: 10.5px; line-height: 1.35; color: #4b5563; text-align: center; }
+    .meta { margin: 6px 0; font-size: 10.5px; }
+    .meta-row { margin: 2px 0; }
+    .meta-row-flex { display: flex; justify-content: space-between; align-items: center; margin: 2px 0; width: 100%; font-size: 10.5px; }
+    .meta-row-grid { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 4px; }
+    .meta-row-single { display: block; }
+    .meta-group { display: flex; flex-wrap: wrap; gap: 2px 8px; width: 100%; }
+    .meta-group.text-right { justify-content: flex-end; }
+    .meta-group.text-center { justify-content: center; }
+    .meta-group.text-left { justify-content: flex-start; }
+    .meta-item { white-space: nowrap; }
+    .line { border-top: 1px dashed #9ca3af; margin: 6px 0; }
+    .receipt-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      overflow: hidden;
+      margin: 4px 0;
+    }
+    .receipt-table th {
+      background: #f9fafb;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #4b5563;
+      padding: 4px 3px;
+      border-bottom: 1px solid #e5e7eb;
+    }
+    .receipt-table td {
+      padding: 4px 3px;
+      border-bottom: 1px solid #f3f4f6;
+      font-size: 10.5px;
+      vertical-align: top;
+    }
+    .receipt-table tr:last-child td { border-bottom: none; }
+    .product-cell { white-space: pre-line; line-height: 1.3; font-weight: 500; }
+    .num { text-align: right; white-space: nowrap; }
+    .totals-row { display: flex; justify-content: space-between; margin: 3px 0; font-size: 11px; }
+    .grand { font-weight: 800; font-size: 13px; margin: 4px 0; }
+    .section-label { margin: 6px 0 2px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #4b5563; }
+    .thanks { margin-top: 8px; text-align: center; font-size: 10px; font-weight: 600; line-height: 1.4; white-space: pre-line; color: #374151; }
+    /* text-align (not flexbox) for centering - html2canvas's flexbox/cross-axis centering support
+       has been unreliable enough in this codebase already (see the container-hiding rewrite in
+       renderPrintableHtml.js) that plain block/inline-block centering, supported since its earliest
+       versions, is the safer bet here too. */
+    /* No overflow:hidden here - it was clipping the caption text underneath the QR/barcode image
+       (and risked clipping the image itself) whenever this container's computed height came out
+       even slightly short of its actual content during capture. Nothing in this wrapper is meant
+       to be cropped, so there's nothing for overflow:hidden to safely protect against. */
+    .barcode-wrap { margin: 8px 0; text-align: center; }
+    .barcode-wrap svg { width: 100%; height: auto; max-width: 160px; display: block; margin: 0 auto; }
+    .barcode-wrap img { max-width: 100%; object-fit: contain; display: block; margin: 0 auto; }
+    
+    .line { border-top: 1px dashed #111827; margin: 10px 0; }
+    .meta, .totals-row { margin: 4px 0; }
+    .receipt { border-radius: 0px; }
+    .totals-row.grand { font-weight: 700; }
+    
+    
+  
+  </style></head><body><div class="receipt">
+    <div class="space-y-1">
+      <div class="text-center store-meta title">Coffee 1</div><div class="text-center store-meta ">12 Bazaar St</div><div class="text-center store-meta ">GST No: 33AAAAA0000A1Z5</div>
+      <div class="store-meta">Contact: 9876543210</div>
+    </div>
+    <div class="line"></div>
+    <div class="meta"><div class="meta-row meta-row-grid"><div class="meta-group text-left">
+    <span class="meta-item">
+      Sales No: <span style="font-weight:700;">261205-0001</span>
+    </span>
+  </div><div class="meta-group text-right">
+    <span class="meta-item">
+      Date: <span>5/12/2026</span>
+    </span>
+  </div></div><div class="meta-row meta-row-grid"><div class="meta-group text-left">
+    <span class="meta-item">
+      Cashier: <span>Asha</span>
+    </span>
+  </div><div class="meta-group text-right">
+    <span class="meta-item">
+      Time: <span>04:05 pm</span>
+    </span>
+  </div></div><div class="meta-row meta-row-single"><div class="meta-group text-left">
+    <span class="meta-item">
+      Customer: <span>Ravi</span>
+    </span>
+  </div></div></div>
+    <div class="line"></div>
+    <table class="receipt-table"><thead><tr><th class="text-left">Product Name</th><th class="num">QTY</th><th class="num">Price</th><th class="num">Amount</th></tr></thead><tbody>
+    <tr>
+      
+        <td class="product-cell">Cotton Shirt<br>Full Sleeve</td>
+      
+        <td class="num">2</td>
+      
+        <td class="num">500.00</td>
+      
+        <td class="num">1045.00</td>
+      
+    </tr>
+  
+    <tr>
+      
+        <td class="product-cell">Belt</td>
+      
+        <td class="num">1</td>
+      
+        <td class="num">200.00</td>
+      
+        <td class="num">236.00</td>
+      
+    </tr>
+  </tbody></table>
+    <div class="line"></div>
+    <div class="totals-row"><span>Bill Amount</span><span>1200.00</span></div><div class="totals-row"><span>Discount</span><span>100.00</span></div><div class="totals-row grand"><span>Net Amount</span><span>1181.00</span></div>
+    
+    
+    
+    <div class="section-label">Tax Summary</div><table class="receipt-table"><thead><tr><th class="text-left">Tax Name</th><th class="num">%</th><th class="num">AMT</th><th class="num">Total</th></tr></thead><tbody>
+    <tr>
+      
+        <td class="">GST 18</td>
+      
+        <td class="num">18.00</td>
+      
+        <td class="num">200.00</td>
+      
+        <td class="num">36.00</td>
+      
+    </tr>
+  
+    <tr>
+      
+        <td class="">GST 5</td>
+      
+        <td class="num">5.00</td>
+      
+        <td class="num">900.00</td>
+      
+        <td class="num">45.00</td>
+      
+    </tr>
+  </tbody></table>
+    
+    
+    <div class="line"></div><div class="barcode-wrap"><img src='qr'></div>
+    <div class="line"></div>
+    <div class="thanks">Thank you!</div>
+  </div></body></html>"
+`;
+
+exports[`return slip 1`] = `
+"<!DOCTYPE html><html><head><title>POS Return #RR/4</title><style>
+    @page { margin: 0; size: auto; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      margin: 0;
+      padding: 4px;
+      color: #111827;
+      background: #ffffff;
+    }
+    .receipt {
+      width: 100%;
+      max-width: 265px;
+      margin: 0 auto;
+      font-size: 11px;
+    }
+    .center { text-align: center; }
+    .text-left { text-align: left; }
+    .text-center { text-align: center; }
+    .text-right { text-align: right; }
+    .title { font-size: 16px; font-weight: 800; letter-spacing: 0.12em; text-align: center; margin-bottom: 2px; }
+    .store-meta { margin: 1px 0; font-size: 10.5px; line-height: 1.35; color: #4b5563; text-align: center; }
+    .meta { margin: 6px 0; font-size: 10.5px; }
+    .meta-row { margin: 2px 0; }
+    .meta-row-grid { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 4px; }
+    .meta-row-single { display: block; }
+    .meta-group { display: flex; flex-wrap: wrap; gap: 2px 8px; width: 100%; }
+    .meta-group.text-right { justify-content: flex-end; }
+    .meta-group.text-center { justify-content: center; }
+    .meta-group.text-left { justify-content: flex-start; }
+    .meta-item { white-space: nowrap; }
+    .line { border-top: 1px dashed #9ca3af; margin: 6px 0; }
+    .receipt-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      overflow: hidden;
+      margin: 4px 0;
+    }
+    .receipt-table th {
+      background: #f9fafb;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #4b5563;
+      padding: 4px 3px;
+      border-bottom: 1px solid #e5e7eb;
+    }
+    .receipt-table td {
+      padding: 4px 3px;
+      border-bottom: 1px solid #f3f4f6;
+      font-size: 10.5px;
+      vertical-align: top;
+    }
+    .receipt-table tr:last-child td { border-bottom: none; }
+    .product-cell { white-space: pre-line; line-height: 1.3; font-weight: 500; }
+    .num { text-align: right; white-space: nowrap; }
+    .totals-row { display: flex; justify-content: space-between; margin: 3px 0; font-size: 11px; }
+    .grand { font-weight: 800; font-size: 13px; margin: 4px 0; }
+    .section-label { margin: 6px 0 2px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #4b5563; }
+    .thanks { margin-top: 8px; text-align: center; font-size: 10px; font-weight: 600; line-height: 1.4; white-space: pre-line; color: #374151; }
+    /* No overflow:hidden here - it was clipping the caption text underneath the QR/barcode image
+       (and risked clipping the image itself) whenever this container's computed height came out
+       even slightly short of its actual content during capture. Nothing in this wrapper is meant
+       to be cropped, so there's nothing for overflow:hidden to safely protect against. */
+    .barcode-wrap { margin: 8px 0; text-align: center; }
+    .barcode-wrap svg { width: 100%; height: auto; max-width: 160px; display: block; margin: 0 auto; }
+    .barcode-wrap img { max-width: 100%; object-fit: contain; display: block; margin: 0 auto; }
+    
+    .line { border-top: 1px dashed #111827; margin: 10px 0; }
+    .meta, .totals-row { margin: 4px 0; }
+    .receipt { border-radius: 0px; }
+    .totals-row.grand { font-weight: 700; }
+    
+    
+  
+  </style></head><body><div class="receipt">
+    <div class="space-y-1">
+      <div class="text-center store-meta title">Coffee 1</div><div class="text-center store-meta ">12 Bazaar St</div><div class="text-center store-meta ">GST No: 33AAAAA0000A1Z5</div>
+      <div class="store-meta">Contact: 9876543210</div>
+    </div>
+    <div class="line"></div>
+    <div class="meta"><div class="meta-row meta-row-grid"><div class="meta-group text-left">
+    <span class="meta-item">
+      Sales No: <span style="font-weight:700;">RR/4</span>
+    </span>
+  </div><div class="meta-group text-right">
+    <span class="meta-item">
+      Date: <span>5/12/2026</span>
+    </span>
+  </div></div><div class="meta-row meta-row-grid"><div class="meta-group text-left">
+    <span class="meta-item">
+      Cashier: <span>Asha</span>
+    </span>
+  </div><div class="meta-group text-right">
+    <span class="meta-item">
+      Time: <span>04:05 pm</span>
+    </span>
+  </div></div><div class="meta-row meta-row-single"><div class="meta-group text-left">
+    <span class="meta-item">
+      Customer: <span>Ravi</span>
+    </span>
+  </div></div><div class="meta-row"><span>Source Bill</span><span>261201-0009</span></div><div class="meta-row"><span>Reason</span><span>Size</span></div></div>
+    <div class="line"></div>
+    <table class="receipt-table"><thead><tr><th class="text-left">Product Name</th><th class="num">QTY</th><th class="num">Price</th><th class="num">Amount</th></tr></thead><tbody>
+    <tr>
+      
+        <td class="product-cell">Cotton Shirt<br>Full Sleeve</td>
+      
+        <td class="num">2</td>
+      
+        <td class="num">500.00</td>
+      
+        <td class="num">1045.00</td>
+      
+    </tr>
+  
+    <tr>
+      
+        <td class="product-cell">Belt</td>
+      
+        <td class="num">1</td>
+      
+        <td class="num">200.00</td>
+      
+        <td class="num">236.00</td>
+      
+    </tr>
+  </tbody></table>
+    <div class="line"></div>
+    <div class="totals-row"><span>Bill Amount</span><span>-1281.00</span></div><div class="totals-row"><span>Discount</span><span>100.00</span></div><div class="totals-row grand"><span>Net Amount</span><span>-1181.00</span></div>
+    <div class="section-label">Tax Summary</div><table class="receipt-table"><thead><tr><th class="text-left">Tax Name</th><th class="num">%</th><th class="num">AMT</th><th class="num">Total</th></tr></thead><tbody>
+    <tr>
+      
+        <td class="">GST 18</td>
+      
+        <td class="num">18.00</td>
+      
+        <td class="num">200.00</td>
+      
+        <td class="num">36.00</td>
+      
+    </tr>
+  
+    <tr>
+      
+        <td class="">GST 5</td>
+      
+        <td class="num">5.00</td>
+      
+        <td class="num">900.00</td>
+      
+        <td class="num">45.00</td>
+      
+    </tr>
+  </tbody></table>
+    
+    
+    <div class="line"></div>
+    <div class="thanks">Thank you!</div>
+  </div></body></html>"
+`;

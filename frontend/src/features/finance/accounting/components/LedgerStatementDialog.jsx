@@ -42,11 +42,11 @@ export default function LedgerStatementDialog({ account, onClose, from: initialF
                     <TableCell sx={{ whiteSpace: "nowrap" }}>{entry.date}</TableCell>
                     <TableCell sx={{ whiteSpace: "nowrap" }}>
                       {entry.voucher_no}
-                      <Typography variant="caption" display="block" color="text.secondary">{VOUCHER_TYPES[entry.voucher_type] || entry.voucher_type}</Typography>
+                      <Typography variant="caption" component="div" color="text.secondary">{VOUCHER_TYPES[entry.voucher_type] || entry.voucher_type}</Typography>
                     </TableCell>
                     <TableCell>
                       {entry.against || "-"}
-                      {entry.narration ? <Typography variant="caption" display="block" color="text.secondary">{entry.narration}</Typography> : null}
+                      {entry.narration ? <Typography variant="caption" component="div" color="text.secondary">{entry.narration}</Typography> : null}
                     </TableCell>
                     <TableCell align="right">{entry.debit ? money(entry.debit) : ""}</TableCell>
                     <TableCell align="right">{entry.credit ? money(entry.credit) : ""}</TableCell>

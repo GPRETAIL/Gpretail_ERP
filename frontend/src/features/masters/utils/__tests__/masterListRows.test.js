@@ -7,7 +7,7 @@ it("displays every configured product column from the real snake-case API contra
     brand: { name: "Brand A" }, company_ref: { id: 2, name: "Coffee 1" }, hsn_code: "6109", type: "Textile",
     unit: "Piece", section: "Mens", selling_mode: "Piece", sales_tax: { name: "Sales GST", rate: 18 },
     purchase_tax: { name: "Purchase GST", rate: 5 }, size_group: { name: "Adult sizes" }, barcode_mode: "Unique",
-    barcode_source: "PRODUCT CODE", barcode: "ABC8", discount_mode: "Fixed", discount_mode_value: 0,
+    barcode_source: "PRODUCT CODE", barcode: "ABC8", barcode_id_name: "EAN13", discount_mode: "Fixed", discount_mode_value: 0,
     margin_min: 0, margin_max: 20, stock_holding_period: 0, purchase_plan_mode: "SIZE VS PRICE", expected_gender: "Male",
     dumping: true, dumping_value: 0, cess: false, cess_value: 0, daily_price: true, daily_price_value: 0,
     is_core: true, is_core_value: 0, exclude_reward: false, auto_po: true, auto_po_value: 0,

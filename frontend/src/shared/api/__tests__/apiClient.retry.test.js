@@ -79,3 +79,17 @@ it("does not retry an old store's failed read under the newly selected store", a
   sessionStorage.setItem("activeStoreId", "3"); rejectOld();
   await expect(pending).rejects.toBeDefined(); expect(adapter).toHaveBeenCalledTimes(1);
 });
+
+it("puts the reason of a refused form where the pages read it, and keeps a message that already says it", async () => {
+  const messageOf = async (data, status = 422) => {
+    const error = await api.post("/suppliers", {}, { adapter: config => failure(config, status, data) }).catch(caught => caught);
+    return error.response.data.message;
+  };
+  const errors = { code: ["This code is already used. Enter another one."] };
+  expect(await messageOf({ message: "Validation error", errors })).toBe(errors.code[0]);
+  expect(await messageOf({ message: "Validation failed", errors })).toBe(errors.code[0]);
+  expect(await messageOf({ errors })).toBe(errors.code[0]);
+  expect(await messageOf({ message: "The dealer owes only 100.", errors })).toBe("The dealer owes only 100.");
+  expect(await messageOf({ message: "Validation failed" })).toBe("Validation failed");
+  expect(await messageOf({ message: "Validation failed", errors }, 500)).toBe("Validation failed");
+});

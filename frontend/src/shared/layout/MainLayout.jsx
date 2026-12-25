@@ -25,6 +25,7 @@ import useStoreNameMap, { resolveStoreName } from "@/shared/hooks/useStoreNameMa
 import { ProtectedLayoutRouteRenderer } from "@/app/routes";
 import { Link, useLocation } from "react-router-dom";
 import PrintQueueTray from "@/features/printing/components/PrintQueueTray";
+import { DARK_LINK } from "@/shared/theme/themeRegistry";
 import { TYPE } from "@/shared/theme/typeScale";
 
 const MOBILE_BREAKPOINT = 768;
@@ -290,7 +291,7 @@ const PrintStatusFooter = () => {
               gap: 0.75,
               fontSize: "inherit",
               fontWeight: 600,
-              color: "primary.main",
+              color: (theme) => (theme.palette.mode === "dark" ? DARK_LINK : "primary.main"),
               bgcolor: (theme) =>
                 theme.palette.mode === "dark"
                   ? "rgba(59, 130, 246, 0.15)"
@@ -358,7 +359,7 @@ const MainLayout = () => {
     <SubscriptionStatusProvider>
     <TransferActivityProvider>
       <TabProvider>
-        <Box className="erp-app-shell" sx={{ "--erp-control-radius": ERP_UI.controlRadius, "--erp-action-height": `${ERP_UI.actionHeight}px`, display: "flex", height: "100dvh", width: "100%", overflow: "hidden", bgcolor: "background.default" }}>
+        <Box className="erp-app-shell" sx={{ "--erp-control-radius": ERP_UI.controlRadius, "--erp-action-height": `${ERP_UI.actionHeight}px`, display: "flex", height: "100dvh", width: "100%", overflow: "hidden", bgcolor: "background.default", color: "text.primary" }}>
           {isMobile && mobileOpen && (
             <Box
               sx={{ position: "fixed", inset: 0, zIndex: 40, bgcolor: "rgba(0,0,0,0.4)", backdropFilter: "blur(4px)", transition: "opacity 0.15s" }}
@@ -413,7 +414,8 @@ const MainLayout = () => {
             <PrintStatusFooter />
             {/* Rendered once at the layout level, not per page, so its hourly cycle survives
                 navigation instead of restarting on every route change. */}
-            <SubscriptionDuePopup />
+            {/* Not over a bill that is being made: it would cover the totals. The bar at the top still shows it. */}
+            {!onBillingScreen && <SubscriptionDuePopup />}
           </Box>
         </Box>
       </TabProvider>

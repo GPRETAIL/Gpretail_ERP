@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { toast } from "react-toastify";
-import api from "@/shared/api/apiClient";
+import { deleteRecords } from "@/shared/utils/deleteRecords";
 
 // Shared confirmation and partial-failure handling for master list bulk deletion.
 export default function useMasterBulkDelete({ endpoint, setSelectedRows, onDeleted }) {
@@ -18,15 +17,13 @@ export default function useMasterBulkDelete({ endpoint, setSelectedRows, onDelet
     const { endpoint: target, keys } = confirmation;
     setConfirmation(null);
     try {
-      const results = await Promise.allSettled(keys.map(id => api.delete(`${target}/${encodeURIComponent(id)}`)));
-      const deleted = new Set(keys.filter((_, index) => results[index].status === "fulfilled"));
-      if (currentEndpoint.current === target) {
-        setSelectedRows(previous => previous.filter(id => !deleted.has(id)));
+      // The ones that could not be deleted stay selected.
+      await deleteRecords(keys.map(id => ({ id, url: `${target}/${encodeURIComponent(id)}` })), handled => {
+        if (currentEndpoint.current !== target || !handled.length) return;
+        const done = new Set(handled.map(({ id }) => id));
+        setSelectedRows(previous => previous.filter(id => !done.has(id)));
         onDeleted();
-      }
-      if (deleted.size) toast.success(`${deleted.size} record${deleted.size === 1 ? "" : "s"} deleted successfully.`);
-      const failed = keys.length - deleted.size;
-      if (failed) toast.error(`${failed} record${failed === 1 ? "" : "s"} could not be deleted. Failed records remain selected; check whether they are in use and retry.`);
+      });
     } finally {
       pending.current = false;
     }

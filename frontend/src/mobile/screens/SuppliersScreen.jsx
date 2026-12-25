@@ -86,7 +86,7 @@ export default function SuppliersScreen({ onNavigate, onOpenRecord }) {
                     <Box component="span" className="vx-trans-meta">{s.company_name}</Box>
                   )}
                   <Box component="span" className="vx-trans-meta">
-                    {[s.city, s.gstin].filter(Boolean).join(" · ") || "—"}
+                    {[s.city_name || s.city, s.gstin].filter(Boolean).join(" · ") || "—"}
                   </Box>
                 </Box>
                 <Box className="vx-trans-right">

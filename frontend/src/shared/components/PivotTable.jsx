@@ -64,6 +64,13 @@ const PivotTable = ({
     return body;
   }, [rows, columns, cells, rowTotals, colTotals, grandTotal]);
 
+  // "Others" stands for the values that are not shown one by one.
+  const countText = (entries, word) => {
+    const more = Number(entries.find((entry) => entry.key === "__others__")?.count || 0);
+    const shown = entries.length - (more ? 1 : 0);
+    return more ? `${shown} of ${shown + more} ${word}s shown, the rest under Others` : `${shown} ${word}${shown !== 1 ? "s" : ""}`;
+  };
+
   const hasData = rows.length > 0 && columns.length > 0;
 
   return (
@@ -73,7 +80,7 @@ const PivotTable = ({
           <Typography component="h2" sx={{ fontSize: 16, fontWeight: 700, color: "text.primary" }}>{title}</Typography>
           <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 0.25 }}>
             Measure: <Box component="span" sx={{ fontWeight: 500, color: "#4f46e5" }}>{measureLabel}</Box>
-            {" "}— {rows.length} row{rows.length !== 1 ? "s" : ""} × {columns.length} column{columns.length !== 1 ? "s" : ""}
+            {`: ${countText(rows, "row")}, ${countText(columns, "column")}`}
           </Typography>
         </Box>
         <ExportBottomSheet
