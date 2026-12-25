@@ -110,17 +110,25 @@ class DocumentNumberServiceTest extends TestCase
         $this->assertStringEndsWith('-0001', DocumentNumberService::next($this->store->id, 'INV'));
     }
 
-    public function test_resolve_reads_the_sync_replay_header_and_stashes_the_result_for_capture_sync_outbox(): void
+    public function test_resolve_reuses_the_number_of_a_proved_replay_and_stashes_the_result_for_capture_sync_outbox(): void
     {
         $replay = Request::create('/api/pos-sales', 'POST', [
             '_syncDocumentNumbers' => ['INV' => 'INV-STR-001-20260101-C0042'],
         ]);
-        $replay->headers->set('X-Sync-Replay', '1');
+        $replay->attributes->set('authenticated_sync_replay', true);
 
         $number = DocumentNumberService::resolve($replay, $this->store->id, 'INV');
 
         $this->assertSame('INV-STR-001-20260101-C0042', $number);
         $this->assertSame(['INV' => 'INV-STR-001-20260101-C0042'], $replay->attributes->get('_mintedDocumentNumbers'));
+    }
+
+    public function test_the_replay_header_alone_does_not_choose_the_number(): void
+    {
+        $request = Request::create('/api/pos-sales', 'POST', ['_syncDocumentNumbers' => ['INV' => 'INV-FAKE-777']]);
+        $request->headers->set('X-Sync-Replay', '1');
+
+        $this->assertStringEndsWith('-0001', DocumentNumberService::resolve($request, $this->store->id, 'INV'));
     }
 
     public function test_resolve_on_a_normal_request_mints_and_stashes_a_fresh_number(): void

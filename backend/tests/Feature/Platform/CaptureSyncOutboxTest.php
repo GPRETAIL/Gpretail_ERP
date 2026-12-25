@@ -137,9 +137,10 @@ class CaptureSyncOutboxTest extends TestCase
     public function test_a_replayed_request_is_never_requeued_to_avoid_infinite_ping_pong(): void
     {
         config(['sync.node_role' => 'local']);
+        StoreLocalNode::create(['store_id' => $this->store->id, 'tenant_key' => 'tenant-1', 'sync_token' => 'token-1', 'enabled' => true]);
 
         $this->withHeader('X-Company-Scope-Id', (string) $this->store->id)
-            ->withHeader('X-Sync-Replay', '1')
+            ->withHeaders(['X-Sync-Replay' => '1', 'X-Tenant-Key' => 'tenant-1', 'X-Sync-Token' => 'token-1'])
             ->postJson('/api/pos-sales', [
                 'items' => [['productId' => $this->product->id, 'qty' => 1, 'price' => 100]],
                 'cashAmount' => 100,
@@ -147,6 +148,26 @@ class CaptureSyncOutboxTest extends TestCase
             ])->assertCreated();
 
         $this->assertSame(0, SyncOutboxEvent::count());
+    }
+
+    /** Anyone can send the header. Without the node keys the write is an ordinary one: its own number, and queued. */
+    public function test_the_replay_header_without_the_node_keys_changes_nothing(): void
+    {
+        config(['sync.node_role' => 'local']);
+        StoreLocalNode::create(['store_id' => $this->store->id, 'tenant_key' => 'tenant-1', 'sync_token' => 'token-1', 'enabled' => true]);
+
+        foreach ([[], ['X-Tenant-Key' => 'tenant-1', 'X-Sync-Token' => 'wrong']] as $index => $keys) {
+            $number = $this->withHeaders(['X-Company-Scope-Id' => (string) $this->store->id, 'X-Sync-Replay' => '1', ...$keys])
+                ->postJson('/api/pos-sales', [
+                    'items' => [['productId' => $this->product->id, 'qty' => 1, 'price' => 100]],
+                    'cashAmount' => 100,
+                    '_syncDocumentNumbers' => ['INV' => "INV-FAKE-$index", 'RET' => 'RET-FAKE'],
+                ])->assertCreated()->json('data.invoice_no');
+
+            $this->assertStringNotContainsString('FAKE', $number);
+            $this->assertSame($index + 1, SyncOutboxEvent::count());
+            $this->assertSame(['INV' => $number], SyncOutboxEvent::latest('id')->first()->payload['_syncDocumentNumbers']);
+        }
     }
 
     public function test_excluded_paths_like_auth_are_never_queued(): void

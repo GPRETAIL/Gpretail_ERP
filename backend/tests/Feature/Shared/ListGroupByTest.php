@@ -4,7 +4,9 @@ namespace Tests\Feature\Shared;
 
 use App\Models\Store;
 use App\Models\User;
+use App\Services\Tenancy\StoreQuery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -74,5 +76,47 @@ class ListGroupByTest extends TestCase
         $labels = collect($summary)->pluck('row_count', 'label')->all();
         $this->assertSame(1, $labels['Group One'] ?? null);
         $this->assertSame(1, $labels['Group Two'] ?? null);
+    }
+
+    /** A customer's city is free text: typing another store's record number must not show what that record says. */
+    public function test_a_joined_label_is_never_another_stores_record(): void
+    {
+        [$one, $two] = $this->setUpStores();
+        $city = fn (Store $store, string $name) => DB::table('system_configurations')->insertGetId(['store_id' => $store->id, 'key' => 'city', 'value' => $name, 'is_active' => true]);
+        [$own, $other] = [$city($one, 'Erode'), $city($two, 'Secret of store two')];
+        foreach ([$own, $other] as $id) {
+            DB::table('customers')->insert(['store_id' => $one->id, 'code' => "C$id", 'name' => "Customer $id", 'city' => (string) $id]);
+        }
+
+        $labels = collect($this->withHeader('X-Store-Id', (string) $one->id)->getJson('/api/customers/grouped?group_by=city')->assertOk()->json('data'))->pluck('label', 'group_value')->all();
+        $this->assertEquals([$own => 'Erode', $other => (string) $other], $labels);
+    }
+
+    /** An owner's login belongs to no store, and still has a name in the group of the bills they made. */
+    public function test_a_login_without_a_store_keeps_its_name(): void
+    {
+        [$one] = $this->setUpStores();
+        DB::table('pos_sales')->insert(['store_id' => $one->id, 'user_id' => User::where('username', 'group-owner')->value('id'), 'invoice_no' => 'G-1', 'sale_date' => now()]);
+
+        $this->withHeader('X-Store-Id', (string) $one->id)->getJson('/api/pos-sales/grouped?group_by=user_name')
+            ->assertOk()->assertJsonPath('data.0.label', 'Owner');
+    }
+
+    /** Every table a label comes from can be read inside one store. */
+    public function test_every_joined_label_table_reads_inside_a_store(): void
+    {
+        [$one] = $this->setUpStores();
+        request()->attributes->set('store_context_ids', [$one->id]);
+        $seen = [];
+        foreach (config('pagination.resources') as $resource) {
+            foreach ($resource['groupable_columns'] ?? [] as $group) {
+                if ($join = $group['join'] ?? null) {
+                    StoreQuery::table($join['table'])->whereIn($join['local'], [1])->pluck(last(explode('.', $group['label_from'])), $join['local']);
+                    $seen[$join['table']] = true;
+                }
+            }
+        }
+        request()->attributes->remove('store_context_ids');
+        $this->assertGreaterThan(8, count($seen));
     }
 }

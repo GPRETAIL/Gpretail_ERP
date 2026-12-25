@@ -33,9 +33,9 @@ class AuthenticateSyncReplay
         $replay = $request->header('X-Sync-Replay') === '1' && $this->tryAuthenticate($request);
         // The source's record numbers are reused only for a replay that proved node trust; from anyone else
         // the field is dropped, so a caller can never choose ids.
-        // The same for who approved the write there (SyncApprovals).
+        // The same for who approved the write there (SyncApprovals), and for the document numbers it was given.
         [$ids, $approvals] = [$request->input('_syncIds'), $request->input(SyncApprovals::FIELD)];
-        foreach (['_syncIds', SyncApprovals::FIELD] as $field) {
+        foreach (['_syncIds', SyncApprovals::FIELD, ...($replay ? [] : ['_syncDocumentNumbers'])] as $field) {
             $request->request->remove($field);
             $request->json()->remove($field);
         }

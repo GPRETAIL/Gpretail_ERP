@@ -119,6 +119,11 @@ class StoreTransferFlowTest extends TestCase
         $this->assertCount($printed, $this->getJson("/api/barcodes?stock_outward_id=$id&limit=50")->json('data'));
         Sanctum::actingAs($this->sender);
         $this->assertSame([], $this->getJson("/api/barcodes?stock_outward_id=$id&limit=50")->assertOk()->json('data'));
+        // Only the store it was sent to makes labels from the transfer.
+        $before = DB::table('barcodes')->count();
+        $own = $this->fixture['items'][0]['productId'];
+        $this->postJson('/api/barcodes/generate', ['items' => [[...$labels['items'][0], 'productId' => $own]]])->assertUnprocessable()->assertJsonValidationErrors('items');
+        $this->assertSame($before, DB::table('barcodes')->count());
     }
 
     /** The voucher of one side of a transfer, as [ledger name => signed amount (+ debit)]. */

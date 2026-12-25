@@ -142,4 +142,39 @@ class TransportIssueReceiptTest extends TestCase
         $this->assertSame(1, DB::table('transport_entry_attachments')->count());
         $this->withHeader('X-Company-Scope-Id', (string) $this->store->id)->getJson("/api/transport-entries/attachments/$id")->assertOk();
     }
+
+    /** Before 26 Dec 2026 the files were public, and nothing but their folder said which entry they belong to. */
+    public function test_files_from_the_public_disk_become_private_and_open_from_their_entry(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        $pdf = "transport-entries/{$this->entryId}/a1b2.pdf";
+        Storage::disk('public')->put($pdf, '%PDF-1.4 lr copy');
+        Storage::disk('public')->put('transport-entries/999999/gone.jpg', 'entry deleted since');
+        Storage::disk('public')->put('brands/logo.png', 'logo');
+        $migration = require database_path('migrations/2026_12_26_100000_move_transport_entry_files_to_private_disk.php');
+
+        $migration->up();
+        $migration->up(); // Again changes nothing.
+
+        $this->assertSame(['brands/logo.png'], Storage::disk('public')->allFiles());
+        Storage::disk('local')->assertExists([$pdf, 'transport-entries/999999/gone.jpg']);
+        $files = $this->getJson("/api/transport-entries/{$this->entryId}")->assertOk()->assertJsonCount(1, 'data.attachments')->json('data.attachments');
+        $this->assertSame('File 1.pdf', $files[0]['file_name']);
+        $opened = $this->get("/api/transport-entries/attachments/{$files[0]['id']}")->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertSame('%PDF-1.4 lr copy', $opened->streamedContent());
+    }
+
+    public function test_a_new_database_leaves_the_files_of_another_one_alone(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        Storage::disk('public')->put('transport-entries/3/a.pdf', 'x');
+        DB::statement('PRAGMA defer_foreign_keys = ON');
+        DB::table('stores')->delete();
+
+        (require database_path('migrations/2026_12_26_100000_move_transport_entry_files_to_private_disk.php'))->up();
+
+        Storage::disk('public')->assertExists('transport-entries/3/a.pdf');
+    }
 }

@@ -4,6 +4,7 @@ namespace Tests\Feature\Security;
 
 use App\Models\PlatformActivation;
 use App\Models\Store;
+use App\Models\SyncOutboxEvent;
 use App\Models\SystemConfiguration;
 use App\Models\User;
 use App\Services\Backup\ScheduledBackupRunner;
@@ -75,6 +76,47 @@ class ReplaceAppKeyTest extends TestCase
         }
         // The other values in the same JSON column are not touched.
         $this->assertSame('daily', json_decode($row->backup_settings, true)['schedule_frequency']);
+    }
+
+    /** The queue for the store's other server is kept encrypted inside a JSON column (EncryptedJson). */
+    public function test_writes_waiting_for_the_other_server_are_converted_too(): void
+    {
+        $store = $this->storeWithSecrets();
+        $row = ['store_id' => $store->id, 'method' => 'POST', 'path' => '/customers', 'headers' => [], 'status' => 'pending'];
+        $event = SyncOutboxEvent::create([...$row, 'payload' => ['name' => 'Anbu / queue secret'], 'idempotency_key' => 'k1']);
+        $empty = SyncOutboxEvent::create([...$row, 'payload' => null, 'idempotency_key' => 'k2']);
+        $plain = SyncOutboxEvent::create([...$row, 'payload' => null, 'idempotency_key' => 'k3']);
+        DB::table('sync_outbox')->where('id', $plain->id)->update(['payload' => '{"name":"saved before"}']);
+        $check = app(AppKeyChange::class)->check();
+        $this->assertSame([7, []], [$check['new'], $check['unknown']]);
+
+        $this->step('start');
+        $this->rebuildConfig();
+        $before = json_decode(File::get(storage_path('key-change/values-before.json')), true);
+        $this->assertCount(7, $before);
+        $this->assertSame(json_decode(DB::table('sync_outbox')->where('id', $event->id)->value('payload')), $before["sync_outbox {$event->id} payload->"]);
+        $this->assertSame('Anbu / queue secret', $event->fresh()->payload['name'], 'read while the change runs');
+        $this->step('convert');
+        // Queued by a web process that still had the old key.
+        $late = SyncOutboxEvent::create([...$row, 'payload' => null, 'idempotency_key' => 'k4']);
+        DB::table('sync_outbox')->where('id', $late->id)->update(['payload' => json_encode($this->encrypter($this->oldKey)->encryptString('{"name":"late"}'))]);
+        $this->assertSame(1, app(AppKeyChange::class)->check()['old']);
+        $this->step('finish');
+        $this->rebuildConfig();
+
+        $this->assertSame([['name' => 'Anbu / queue secret'], null, ['name' => 'saved before'], ['name' => 'late']],
+            array_map(fn ($one) => $one->fresh()->payload, [$event, $empty, $plain, $late]));
+        $this->assertSame(['old' => 0, 'unreadable' => [], 'unknown' => []], array_intersect_key(app(AppKeyChange::class)->check(), ['old' => 1, 'unreadable' => 1, 'unknown' => 1]));
+        $this->assertSecretsRead($store);
+    }
+
+    public function test_an_encrypted_value_in_another_column_of_the_queue_is_still_reported(): void
+    {
+        $store = $this->storeWithSecrets();
+        $event = SyncOutboxEvent::create(['store_id' => $store->id, 'method' => 'POST', 'path' => '/x', 'payload' => ['a' => 1], 'headers' => [], 'idempotency_key' => 'k1', 'status' => 'failed']);
+        DB::table('sync_outbox')->where('id', $event->id)->update(['last_error' => Crypt::encryptString('hidden')]);
+
+        $this->assertSame(['sync_outbox.last_error'], app(AppKeyChange::class)->check()['unknown']);
     }
 
     public function test_only_the_key_changes_in_the_settings_file(): void

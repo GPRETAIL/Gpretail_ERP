@@ -59,7 +59,8 @@ class SyncCodesAndImportsTest extends TestCase
         $second = DocumentNumberService::resolve($source, $this->store->id, 'PUR');
         $this->assertSame([$first, $second], $source->attributes->get('_mintedDocumentNumbers')['PUR']);
 
-        $replay = Request::create('/api/direct-purchases/bulk', 'POST', ['_syncDocumentNumbers' => ['PUR' => [$first, $second]]], server: ['HTTP_X_SYNC_REPLAY' => '1']);
+        $replay = Request::create('/api/direct-purchases/bulk', 'POST', ['_syncDocumentNumbers' => ['PUR' => [$first, $second]]]);
+        $replay->attributes->set('authenticated_sync_replay', true); // Set by AuthenticateSyncReplay once the node keys are proved.
         $this->app->instance('request', $replay);
         $this->assertSame([$first, $second], [DocumentNumberService::resolve($replay, $this->store->id, 'PUR'), DocumentNumberService::resolve($replay, $this->store->id, 'PUR')]);
     }

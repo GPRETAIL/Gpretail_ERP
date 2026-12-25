@@ -31,9 +31,9 @@ class DocumentNumberService
 {
     /**
      * The request-aware entry point every controller call site should use. Detects
-     * whether this request is a sync replay (X-Sync-Replay header, set only by
-     * SyncCycleService when pushing a queued local write to cloud or a queued cloud
-     * write down to local) and, if so, reuses the original number instead of minting
+     * whether this request is a sync replay (SyncCycleService pushing a queued local
+     * write to cloud or a queued cloud write down to local, proved by its node keys in
+     * AuthenticateSyncReplay; the header alone counts for nothing) and, if so, reuses the original number instead of minting
      * a new one. Also stashes whatever number it mints/reuses onto the request's
      * attribute bag so CaptureSyncOutbox can read it back after the controller
      * returns and include it in what gets queued for the *next* hop -- this is what
@@ -42,7 +42,7 @@ class DocumentNumberService
      */
     public static function resolve(Request $request, int $storeId, string $prefix, ?\DateTimeInterface $date = null): string
     {
-        $isReplay = $request->header('X-Sync-Replay') === '1';
+        $isReplay = (bool) $request->attributes->get('authenticated_sync_replay');
         $current = app('request');
         $suppliedNumber = $request->input("_syncDocumentNumbers.{$prefix}");
         // A request that minted several numbers of one prefix (an import) sends them as a list: the replay uses

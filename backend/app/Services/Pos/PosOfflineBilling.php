@@ -63,7 +63,7 @@ class PosOfflineBilling
         }
         $billedAt = CarbonImmutable::parse($request->input('offline.billedAt'))->setTimezone(config('app.timezone'));
         $number = (string) $request->input('offline.invoiceNo');
-        if ($request->header('X-Sync-Replay') === '1') {
+        if ($request->attributes->get('authenticated_sync_replay')) {
             // Local/cloud store sync re-sending a bill that was already accepted on the other node.
             return ['billed_at' => $billedAt, 'invoice_no' => DocumentNumberService::resolve($request, $storeId, 'INV'), 'issues' => []];
         }

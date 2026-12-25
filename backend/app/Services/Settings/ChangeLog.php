@@ -32,6 +32,7 @@ use App\Models\TransportEntry;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Services\Auth\LoginSessions;
+use App\Services\Sales\GiftCreditService;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -47,7 +48,8 @@ use WeakMap;
  *
  * Deletes, cancels and master changes are noticed by themselves (observe). An edit of a document is run through
  * edit(), and keep() is called where a document's lines are deleted before the document itself.
- * Passwords and PINs are never written, only that they changed. No screen changes or removes an entry.
+ * Passwords and PINs are never written, only that they changed. Bank account numbers, and the numbers a bill can be paid
+ * with (gift voucher, credit note, coupon), are written with their last 4 characters only. No screen changes or removes an entry.
  */
 class ChangeLog
 {
@@ -85,7 +87,8 @@ class ChangeLog
         'product_variants' => ['Product size or colour', ['selling_price' => 'Selling price', 'mrp' => 'MRP']],
         'customer_prices' => ['Special price', ['price' => 'Price']],
         'taxes' => ['Tax', ['name' => 'Name', 'code' => 'Code', 'type' => 'Type', 'rate' => 'Rate', 'cgst_rate' => 'CGST', 'sgst_rate' => 'SGST', 'igst_rate' => 'IGST',
-            'is_sales_tax' => 'Used for sales', 'is_purchase_tax' => 'Used for purchases', 'is_active' => 'Active']],
+            'is_sales_tax' => 'Used for sales', 'is_purchase_tax' => 'Used for purchases',
+            'sales_price_includes_tax' => 'Sales price includes tax', 'purchase_cost_includes_tax' => 'Purchase cost includes tax', 'is_active' => 'Active']],
         'customers' => ['Customer', ['name' => 'Name', 'phone' => 'Phone', 'gstin' => 'GSTIN', 'support_credit' => 'Sells on credit', 'credit_limit' => 'Credit limit',
             'credit_days' => 'Credit days', 'bank_account_name' => 'Bank account name', 'account_no_ifsc' => 'Account number and IFSC', 'is_active' => 'Active']],
         'suppliers' => ['Supplier', ['name' => 'Name', 'phone' => 'Phone', 'gstin' => 'GSTIN', 'pan' => 'PAN', 'opening_balance' => 'Opening balance',
@@ -117,8 +120,8 @@ class ChangeLog
 
     private const SECRETS = ['password', 'approval_pin_hash'];
 
-    /** An employee's own numbers: compared in full, written with the last 4 characters only. */
-    private const LAST_FOUR = ['master_details.bank_account_no', 'master_details.pan_number', 'master_details.pf_no', 'master_details.pf_uan', 'master_details.esi_no'];
+    /** Bank accounts and an employee's own numbers: compared in full, written with the last 4 characters only. */
+    private const LAST_FOUR = ['account_no', 'account_no_ifsc', 'master_details.account_no', 'master_details.bank_account_no', 'master_details.pan_number', 'master_details.pf_no', 'master_details.pf_uan', 'master_details.esi_no'];
 
     private const RIGHTS = ['page_permissions', 'module_permissions'];
 
@@ -224,6 +227,10 @@ class ChangeLog
     {
         [, $number, $amount] = self::DOCUMENTS[$document->getTable()];
         $record = ($copy['record'] ?? []) + $document->getRawOriginal();
+        if ($document instanceof GiftCredit) {
+            $record[$number] = self::lastFour((string) $record[$number]);
+            $copy = $copy ? [...$copy, 'record' => [...$copy['record'], $number => $record[$number]]] : null;
+        }
         self::write($action, $document->getTable(), (int) $document->getKey(), (string) ($record[$number] ?? $record['purchase_no'] ?? ''), $changes, $copy,
             $amount === null ? null : (float) ($record[$amount] ?? 0), self::storeOf($record));
     }
@@ -245,6 +252,12 @@ class ChangeLog
         foreach (self::DOCUMENTS[$table][3] as $title => [$child, $column]) {
             $rows = DB::table($child)->where($column, $document->getKey())->orderBy('id')->get();
             $lines[$title] = $rows->map(fn ($line) => self::filled((array) $line, ['id', $column, 'created_at', 'updated_at']))->all();
+            // A payment with a gift voucher, credit note or coupon has its number as the reference.
+            foreach ($child === 'pos_payments' ? $lines[$title] : [] as $index => $payment) {
+                if (isset($payment['reference_no']) && in_array($payment['payment_mode'] ?? null, GiftCreditService::PAYMENT_MODE, true)) {
+                    $lines[$title][$index]['reference_no'] = self::lastFour((string) $payment['reference_no']);
+                }
+            }
         }
         // An invoice of the Warehouse > Invoice page keeps its rows inside the invoice.
         if ($own = $record['master_details']['warehouse_items'] ?? null) {
@@ -457,7 +470,18 @@ class ChangeLog
         if ($value === null || ! in_array($field, self::LAST_FOUR, true)) {
             return $value;
         }
+        // A customer's account number and IFSC are typed in one box. The IFSC names a branch, not the account.
+        if ($field === 'account_no_ifsc' && preg_match('/\b[A-Z]{4}0[A-Z0-9]{6}\b/i', $value, $ifsc)) {
+            $account = trim(str_replace($ifsc[0], '', $value), " \t\n\r/,;:|-");
 
+            return $account === '' ? "IFSC $ifsc[0]" : self::lastFour($account).", IFSC $ifsc[0]";
+        }
+
+        return self::lastFour($value);
+    }
+
+    private static function lastFour(string $value): string
+    {
         return mb_strlen($value) > 4 ? 'ends with '.mb_substr($value, -4) : 'set'; // a short one would be shown whole
     }
 

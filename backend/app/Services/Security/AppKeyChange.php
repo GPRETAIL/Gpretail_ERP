@@ -24,10 +24,14 @@ use RuntimeException;
  */
 class AppKeyChange
 {
-    /** Every column that holds a value made with Crypt::encryptString. After "->" is the key inside a JSON column. */
+    /**
+     * Every column that holds a value made with Crypt::encryptString. After "->" is the key inside a JSON column; with
+     * nothing after it the whole JSON value is the encrypted text (App\Casts\EncryptedJson).
+     */
     private const COLUMNS = [
         'stores' => ['einvoice_password', 'gst_access_key', 'backup_settings->encryption_password_encrypted'],
         'system_configurations' => ['value'],
+        'sync_outbox' => ['payload->'],
     ];
 
     /** Private folders with encrypted copies (*.enc), made by security:purge-plaintext-snapshots and the owner link. */
@@ -80,7 +84,7 @@ class AppKeyChange
         $text = (string) file_get_contents($file);
         $this->push->keepUserKeys();
         $this->write($this->copy('env'), $text, 0600);
-        $this->write($this->copy('values'), (string) json_encode($this->savedValues()), 0600);
+        $this->write($this->copy('values'), $this->savedValues(...), 0600);
 
         $old = (string) config('app.key');
         $new = 'base64:'.base64_encode(Encrypter::generateKey((string) config('app.cipher')));
@@ -150,19 +154,27 @@ class AppKeyChange
         return $before !== '' && $before !== $this->keyInFile() && in_array($before, $this->previousInFile(), true);
     }
 
-    /** @return array<string, string> each saved value as it is stored (encrypted), by its place */
-    private function savedValues(): array
+    /**
+     * Each saved value as it is stored (encrypted), by its place, as one JSON object. Written one by one: the queue for
+     * the other server can be larger than the memory a command may use.
+     *
+     * @param  resource  $file
+     */
+    private function savedValues($file): bool
     {
-        $values = [];
-        $keep = function (string $value, string $where) use (&$values): ?string {
-            $values[$where] = $value;
+        $good = fwrite($file, '{') === 1;
+        $before = '';
+        $keep = function (string $value, string $where) use ($file, &$good, &$before): ?string {
+            $entry = $before.json_encode($where).':'.json_encode($value);
+            $good = fwrite($file, $entry) === strlen($entry) && $good;
+            $before = ',';
 
             return null;
         };
         $this->eachRow($keep);
         $this->eachFile($keep);
 
-        return $values;
+        return fwrite($file, '}') === 1 && $good;
     }
 
     private function copy(string $name): string
@@ -187,13 +199,21 @@ class AppKeyChange
                     [$name, $key] = array_pad(explode('->', $column, 2), 2, null);
                     $stored = $row->{$name} ?? null;
                     $json = $key !== null ? json_decode((string) $stored, true) : null;
-                    $value = $key !== null ? ($json[$key] ?? null) : $stored;
+                    $value = match (true) {
+                        $key === null => $stored,
+                        $key === '' => $json,
+                        default => $json[$key] ?? null,
+                    };
                     if (! is_string($value) || ! $this->isEncrypted($value)) {
                         continue;
                     }
                     $new = $use($value, "{$table} {$id} {$column}");
                     if ($new !== null) {
-                        $changes[$name] = $key !== null ? json_encode([...$json, $key => $new]) : $new;
+                        $changes[$name] = match (true) {
+                            $key === null => $new,
+                            $key === '' => json_encode($new),
+                            default => json_encode([...$json, $key => $new]),
+                        };
                     }
                 }
                 if ($changes) {
@@ -313,15 +333,25 @@ class AppKeyChange
         return str_contains($text, "\r\n") ? "\r\n" : "\n";
     }
 
-    /** Writes a new file beside the old one and swaps them, so a stop halfway never leaves half a file. */
-    private function write(string $path, string $text, int $mode): void
+    /**
+     * Writes a new file beside the old one and swaps them, so a stop halfway never leaves half a file.
+     *
+     * @param  string|Closure(resource): bool  $text  the text, or what writes it and says whether all of it was written
+     */
+    private function write(string $path, string|Closure $text, int $mode): void
     {
         $path = realpath($path) ?: $path; // A linked file is written where it really is; the link stays.
         if (! is_dir(dirname($path))) {
             mkdir(dirname($path), 0700, true);
         }
         $new = $path.'.new';
-        $made = touch($new) && chmod($new, $mode) && file_put_contents($new, $text) === strlen($text);
+        $made = touch($new) && chmod($new, $mode);
+        if ($made && is_string($text)) {
+            $made = file_put_contents($new, $text) === strlen($text);
+        } elseif ($made) {
+            $made = ($file = fopen($new, 'wb')) && $text($file);
+            $made = $file && fclose($file) && $made;
+        }
         if (! $made || ! rename($new, $path)) {
             @unlink($new);
             throw new RuntimeException('Could not write '.basename($path).'. It was left as it was.');

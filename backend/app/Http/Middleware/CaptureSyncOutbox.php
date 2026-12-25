@@ -98,7 +98,8 @@ class CaptureSyncOutbox
 
         // A request already being replayed must never be re-queued -- that would
         // loop the same write back and forth between local and cloud forever.
-        if ($request->header('X-Sync-Replay') === '1' || $response->headers->get('X-Pos-Checkout-Replayed') === '1') {
+        // Only a replay that proved its node keys: the header alone would let anyone keep a write from the other server.
+        if ($request->attributes->get('authenticated_sync_replay') || $response->headers->get('X-Pos-Checkout-Replayed') === '1') {
             return;
         }
 

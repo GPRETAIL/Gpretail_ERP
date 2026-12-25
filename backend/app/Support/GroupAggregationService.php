@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Services\Tenancy\StoreQuery;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\Request;
@@ -69,7 +70,10 @@ class GroupAggregationService
             $values = collect($paginator->items())->pluck('group_value')->filter(fn ($v) => $v !== null)->unique()->values();
             if ($values->isNotEmpty()) {
                 $labelColumn = str_contains($config['label_from'], '.') ? substr($config['label_from'], strrpos($config['label_from'], '.') + 1) : $config['label_from'];
-                $labels = DB::table($join['table'])->whereIn($join['local'], $values)->pluck($labelColumn, $join['local'])->all();
+                // Some of these columns are free text (a customer's city), so the number may be another store's record.
+                // Users and stores are not owned by one store (StoreModelScope), and are reached by real links only.
+                $source = in_array($join['table'], ['users', 'stores'], true) ? DB::table($join['table']) : StoreQuery::table($join['table']);
+                $labels = $source->whereIn($join['local'], $values)->pluck($labelColumn, $join['local'])->all();
             }
         }
 

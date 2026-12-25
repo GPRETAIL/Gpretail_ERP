@@ -287,7 +287,7 @@ class SyncReplayApprovalsTest extends TestCase
         $pin = $row('/approvals/pin', 'failed', ['pin' => '86420', 'currentPassword' => 'old-password-1']);
         $this->assertSame('OLD-KEY-2', SyncOutboxEvent::find($waiting)->forReplay()['auth_key'], 'a plain row is read before it is cleaned');
 
-        $migration = require database_path('migrations/2026_12_25_160000_encrypt_sync_outbox_payloads.php');
+        $migration = require database_path('migrations/2026_12_25_160000_encrypt_payloads_in_sync_outbox_table.php');
         $migration->up();
         $once = DB::table('sync_outbox')->pluck('payload', 'id')->all();
         $migration->up();

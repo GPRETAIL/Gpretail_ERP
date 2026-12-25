@@ -2,11 +2,13 @@
 
 namespace Tests\Feature\Settings;
 
+use App\Models\Agent;
 use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\Barcode;
 use App\Models\Customer;
 use App\Models\Employee;
+use App\Models\GiftCredit;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\StoreLocalNode;
@@ -272,9 +274,46 @@ class ChangeLogTest extends TestCase
 
         $supplier = $this->supplier(['bank_account_name' => 'Sri Textiles', 'account_no' => '111122223333', 'ifsc' => 'SBIN0000001']);
         $this->putJson("/api/suppliers/$supplier", ['name' => 'Sri Textiles', 'account_no' => '999988887777', 'remarks' => 'Same day'])->assertOk();
-        $this->assertSame(['Account number' => '111122223333 > 999988887777'], $this->changes($this->entry('suppliers', 'changed')));
+        $this->assertSame(['Account number' => 'ends with 3333 > ends with 7777'], $this->changes($this->entry('suppliers', 'changed')));
         $this->deleteJson("/api/suppliers/$supplier")->assertOk();
-        $this->assertSame('999988887777', $this->entry('suppliers', 'deleted')->document['record']['Account number']);
+        $this->assertSame('ends with 7777', $this->entry('suppliers', 'deleted')->document['record']['Account number']);
+    }
+
+    public function test_bank_account_numbers_are_written_with_their_last_four_characters(): void
+    {
+        $customer = $this->postJson('/api/customers', ['name' => 'Anbu', 'mobileNo' => '9000000002'])->json('data.id');
+        Customer::find($customer)->update(['account_no_ifsc' => '111122223333 / SBIN0000001']);
+        $this->assertSame('- > ends with 3333, IFSC SBIN0000001', $this->changes($this->entry('customers', 'changed'))['Account number and IFSC']);
+        $agent = Agent::create(['store_id' => $this->store->id, 'name' => 'Ravi', 'code' => 'AG-1', 'account_no' => '111122223333', 'is_active' => true]);
+        $agent->update(['account_no' => '444455556666']);
+        $this->assertSame('ends with 3333 > ends with 6666', $this->changes($this->entry('agents', 'changed'))['Account number']);
+        $this->store->fresh()->update(['account_no' => '777788889999']);
+        $this->assertSame('- > ends with 9999', $this->changes($this->entry('stores', 'changed'))['Account number']);
+
+        $written = DB::table('audit_logs')->get()->toJson();
+        foreach (['11112222', '44445555', '77778888'] as $start) {
+            $this->assertStringNotContainsString($start, $written);
+        }
+    }
+
+    /** Redeeming looks a voucher up by its number, so the log must not hand it out. */
+    public function test_a_gift_voucher_number_is_written_with_its_last_four_characters(): void
+    {
+        $gift = fn (string $number, string $kind) => GiftCredit::create(['store_id' => $this->store->id, 'kind' => $kind, 'number' => $number, 'issued_on' => now()->toDateString(),
+            'original_amount' => 500, 'balance' => 500, 'status' => 'ACTIVE']);
+        $gift('GVC-SHOP-20261226-4321', GiftCredit::GIFT_VOUCHER)->forceFill(['status' => 'CANCELLED'])->save();
+        $cancelled = $this->entry('gift_credits', 'cancelled');
+        $this->assertSame(['ends with 4321', 'ends with 4321', 500.0], [$cancelled->label, $cancelled->document['record']['number'], $cancelled->amount]);
+        $gift('CRN-SHOP-20261226-8765', GiftCredit::CREDIT_NOTE)->delete();
+        $this->assertSame('ends with 8765', $this->entry('gift_credits', 'deleted')->label);
+
+        // Cancelling a bill gives the voucher its money back, and the bill's copy names the voucher it was paid with.
+        $gift('GVC-SHOP-20261226-9876', GiftCredit::GIFT_VOUCHER);
+        $sale = $this->postJson('/api/pos-sales', ['checkoutKey' => (string) Str::uuid(), 'saleSaveAs' => 'paid_settled', 'cashAmount' => 0,
+            'vouchers' => [['number' => 'GVC-SHOP-20261226-9876', 'amount' => 100]], 'items' => [[...$this->item, 'qty' => 1]]])->assertCreated()->json('data.id');
+        $this->deleteJson("/api/pos-sales/$sale")->assertOk();
+        $this->assertSame('ends with 9876', collect($this->entry('pos_sales', 'deleted')->document['lines']['Payments'])->firstWhere('payment_mode', 'GIFT_VOUCHER')['reference_no']);
+        $this->assertStringNotContainsString('-SHOP-20261226-', DB::table('audit_logs')->get()->toJson());
     }
 
     public function test_a_used_product_is_shown_as_switched_off(): void
