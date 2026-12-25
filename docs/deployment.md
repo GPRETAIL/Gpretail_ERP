@@ -157,8 +157,9 @@ Every night at 1:10 am (business time) each production site copies its whole dat
 `storage/app/private/nightly/vynerix-<site>-<date>.zip` with `database.sql` in it. The last 7 are kept. A failed copy goes
 to the server log, so the admins get the error alert, and the Backup Center page says it.
 
-By itself this copy is on the same server as the database. To have it outside too, set these in the site's `.env`
-(a company: `tenant/.env`), then run `php artisan config:cache` on the main site:
+By itself this copy is on the same server as the database. To have it outside too, set these in the site's `.env` (a
+company: `tenant/.env`). On the main site, run `php artisan config:cache` afterwards. A company needs no command, unless
+`tenant/storage/config-cache.php` exists: then run `php tenant/artisan config:cache`.
 
 | Setting | What it is |
 |---|---|
