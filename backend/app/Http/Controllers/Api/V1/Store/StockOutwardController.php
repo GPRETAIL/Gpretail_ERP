@@ -12,6 +12,7 @@ use App\Services\Documents\DocumentNumberService;
 use App\Services\Inventory\StockService;
 use App\Services\Inventory\StoreTransferMapper;
 use App\Services\Inventory\VariantResolverService;
+use App\Services\Settings\ChangeLog;
 use App\Services\Tenancy\StoreContext;
 use App\Support\PaginationService;
 use App\Support\WholeList;
@@ -281,6 +282,7 @@ class StockOutwardController extends Controller
                     }
                 }
 
+                ChangeLog::keep($outward);
                 $outward->items()->delete();
                 $outward->delete();
             });

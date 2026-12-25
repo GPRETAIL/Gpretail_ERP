@@ -8,6 +8,7 @@ use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Inventory\ReorderService;
+use App\Services\Settings\ChangeLog;
 use App\Services\Tenancy\StoreQuery;
 use App\Support\WholeList;
 use Illuminate\Http\Request;
@@ -61,7 +62,7 @@ class PurchaseOrderController extends Controller
         $order = $this->find($id);
         $this->expect($order, [PurchaseOrderStatus::Draft->value], 'Only a draft purchase order can be edited.');
         $data = $this->validated($request);
-        DB::transaction(function () use ($order, $data) {
+        ChangeLog::edit($order, function () use ($order, $data) {
             $order->update(array_intersect_key($data, array_flip(['supplier_id', 'po_date', 'expected_date', 'notes'])));
             $this->replaceLines($order, $data['items']);
         });
@@ -108,7 +109,7 @@ class PurchaseOrderController extends Controller
     {
         $order = $this->find($id);
         $this->expect($order, [PurchaseOrderStatus::Draft->value], 'Only a draft purchase order can be deleted; cancel an approved one instead.');
-        $order->delete();
+        DB::transaction(fn () => $order->delete());
 
         return response()->json(['success' => true, 'message' => 'Draft purchase order deleted.']);
     }

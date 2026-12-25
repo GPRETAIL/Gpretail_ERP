@@ -16,6 +16,7 @@ use App\Services\Inventory\DirectPurchaseStock;
 use App\Services\Inventory\PurchaseOrderReceipts;
 use App\Services\Inventory\StockService;
 use App\Services\Inventory\VariantResolverService;
+use App\Services\Settings\ChangeLog;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use App\Support\WholeList;
@@ -449,7 +450,7 @@ class DirectPurchaseController extends Controller
             $updates['total_qty'] = $data['total_qty'];
         }
 
-        $purchase = DB::transaction(function () use ($purchase, $data, $updates, $itemsProvided, $request, $receipts, $previousOrderId) {
+        $purchase = ChangeLog::edit($purchase, function () use ($purchase, $data, $updates, $itemsProvided, $request, $receipts, $previousOrderId) {
             // Read again under a lock: its goods may have gone into stock, or it may be deleted, since it was read above.
             $purchase = DirectPurchase::whereKey($purchase->id)->lockForUpdate()->first();
             abort_unless((bool) $purchase, 404, 'Direct purchase not found');
@@ -569,6 +570,7 @@ class DirectPurchaseController extends Controller
                     }
                 }
 
+                ChangeLog::keep($purchase);
                 $purchase->items()->delete();
                 $purchase->delete();
                 app(PurchaseOrderReceipts::class)->sync($purchase->purchase_order_id); // Its goods no longer count as received.

@@ -9,6 +9,7 @@ use App\Services\Accounting\LedgerPoster;
 use App\Services\Auth\LoginSessions;
 use App\Services\Notifications\RealtimeService;
 use App\Services\Platform\SyncIds;
+use App\Services\Settings\ChangeLog;
 use App\Services\Settings\SettingHistory;
 use App\Services\Tenancy\StoreModelScope;
 use App\Services\Tenancy\StoreSchema;
@@ -131,6 +132,7 @@ class AppServiceProvider extends ServiceProvider
                 && (! $idle || ! $token->last_used_at || $token->last_used_at->gt(now()->subMinutes($idle)));
         });
         LedgerPoster::observe();
+        ChangeLog::observe();
         $scope = app(StoreModelScope::class);
         Event::listen('eloquent.booted: App\\Models\\*', function ($event, $models) use ($scope): void {
             $scope->bootModel($models[0]);

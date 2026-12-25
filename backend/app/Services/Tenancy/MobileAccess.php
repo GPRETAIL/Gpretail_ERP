@@ -78,7 +78,7 @@ class MobileAccess
         'PayrollSettingsController' => '/hrms/payroll-settings', 'PayrollReportController' => '/hrms/payroll-reports', 'AdditionalPayController' => '/hrms/additional-pay',
         'StoreDashboardController' => '/dashboard/store', 'MastersDashboardController' => '/masters/product',
         'ApplicationSettingsController' => '/settings/application-settings', 'SettingsController' => '/settings/application-settings', 'SettingsDashboardController' => '/settings/application-settings',
-        'ConfigurationController' => '/settings/application-settings', 'BackupController' => '/settings/backup',
+        'ConfigurationController' => '/settings/application-settings', 'BackupController' => '/settings/backup', 'ChangeLogController' => '/settings/change-log',
         'StoreController' => '/settings/company', 'UserAccessController' => '/settings/company',
         'ItemLocatorController' => '/sales/stock-item-locator', 'StaffAppSetupController' => '/hrms/staff-app',
         'HrAnnouncementController' => '/hrms/announcements', 'HrTicketController' => '/hrms/helpdesk', 'HrDocumentController' => '/hrms/documents',

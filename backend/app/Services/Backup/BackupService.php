@@ -142,6 +142,7 @@ class BackupService
             'attendances' => ['scope' => 'via_parent', 'parent' => 'employees', 'local_fk' => 'employee_id'],
             'app_notifications' => ['scope' => 'store_id'],
             'setting_changes' => ['scope' => 'store_id'],
+            'audit_logs' => ['scope' => 'store_id'],
             'recipient_groups' => ['scope' => 'store_id'],
             'recipient_group_members' => ['scope' => 'via_parent', 'parent' => 'recipient_groups', 'local_fk' => 'recipient_group_id'],
             'report_schedules' => ['scope' => 'store_id'],
@@ -218,11 +219,12 @@ class BackupService
     ];
 
     /** Each server's own: the other server never gets these through the catch-up copy (numbers and warehouses go separately). */
-    private const NOT_IN_CATCH_UP = ['document_number_counters', 'pos_checkout_requests', 'setting_changes', 'warehouses'];
+    private const NOT_IN_CATCH_UP = ['audit_logs', 'document_number_counters', 'pos_checkout_requests', 'setting_changes', 'warehouses'];
 
     /** Rows known by these columns, not by their id: the same row can have been saved again since, under a new id. */
     private const NATURAL_KEYS = [
         'approval_limits' => ['store_id', 'role'],
+        'audit_logs' => ['uuid'],
         'counter_billing_dates' => ['store_id', 'counter_id'],
         'document_number_counters' => ['store_id', 'prefix', 'period', 'origin'],
         'incentive_payouts' => ['store_id', 'month', 'employee_id'],
@@ -784,7 +786,8 @@ class BackupService
             $rows = array_map(fn (array $row) => Arr::except($row, ['id']), $rows); // Its id may be another row's by now.
         }
         $key = self::rowKey($table);
-        $this->upsertRows($table, $rows, $key, array_values(array_diff(array_keys($rows[0]), $key)));
+        // An entry of the change log is brought back when it is missing, never written over.
+        $this->upsertRows($table, $rows, $key, $table === 'audit_logs' ? [] : array_values(array_diff(array_keys($rows[0]), $key)));
     }
 
     private function assertRestoreScope(string $table, array $rows, int $storeId): void
@@ -813,7 +816,8 @@ class BackupService
             foreach ($rows as $row) {
                 $assertOwner($row, 'Archive contains records outside the selected store or an unsupported ownership relationship.');
             }
-            $ids = array_values(array_unique(array_column($rows, 'id')));
+            // Rows known by other columns do not take the id from the file, so that id may be another store's here.
+            $ids = isset(self::NATURAL_KEYS[$table]) ? [] : array_values(array_unique(array_column($rows, 'id')));
             foreach (array_chunk($ids, 500) as $idChunk) {
                 $existingById = DB::table($table)->whereIn('id', $idChunk)->get(array_merge(['id'], $ownership))->keyBy('id');
                 foreach ($existingById as $row) {

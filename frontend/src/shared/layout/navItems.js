@@ -734,6 +734,7 @@ const allNavItems = [
         path: "/settings/backup",
         icon: ArchiveBoxIcon,
       },
+      { name: "Change Log", path: "/settings/change-log", icon: ClipboardDocumentListIcon },
       {
         name: "Remote Support",
         path: "/settings/remote-support",

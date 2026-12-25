@@ -37,6 +37,7 @@ use App\Services\Sales\BusinessDate;
 use App\Services\Sales\CashRegisterService;
 use App\Services\Sales\GiftCreditService;
 use App\Services\Sales\Salespeople;
+use App\Services\Settings\ChangeLog;
 use App\Services\Tenancy\PagePermissions;
 use App\Support\BusinessDay;
 use App\Support\GroupAggregationService;
@@ -926,6 +927,7 @@ class PosSaleController extends Controller
             // Coupons the bill earned are cancelled unless they were already used.
             app(GiftCreditService::class)->cancelIssuedOnSale($sale);
 
+            ChangeLog::keep($sale);
             $sale->payments()->delete();
             $sale->items()->delete();
             $sale->delete();

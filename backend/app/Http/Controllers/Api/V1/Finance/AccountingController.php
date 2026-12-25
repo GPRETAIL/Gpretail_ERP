@@ -11,6 +11,7 @@ use App\Services\Accounting\ChartOfAccounts;
 use App\Services\Accounting\LedgerPoster;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Reports\ReportSummaryService;
+use App\Services\Settings\ChangeLog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -129,7 +130,7 @@ class AccountingController extends Controller
         $storeId = $this->store($request);
         $voucher = $this->manualVoucher($storeId, $id);
         $data = $this->validVoucher($request, $storeId);
-        DB::transaction(function () use ($voucher, $data) {
+        ChangeLog::edit($voucher, function () use ($voucher, $data) {
             $voucher->update(['voucher_type' => $data['voucher_type'], 'voucher_date' => $data['voucher_date'], 'reference_no' => $data['reference_no'] ?? null,
                 'narration' => $data['narration'] ?? null, 'amount' => $data['amount']]);
             $voucher->lines()->delete();
@@ -142,7 +143,7 @@ class AccountingController extends Controller
     public function destroyVoucher(Request $request, int $id): JsonResponse
     {
         $voucher = $this->manualVoucher($this->store($request), $id);
-        $voucher->delete();
+        DB::transaction(fn () => $voucher->delete());
 
         return response()->json(['success' => true, 'message' => "Voucher {$voucher->voucher_no} deleted"]);
     }

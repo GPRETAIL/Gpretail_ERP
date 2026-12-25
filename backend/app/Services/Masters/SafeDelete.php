@@ -52,7 +52,7 @@ class SafeDelete
             'supplier_payments.created_by', 'inventory_entries.created_by', 'stock_outwards.created_by', 'stock_outwards.received_by',
             'stock_transactions.created_by', 'physical_stocks.created_by', 'physical_stocks.approved_by', 'vouchers.created_by',
             'hr_payroll_runs.created_by', 'hr_payroll_runs.submitted_by', 'hr_settlements.submitted_by', 'hr_loans.decided_by',
-            'hr_leave_applications.decided_by', 'hr_expense_claims.decided_by', 'setting_changes.user_id',
+            'hr_leave_applications.decided_by', 'hr_expense_claims.decided_by', 'setting_changes.user_id', 'audit_logs.user_id',
         ],
         'transports' => ['transport_entries.transport_id', 'direct_purchases.transport_id', 'purchase_invoices.transport_id'],
         // Products and purchases without their tax would be billed or reported at 0%.

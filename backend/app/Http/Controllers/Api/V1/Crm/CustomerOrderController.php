@@ -13,6 +13,7 @@ use App\Models\Product;
 use App\Models\Stock;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Sales\BusinessDate;
+use App\Services\Settings\ChangeLog;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use App\Support\WholeList;
@@ -241,7 +242,7 @@ class CustomerOrderController extends Controller
             ], 404);
         }
 
-        DB::transaction(function () use ($request, $order) {
+        ChangeLog::edit($order, function () use ($request, $order) {
             $updates = array_filter([
                 'customer_id' => $request->input('customerId') ?: $request->input('customer_id'),
                 'supplier_id' => $request->input('supplierId') ?: $request->input('supplier_id'),
@@ -346,6 +347,7 @@ class CustomerOrderController extends Controller
         }
 
         DB::transaction(function () use ($order) {
+            ChangeLog::keep($order);
             $order->communications()->delete();
             $order->items()->delete();
             $order->delete();

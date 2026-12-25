@@ -5,6 +5,7 @@ namespace App\Services\Accounting;
 use App\Models\Customer;
 use App\Models\OpeningBill;
 use App\Models\Supplier;
+use App\Services\Settings\ChangeLog;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -59,6 +60,8 @@ class OpeningBalances
                     throw ValidationException::withMessages(['rows' => "{$account->name}: the opening comes from its opening bills. Change the bills instead."]);
                 }
                 DB::table('ledger_accounts')->where('id', $account->id)->update(['opening_balance' => $amount, 'updated_at' => now()]);
+                ChangeLog::write('changed', 'ledger_accounts', (int) $account->id, $account->name,
+                    [ChangeLog::change('Opening balance', number_format((float) $account->opening_balance, 2, '.', ''), number_format($amount, 2, '.', ''))], storeId: (int) $account->store_id);
             }
         });
 
@@ -100,7 +103,7 @@ class OpeningBalances
             throw ValidationException::withMessages(['party_id' => 'Payments are recorded against this bill; its party cannot change.']);
         }
 
-        return DB::transaction(function () use ($storeId, $data, $userId, $bill) {
+        $save = function () use ($storeId, $data, $userId, $bill) {
             $previous = $bill ? [$bill->party_type, (int) $bill->party_id] : null;
             $bill ??= new OpeningBill(['store_id' => $storeId, 'created_by' => $userId]);
             $bill->fill([
@@ -113,7 +116,9 @@ class OpeningBalances
             $this->syncParty($storeId, $bill->party_type, (int) $bill->party_id);
 
             return $bill;
-        });
+        };
+
+        return $bill ? ChangeLog::edit($bill, $save) : DB::transaction($save);
     }
 
     public function deleteBill(int $storeId, OpeningBill $bill): void

@@ -11,6 +11,7 @@ use App\Services\Documents\DocumentNumberService;
 use App\Services\Forms\WarehouseInvoiceForm;
 use App\Services\Inventory\StockService;
 use App\Services\Inventory\VariantResolverService;
+use App\Services\Settings\ChangeLog;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use App\Support\WholeList;
@@ -239,14 +240,14 @@ class PurchaseInvoiceController extends Controller
         }
 
         if (($invoice->master_details['workflow'] ?? null) === 'warehouse_invoice') {
-            $invoice = app(WarehouseInvoiceForm::class)->save($request, (int) $invoice->store_id, $invoice);
+            $invoice = ChangeLog::edit($invoice, fn () => app(WarehouseInvoiceForm::class)->save($request, (int) $invoice->store_id, $invoice));
 
             return response()->json(['success' => true, 'message' => 'Invoice updated successfully', 'data' => $invoice]);
         }
 
-        $invoice->update($request->only([
+        ChangeLog::edit($invoice, fn () => $invoice->update($request->only([
             'supplier_id', 'invoice_date', 'supplier_invoice_no', 'status', 'notes',
-        ]));
+        ])));
 
         return response()->json([
             'success' => true,
@@ -274,6 +275,7 @@ class PurchaseInvoiceController extends Controller
                     );
                 }
 
+                ChangeLog::keep($invoice);
                 $invoice->items()->delete();
                 $invoice->delete();
             });

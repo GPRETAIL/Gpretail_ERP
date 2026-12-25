@@ -17,6 +17,7 @@ describe("menu", () => {
     expect(pages).toContain("/store/physical-stock-audit");
     expect(pages).toContain("/crm/analyser");
     expect(pages).toContain("/settings/application-settings");
+    expect(pages).toContain("/settings/change-log");
     expect(pages).not.toContain("/store/price-changer");
   });
 

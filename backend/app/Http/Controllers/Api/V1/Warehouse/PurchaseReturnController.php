@@ -14,6 +14,7 @@ use App\Models\Supplier;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Inventory\StockService;
 use App\Services\Inventory\VariantResolverService;
+use App\Services\Settings\ChangeLog;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use App\Support\WholeList;
@@ -235,6 +236,7 @@ class PurchaseReturnController extends Controller
                 Barcode::query()->whereIn('id', $pieceIds)->update(['is_active' => true]);
             }
 
+            ChangeLog::keep($return);
             $return->items()->delete();
             $return->delete();
         });

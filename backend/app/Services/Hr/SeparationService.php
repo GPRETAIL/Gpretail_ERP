@@ -172,7 +172,7 @@ class SeparationService
             $employee = Employee::withoutGlobalScopes()->findOrFail($separation->employee_id);
             Employee::withoutGlobalScopes()->whereKey($employee->id)->update(['relieving_date' => $lastDay, 'is_active' => false]);
             if ($employee->user_id && $this->loginCanBeClosed($employee)) {
-                User::whereKey($employee->user_id)->update(['is_active' => false]);
+                User::find($employee->user_id)?->update(['is_active' => false]);
                 DB::table('personal_access_tokens')->where('tokenable_type', User::class)->where('tokenable_id', $employee->user_id)->delete();
             }
             HrLeaveApplication::withoutGlobalScopes()->where('employee_id', $employee->id)->where('status', 'PENDING')->update(['status' => 'CANCELLED']);

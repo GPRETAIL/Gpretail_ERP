@@ -12,6 +12,7 @@ use App\Services\Auth\LoginSessions;
 use App\Services\Hr\StaffAppAccess;
 use App\Services\Masters\SafeDelete;
 use App\Services\Platform\StoreLicenceVerifier;
+use App\Services\Settings\ChangeLog;
 use App\Services\Tenancy\MobileAccess;
 use App\Services\Tenancy\PagePermissions;
 use App\Services\Tenancy\StoreContext;
@@ -210,7 +211,7 @@ class UserAccessController extends Controller
                 'role' => $request->input('role', 'staff'), 'store_id' => $ids[0], 'platform_company_code' => $company,
                 'phone' => $request->input('phone'), 'is_active' => $request->boolean('is_active', true),
                 'must_change_password' => $request->boolean('must_change_password', false), 'page_permissions' => $permissions]);
-            $user->assignedStores()->sync($ids);
+            $this->assignStores($user, $ids);
             app(RequestMemo::class)->flush();
 
             return $user;
@@ -250,12 +251,23 @@ class UserAccessController extends Controller
                 $data['password'] = Hash::make($request->input('password'));
             }
             $user->update([...$data, 'store_id' => $ids[0], 'platform_company_code' => $company, 'page_permissions' => $permissions]);
-            $user->assignedStores()->sync($ids);
+            $this->assignStores($user, $ids);
             app(RequestMemo::class)->flush();
             $user->tokens()->delete();
         });
 
         return response()->json(['success' => true, 'message' => 'User updated successfully', 'data' => $this->presentUser($user->fresh('store'))]);
+    }
+
+    private function assignStores(User $user, array $ids): void
+    {
+        $names = fn () => $user->assignedStores()->orderBy('stores.name')->pluck('stores.name')->implode(', ');
+        $before = $names();
+        $changed = array_filter($user->assignedStores()->sync($ids));
+        // A new login with one store has it in its own entry already.
+        if ($changed && ! ($user->wasRecentlyCreated && count($ids) === 1)) {
+            ChangeLog::write('changed', 'users', (int) $user->id, ChangeLog::nameOf($user), [ChangeLog::change('Stores', $before ?: null, $names())], storeId: (int) $user->store_id);
+        }
     }
 
     public function destroy(int|string $id)

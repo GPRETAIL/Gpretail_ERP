@@ -16,9 +16,11 @@ use App\Models\Store;
 use App\Services\Inventory\DirectPurchaseStock;
 use App\Services\Inventory\ItemLocatorService;
 use App\Services\Inventory\VariantResolverService;
+use App\Services\Settings\ChangeLog;
 use App\Support\PaginationService;
 use App\Support\WholeList;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -319,7 +321,8 @@ class BarcodeController extends Controller
         $mrp = $request->input('mrp');
         $discountPerc = $request->input('discountPerc', 0);
 
-        DB::transaction(function () use (
+        $purchase = $dpItemId ? DirectPurchase::find(DirectPurchaseItem::whereKey($dpItemId)->value('direct_purchase_id')) : null;
+        $save = function () use (
             $dpItemId, $jumpDetailIndex,
             $productId, $brandId, $size, $styleId, $designNo,
             $materialId, $patternId, $sleeveId, $fitId, $typeId, $colorId,
@@ -368,22 +371,41 @@ class BarcodeController extends Controller
 
             // Update any existing barcodes for this item
             if ($dpItemId) {
-                Barcode::where('direct_purchase_item_id', $dpItemId)
-                    ->when($jumpDetailIndex !== null, fn ($q) => $q->where('jump_detail_index', $jumpDetailIndex))
-                    ->update(array_filter([
-                        'product_id' => $productId ?: null,
-                        'size' => $size ?: null,
-                        'design_no' => $designNo ?: null,
-                        'mrp' => $mrp ?: null,
-                        'discount_perc' => $discountPerc,
-                    ], fn ($v) => $v !== null));
+                $labels = Barcode::where('direct_purchase_item_id', $dpItemId)
+                    ->when($jumpDetailIndex !== null, fn ($q) => $q->where('jump_detail_index', $jumpDetailIndex));
+                $this->noteLabelPrice((clone $labels)->get(['id', 'barcode', 'product_name', 'mrp', 'discount_perc']), $mrp, $discountPerc);
+                $labels->update(array_filter([
+                    'product_id' => $productId ?: null,
+                    'size' => $size ?: null,
+                    'design_no' => $designNo ?: null,
+                    'mrp' => $mrp ?: null,
+                    'discount_perc' => $discountPerc,
+                ], fn ($v) => $v !== null));
             }
-        });
+        };
+        $purchase ? ChangeLog::edit($purchase, $save) : DB::transaction($save);
 
         return response()->json([
             'success' => true,
             'message' => 'Item updated successfully',
         ]);
+    }
+
+    /** The price on printed labels is what the counter sells at, so a change of it goes into the change log. */
+    private function noteLabelPrice(Collection $labels, mixed $mrp, mixed $discount): void
+    {
+        $first = $labels->first();
+        $money = fn ($value) => number_format((float) $value, 2, '.', '');
+        $changes = [];
+        foreach (['MRP' => [$first?->mrp, $mrp ?: null], 'Discount %' => [$first?->discount_perc, $discount]] as $field => [$from, $to]) {
+            if ($first && $to !== null && $money($from) !== $money($to)) {
+                $changes[] = ChangeLog::change($field, $money($from), $money($to));
+            }
+        }
+        if ($changes) {
+            $more = $labels->count() - 1;
+            ChangeLog::write('changed', 'barcodes', (int) $first->id, trim("{$first->barcode} {$first->product_name}").($more ? " and {$more} more" : ''), $changes);
+        }
     }
 
     /* ─────────────────────────────────────────────────────────────

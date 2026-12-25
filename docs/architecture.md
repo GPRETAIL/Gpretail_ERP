@@ -134,6 +134,19 @@ Cancelled requests and 4xx API errors are not reported, and the same error is se
   nightly copy comes through the error alert.
 - **On-prem copy:** `catchUpTableManifest()` sends the same tables, without HRMS, logins and `NOT_IN_CATCH_UP`.
 
+## Change Log
+
+Settings > Change Log (`Services/Settings/ChangeLog.php`, table `audit_logs`) keeps who deleted, cancelled or changed what.
+- **Documents** (`DOCUMENTS`): a full copy with the lines and the names of what they point at. A delete or cancel is
+  noticed by itself. Code that edits a document runs the edit through `ChangeLog::edit()`. Code that deletes the lines
+  before the document calls `ChangeLog::keep()` first.
+- **Masters** (`MASTERS`): the old and new value of the followed fields. They are noticed when the record is saved through
+  its model. `DB::table()` and query updates are not noticed, so use the model for a followed field, or call `write()`.
+- **Secrets:** for a password or PIN only the fact that it changed is kept.
+- **Read only:** the model refuses updates and deletes, and there is no route for them. A restored backup adds missing
+  entries and overwrites none. Each server keeps its own log. A write that came from the other server is marked so.
+- A new document type or followed field goes in those lists, with a test in `ChangeLogTest`.
+
 ## Lists: Group By and pinned rows
 
 Every list uses `shared/components/FilterableDataTable.jsx`, and every list offers Group By on its columns.

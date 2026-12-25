@@ -8,6 +8,7 @@ use App\Models\ApprovalLimit;
 use App\Models\ApprovalRequest;
 use App\Services\Approvals\ApprovalService;
 use App\Services\Security\FailedAttempts;
+use App\Services\Settings\ChangeLog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -43,20 +44,34 @@ class ApprovalController extends Controller
         $data = $request->validated();
         $storeId = $this->storeId($request);
         DB::transaction(function () use ($data, $storeId) {
+            $before = $this->limitsInWords($storeId);
             ApprovalLimit::withoutGlobalScopes()->where('store_id', $storeId)->delete();
-            if (! $data['enabled']) {
-                return;
-            }
-            foreach (array_keys(ApprovalService::RECOMMENDED) as $role) {
+            foreach ($data['enabled'] ? array_keys(ApprovalService::RECOMMENDED) : [] as $role) {
                 $given = collect($data['limits'] ?? [])->firstWhere('role', $role) ?? ApprovalService::RECOMMENDED[$role];
                 ApprovalLimit::create(['store_id' => $storeId, 'role' => $role,
                     'max_discount_percent' => $given['max_discount_percent'] ?? null, 'max_refund_amount' => $given['max_refund_amount'] ?? null,
                     'max_credit_amount' => $given['max_credit_amount'] ?? null,
                     'allow_no_receipt_refund' => (bool) ($given['allow_no_receipt_refund'] ?? false)]);
             }
+            $after = $this->limitsInWords($storeId);
+            $changed = array_keys(array_filter($before + $after, fn ($role) => ($before[$role] ?? null) !== ($after[$role] ?? null), ARRAY_FILTER_USE_KEY));
+            if ($changed) {
+                ChangeLog::write('changed', 'approval_limits', null, 'Approval limits', array_map(fn ($role) => ChangeLog::change($role, $before[$role] ?? null, $after[$role] ?? null), $changed), storeId: $storeId);
+            }
         });
 
         return $this->limits($request);
+    }
+
+    /** @return array<string, string> role => its limits, for the change log */
+    private function limitsInWords(int $storeId): array
+    {
+        $upTo = fn (?float $value, string $unit = '') => $value === null ? 'no limit' : 'up to '.$value.$unit;
+
+        return ApprovalLimit::withoutGlobalScopes()->where('store_id', $storeId)->orderBy('role')->get()->mapWithKeys(fn (ApprovalLimit $limit) => [
+            ucfirst(str_replace('_', ' ', $limit->role)) => 'discount '.$upTo($limit->max_discount_percent, '%').', refund '.$upTo($limit->max_refund_amount).', credit '.$upTo($limit->max_credit_amount)
+                .', refund without a bill '.($limit->allow_no_receipt_refund ? 'allowed' : 'not allowed'),
+        ])->all();
     }
 
     public function myLimit(Request $request): JsonResponse

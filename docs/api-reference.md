@@ -1,6 +1,6 @@
 # API reference
 
-Every endpoint under `/api`, grouped by module (804 endpoints). Generated from
+Every endpoint under `/api`, grouped by module (808 endpoints). Generated from
 `php artisan route:list --sort=definition --json`; regenerate it after changing routes.
 
 - Each signed-in endpoint is also served under `/api/v1/...` with the same behaviour.
@@ -22,8 +22,8 @@ Every endpoint under `/api`, grouped by module (804 endpoints). Generated from
 - [Notifications](#notifications) (11)
 - [Other](#other) (1)
 - [Platform](#platform) (29)
-- [Sales](#sales) (136)
-- [Settings](#settings) (90)
+- [Sales](#sales) (137)
+- [Settings](#settings) (94)
 - [Store](#store) (32)
 - [Warehouse](#warehouse) (62)
 
@@ -740,6 +740,9 @@ Every endpoint under `/api`, grouped by module (804 endpoints). Generated from
 | GET | `/api/admin/monitoring/companies` | StoreController@index | yes |
 | POST | `/api/admin/notify` | SettingsController@notify | yes |
 | GET | `/api/application-settings` | ApplicationSettingsController@index | yes |
+| GET | `/api/change-log/options` | ChangeLogController@options | yes |
+| GET | `/api/change-log/{id}` | ChangeLogController@show | yes |
+| GET | `/api/change-log` | ChangeLogController@index | yes |
 | GET | `/api/backups/overview` | BackupController@overview | yes |
 | GET|POST|PUT | `/api/backups/settings` | BackupController@settings | yes |
 | POST | `/api/backups/cloud-test` | BackupController@cloudTest | yes |
@@ -755,6 +758,7 @@ Every endpoint under `/api`, grouped by module (804 endpoints). Generated from
 | GET | `/api/local-printer-service/installer` | SettingsController@localPrinterInstaller | yes |
 | GET|POST|PUT | `/api/sales-customization` | SettingsController@salesCustomization | yes |
 | GET|POST|PUT | `/api/sales-customisation` | SettingsController@salesCustomization | yes |
+| GET | `/api/user-access/names` | UserAccessController@names | yes |
 | GET | `/api/user-access/groups` | UserAccessController@groupsIndex | yes |
 | POST | `/api/user-access/groups` | UserAccessController@groupsStore | yes |
 | PUT | `/api/user-access/groups/{id}` | UserAccessController@groupsUpdate | yes |

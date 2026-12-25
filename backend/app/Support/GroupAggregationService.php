@@ -61,7 +61,7 @@ class GroupAggregationService
         // A joined label (e.g. supplier_id -> suppliers.name) is looked up for just this page of
         // groups, not joined into the list's query: the list's own search/filters use unqualified
         // columns (name, email, ...) that a joined table would make ambiguous.
-        $labels = [];
+        $labels = $config['labels'] ?? [];
         if (! empty($config['join']) && ! empty($config['label_from'])) {
             $join = $config['join'];
             $values = collect($paginator->items())->pluck('group_value')->filter(fn ($v) => $v !== null)->unique()->values();

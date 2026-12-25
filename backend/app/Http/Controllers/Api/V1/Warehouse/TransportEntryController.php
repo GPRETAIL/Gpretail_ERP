@@ -7,11 +7,13 @@ use App\Models\Transport;
 use App\Models\TransportEntry;
 use App\Services\Documents\DocumentNumberService;
 use App\Services\Forms\MasterFormData;
+use App\Services\Settings\ChangeLog;
 use App\Services\Tenancy\StoreQuery;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use App\Support\WholeList;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -158,7 +160,7 @@ class TransportEntryController extends Controller
             ], 404);
         }
 
-        $entry->update($this->formData($request, $entry));
+        ChangeLog::edit($entry, fn () => $entry->update($this->formData($request, $entry)));
 
         return response()->json([
             'success' => true,
@@ -178,7 +180,7 @@ class TransportEntryController extends Controller
             ], 404);
         }
 
-        $entry->delete();
+        DB::transaction(fn () => $entry->delete());
 
         return response()->json([
             'success' => true,

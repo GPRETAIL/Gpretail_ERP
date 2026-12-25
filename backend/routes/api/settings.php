@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\Platform\StoreActivationController;
 use App\Http\Controllers\Api\V1\Settings\ApplicationSettingsController;
 use App\Http\Controllers\Api\V1\Settings\BackupController;
+use App\Http\Controllers\Api\V1\Settings\ChangeLogController;
 use App\Http\Controllers\Api\V1\Settings\LoginSessionController;
 use App\Http\Controllers\Api\V1\Settings\MessagingSettingsController;
 use App\Http\Controllers\Api\V1\Settings\RemoteSupportController;
@@ -50,6 +51,11 @@ Route::get('admin/monitoring/companies', [StoreController::class, 'index']);
 Route::post('admin/notify', [SettingsController::class, 'notify']);
 
 Route::get('application-settings', [ApplicationSettingsController::class, 'index']);
+
+// Change Log: read only, there is no route that changes or removes an entry
+Route::get('change-log/options', [ChangeLogController::class, 'options']);
+Route::get('change-log/{id}', [ChangeLogController::class, 'show'])->whereNumber('id');
+Route::get('change-log', [ChangeLogController::class, 'index']);
 
 // Backups - real synchronous local-storage backup/restore engine
 Route::get('backups/overview', [BackupController::class, 'overview']);

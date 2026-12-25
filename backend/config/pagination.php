@@ -1,5 +1,7 @@
 <?php
 
+use App\Services\Settings\ChangeLog;
+
 return [
     'default_mode' => env('PAGINATION_DEFAULT_MODE', 'auto'),
     'default_limit' => 50,
@@ -481,6 +483,14 @@ return [
             'default_order' => 'desc',
             'tie_breaker' => 'id',
             'allowed_sorts' => ['id', 'created_at'],
+            'groupable_columns' => [
+                'user_name' => ['column' => 'user_name'],
+                'action' => ['column' => 'action', 'labels' => ChangeLog::ACTIONS],
+                'subject' => ['column' => 'subject', 'labels' => ChangeLog::subjects()],
+                'label' => ['column' => 'label'],
+                'source' => ['column' => 'source', 'labels' => ChangeLog::SOURCES],
+                'ip_address' => ['column' => 'ip_address'],
+            ],
         ],
     ],
 ];

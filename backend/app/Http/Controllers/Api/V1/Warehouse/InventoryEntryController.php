@@ -11,6 +11,7 @@ use App\Services\Documents\DocumentNumberService;
 use App\Services\Forms\WarehouseInventoryForm;
 use App\Services\Inventory\StockService;
 use App\Services\Inventory\VariantResolverService;
+use App\Services\Settings\ChangeLog;
 use App\Support\GroupAggregationService;
 use App\Support\PaginationService;
 use App\Support\WholeList;
@@ -201,7 +202,7 @@ class InventoryEntryController extends Controller
 
         if (WarehouseInventoryForm::handles($request)) {
             try {
-                app(WarehouseInventoryForm::class)->save($request, (int) $entry->store_id, $entry);
+                ChangeLog::edit($entry, fn () => app(WarehouseInventoryForm::class)->save($request, (int) $entry->store_id, $entry));
             } catch (InsufficientStockException $e) {
                 // Lowering a row below what has already been sold would push stock negative.
                 return response()->json(['success' => false, 'message' => 'Some of this stock is already sold, so these rows cannot be reduced. '.$e->getMessage()], 422);
@@ -209,7 +210,7 @@ class InventoryEntryController extends Controller
 
             return response()->json(['success' => true, 'message' => 'Inventory entry updated successfully', 'data' => $entry->fresh(self::DETAIL_RELATIONS)]);
         }
-        $entry->update($request->only(['status', 'notes', 'entry_date']));
+        ChangeLog::edit($entry, fn () => $entry->update($request->only(['status', 'notes', 'entry_date'])));
 
         return response()->json([
             'success' => true,
@@ -238,6 +239,7 @@ class InventoryEntryController extends Controller
                     );
                 }
 
+                ChangeLog::keep($entry);
                 $entry->items()->delete();
                 $entry->delete();
             });
