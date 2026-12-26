@@ -339,7 +339,7 @@ class StockOutwardController extends Controller
         $own = (float) ($item->variant_id ? DB::table('product_variants')->where('id', $item->variant_id)->value('cost_price') : 0)
             ?: (float) DB::table('products')->where('id', $item->product_id)->value('cost_price');
 
-        return round(((float) $batches->value + max(0, $qty - (float) $batches->qty) * $own) / $qty, 2);
+        return round(((float) $batches->value + max(0, $qty - (float) $batches->qty) * $own) / $qty, 6); // Not to the paisa: the value of the whole line is what must agree.
     }
 
     /** @return list<int> */

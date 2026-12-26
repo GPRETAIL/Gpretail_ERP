@@ -25,7 +25,7 @@ class StockBatch extends Model
         return [
             'received_qty' => 'decimal:3',
             'remaining_qty' => 'decimal:3',
-            'cost_price' => 'decimal:2',
+            'cost_price' => 'decimal:6',
             'received_at' => 'datetime',
         ];
     }

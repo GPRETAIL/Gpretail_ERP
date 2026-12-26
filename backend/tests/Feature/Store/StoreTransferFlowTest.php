@@ -9,6 +9,7 @@ use App\Models\SizeGroup;
 use App\Models\Store;
 use App\Models\SystemConfiguration;
 use App\Models\User;
+use App\Services\Accounting\StockValuation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
@@ -145,7 +146,7 @@ class StoreTransferFlowTest extends TestCase
         Sanctum::actingAs($this->sender);
         $sent = $this->postJson('/api/stock-outwards', ['target_store_id' => $this->branch->id, // The page sends the selling price.
             'items' => [['product_id' => $item['productId'], 'variant_id' => $item['variantId'], 'quantity' => 10, 'unit_price' => 100]]])
-            ->assertCreated()->assertJsonPath('data.items.0.cost_price', '42.00')->assertJsonPath('data.items.0.unit_price', '100.00')->json('data');
+            ->assertCreated()->assertJsonPath('data.items.0.cost_price', '42.000000')->assertJsonPath('data.items.0.unit_price', '100.00')->json('data');
         $this->assertEquals(['Branch' => 420.0, 'Stock Transfers Out' => -420.0], $this->voucher('out', $sent['id']));
 
         Sanctum::actingAs($this->receiver);
@@ -154,6 +155,25 @@ class StoreTransferFlowTest extends TestCase
         $this->assertEquals(42, DB::table('stock_batches')->where('store_id', $this->branch->id)->value('cost_price'));
         $copy = Product::withoutGlobalScopes()->where('company_id', $this->branch->id)->where('code', 'TEMP-PERF-0001')->firstOrFail();
         $this->assertEquals([42, 100], [$copy->cost_price, $copy->selling_price]);
+    }
+
+    public function test_a_cost_that_does_not_divide_evenly_moves_to_the_paisa(): void
+    {
+        $this->branchSize();
+        $item = $this->fixture['items'][0];
+        $batch = DB::table('stock_batches')->where('variant_id', $item['variantId']);
+        $batch->update(['cost_price' => 410, 'received_at' => now()]);
+        // 3 pieces left at 400, then 4 at 410: 7 pieces cost 2,840, which is 405.714286 each.
+        DB::table('stock_batches')->insert(['variant_id' => $item['variantId'], 'store_id' => $this->fixture['store']->id, 'reference_type' => 'DIRECT_PURCHASE', 'reference_id' => 1,
+            'received_qty' => 3, 'remaining_qty' => 3, 'cost_price' => 400, 'received_at' => now()->subDay(), 'created_at' => now(), 'updated_at' => now()]);
+
+        $sent = $this->dispatch(7)->assertCreated()->json('data');
+        $this->assertEquals(['Branch' => 2840.0, 'Stock Transfers Out' => -2840.0], $this->voucher('out', $sent['id']));
+
+        Sanctum::actingAs($this->receiver);
+        $this->postJson("/api/stock-outwards/{$sent['id']}/receive", [])->assertOk();
+        $this->assertEquals([$this->fixture['store']->name => -2840.0, 'Stock Transfers In' => 2840.0], $this->voucher('in', $sent['id']));
+        $this->assertSame(2840.0, StockValuation::now([$this->branch->id])[$this->branch->id]);
     }
 
     public function test_a_transfer_from_before_keeps_its_vouchers_and_one_still_on_the_way_arrives_at_cost(): void
