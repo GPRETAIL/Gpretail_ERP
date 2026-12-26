@@ -40,7 +40,7 @@ import PhoneUploadDialog from "./components/PhoneUploadDialog";
 import InfoHint from "@/shared/components/InfoHint";
 import BillPhotos from "@/shared/components/BillPhotos";
 import EngineSettingsDialog from "./components/EngineSettingsDialog";
-import { MAX_BILL_PHOTOS, compareWithBill, lineAmounts, repeatedNames, taxIdFor, taxRateOptions, taxesFor, withMargin } from "@/shared/utils/invoiceLines";
+import { MAX_BILL_PHOTOS, compareWithBill, lineAmounts, repeatedNames, taxIdFor, taxRateOptions, taxesFor, taxLabel, withMargin } from "@/shared/utils/invoiceLines";
 import { shrinkPhoto } from "@/shared/utils/shrinkPhoto";
 import { ENGINES } from "./utils/engines";
 import { SAMPLE_PHOTO, SAMPLE_READING } from "./utils/sampleInvoice";
@@ -719,7 +719,7 @@ export default function PurchaseInvoiceImport() {
         error={!known}
         helperText={known ? undefined : "Not in Master > Tax"}
         onChange={(e) => updateItem(index, "tax_percent", Number(e.target.value))}
-        slotProps={{ select: { renderValue: (value) => `${value}%`, SelectDisplayProps: { "aria-label": `Line ${index + 1} Tax %` } } }}
+        slotProps={{ select: { renderValue: (value) => `${value}%`, SelectDisplayProps: { "aria-label": `Line ${index + 1} Purchase Tax` } } }}
         sx={fieldSx}
       >
         {(known ? taxRates : [...taxRates, { rate, name: "Not in Master > Tax" }]).map((option) => (
@@ -811,14 +811,14 @@ export default function PurchaseInvoiceImport() {
               {salesTaxes.length > 0 && (
                 <TextField
                   select
-                  label="GST when sold"
+                  label="Sales Tax"
                   size="small"
                   value={item.new_product_data?.tax_id || ""}
                   onChange={(e) => updateNewProductField(index, "tax_id", e.target.value)}
                   sx={fieldSx}
                 >
                   {salesTaxes.map((t) => (
-                    <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>
+                    <MenuItem key={t.id} value={t.id}>{taxLabel(t)}</MenuItem>
                   ))}
                 </TextField>
               )}
@@ -1875,7 +1875,7 @@ export default function PurchaseInvoiceImport() {
                                 gridTemplateColumns: { xs: "repeat(3, minmax(0, 1fr))", sm: "repeat(6, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))" } }}>
                                 {renderNumber(item, index, "quantity", "Qty")}
                                 {renderNumber(item, index, "rate", "Rate ₹")}
-                                {renderTax(item, index, "Tax %")}
+                                {renderTax(item, index, "Purchase Tax")}
                                 {renderNumber(item, index, "selling_price", "Selling ₹")}
                                 {renderNumber(item, index, "mrp", "MRP ₹")}
                                 <Box sx={{ alignSelf: "center" }}>
@@ -1897,7 +1897,7 @@ export default function PurchaseInvoiceImport() {
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 190 }}>Description (OCR)</TableCell>
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 92, width: 92 }}>Qty</TableCell>
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 112, width: 112 }}>Rate (₹)</TableCell>
-                              <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 100, width: 100 }}>Tax %</TableCell>
+                              <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 112, width: 112 }}>Purchase Tax</TableCell>
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 112, width: 112 }}>Selling (₹)</TableCell>
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 112, width: 112 }}>MRP (₹)</TableCell>
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, width: 96 }}>Total (₹)</TableCell>

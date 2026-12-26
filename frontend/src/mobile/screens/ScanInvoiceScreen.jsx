@@ -258,7 +258,7 @@ export default function ScanInvoiceScreen({ onDone }) {
             <Field label="Selling price"><TextInput value={item.selling_price} onChange={(selling_price) => setItem(item.id, { selling_price })} inputMode="decimal" /></Field>
             <Field label="MRP"><TextInput value={item.mrp} onChange={(mrp) => setItem(item.id, { mrp })} inputMode="decimal" /></Field>
           </Box>
-          <Typography sx={{ fontSize: 11, color: "#64748b" }}>GST {item.tax_percent}% · HSN {item.hsn || "not read"}</Typography>
+          <Typography sx={{ fontSize: 11, color: "#64748b" }}>Purchase Tax {item.tax_percent}% · HSN {item.hsn || "not read"}</Typography>
         </Box>
       ))}
 

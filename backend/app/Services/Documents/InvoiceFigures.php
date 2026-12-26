@@ -260,7 +260,7 @@ class InvoiceFigures
         if ($items !== [] && ! array_filter(array_column($items, 'tax_percent'), fn ($p) => $p !== null)) {
             $percent = $taxTotal > 0 ? self::gstRate($taxTotal / max(1, $lines - $billDiscount) * 100) : 0.0;
             if ($percent === null) {
-                $warnings[] = self::warning('gst_rate', 'The GST on this bill does not match one GST rate. Enter the Tax % of each line.');
+                $warnings[] = self::warning('gst_rate', 'The GST on this bill does not match one GST rate. Choose the purchase tax of each line.');
             }
             $items = array_map(fn ($i) => ['tax_percent' => $percent ?? 0.0] + $i, $items);
         } else {

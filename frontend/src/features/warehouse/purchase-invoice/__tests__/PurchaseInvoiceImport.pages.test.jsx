@@ -70,12 +70,12 @@ it("shows what does not add up, and the warning goes once the line is corrected"
   expect(screen.getByText(/Check: 10 PLATE SET: 12 x 100/)).toBeInTheDocument();
   expect(screen.getByText(/No. 4 on the bill/)).toBeInTheDocument();
   // No GST on the bill stays no GST.
-  expect(screen.getByLabelText("Line 1 Tax %")).toHaveTextContent("0%");
-  expect(screen.getByLabelText("Line 3 Tax %")).toHaveTextContent("18%");
+  expect(screen.getByLabelText("Line 1 Purchase Tax")).toHaveTextContent("0%");
+  expect(screen.getByLabelText("Line 3 Purchase Tax")).toHaveTextContent("18%");
 
   fireEvent.change(screen.getByLabelText("Line 1 Qty"), { target: { value: "10" } });
   // The choices are the store's taxes.
-  fireEvent.mouseDown(screen.getByLabelText("Line 3 Tax %"));
+  fireEvent.mouseDown(screen.getByLabelText("Line 3 Purchase Tax"));
   expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["0% (No GST)", "5% (GST 5%)", "18% (GST 18%)"]);
   fireEvent.click(screen.getByRole("option", { name: "0% (No GST)" }));
   expect(screen.queryByText(/does not add up/)).toBeNull();
@@ -86,7 +86,7 @@ it("keeps a rate the store does not have, and says so", async () => {
   reading.invoice.items[2].tax_percent = 12;
   await read();
   fireEvent.click(screen.getByRole("tab", { name: /Line Items/ }));
-  expect(screen.getByLabelText("Line 3 Tax %")).toHaveTextContent("12%");
+  expect(screen.getByLabelText("Line 3 Purchase Tax")).toHaveTextContent("12%");
   expect(screen.getAllByText("Not in Master > Tax")).toHaveLength(1);
 });
 

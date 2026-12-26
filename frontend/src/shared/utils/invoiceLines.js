@@ -39,6 +39,12 @@ export const taxRateOptions = (taxes) => {
   return [...names].sort(([a], [b]) => a - b).map(([rate, of]) => ({ rate, name: of.join(", ") || (rate ? "" : "No GST") }));
 };
 
+/** A tax's name with its rate, when the name does not already say it. A Ranged GST has no single rate. */
+export const taxLabel = (tax) => {
+  const rate = Number(tax.rate ?? 0);
+  return String(tax.type || "").toUpperCase() === "RGST" || String(tax.name).includes(String(rate)) ? tax.name : `${tax.name} (${rate}%)`;
+};
+
 /** The sales tax of a new product: the store's one with this GST rate; its first one when the bill shows no GST or a rate the store does not have. */
 export const taxIdFor = (percent, all) => {
   const taxes = taxesFor(all, "sales");

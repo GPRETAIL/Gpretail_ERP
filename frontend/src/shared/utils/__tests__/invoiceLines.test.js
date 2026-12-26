@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { compareWithBill, lineAmounts, repeatedNames, taxIdFor, taxRateOptions } from "@/shared/utils/invoiceLines";
+import { compareWithBill, lineAmounts, repeatedNames, taxIdFor, taxLabel, taxRateOptions } from "@/shared/utils/invoiceLines";
 
 it("works out GST after the line's discount", () => {
   expect(lineAmounts({ quantity: 10, rate: 100, discount: 100, tax_percent: 5 })).toEqual({ tax_amount: 45, amount: 945 });
@@ -33,6 +33,10 @@ it("offers the purchase tax for the bill and gives a new product the sales tax",
   const taxes = [{ id: 1, name: "Purchase GST", rate: 5, is_purchase_tax: true, is_sales_tax: false }, { id: 2, name: "Sales GST", rate: 12, is_purchase_tax: false, is_sales_tax: true }];
   expect(taxRateOptions(taxes)).toEqual([{ rate: 0, name: "No GST" }, { rate: 5, name: "Purchase GST" }]);
   expect([0, 5].map((rate) => taxIdFor(rate, taxes))).toEqual([2, 2]);
+});
+
+it("shows a tax's rate when its name does not", () => {
+  expect([{ name: "GST", rate: 5 }, { name: "GST 5%", rate: "5.00" }, { name: "GST", type: "RGST", rate: 0 }].map(taxLabel)).toEqual(["GST (5%)", "GST 5%", "GST"]);
 });
 
 it("finds products on the bill at more than one rate", () => {
