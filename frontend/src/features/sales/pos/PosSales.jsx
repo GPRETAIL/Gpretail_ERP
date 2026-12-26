@@ -2535,7 +2535,7 @@ const PosSales = () => {
         >
           <Box sx={{ borderBottom: 1, borderColor: "divider", bgcolor: "background.paper", px: 1.5, py: 1.5 }}>
             <Stack direction="row" sx={{ flexWrap: "wrap", alignItems: "flex-end", gap: 1 }}>
-              <Box sx={{ width: "100%", minWidth: { md: 220 }, flex: 1 }}>
+              <Box sx={{ width: "100%", minWidth: { md: 220 }, flex: { xs: "1 1 100%", md: 1 } }}>
                 <Box sx={{ mb: 0.5, display: "flex", alignItems: "center" }}>
                   <Typography component="label" sx={{ display: "block", fontSize: TYPE.label, fontWeight: 700, color: "error.main" }}>Barcode</Typography>
                   <BillingShortcutsHelp />
@@ -2559,7 +2559,7 @@ const PosSales = () => {
               {posCheckoutPrefs.salespersonScan && (() => {
                 const waitingLine = cart.find((line) => line.lineId === awaitingSalespersonId && !line.salesManId);
                 return (
-                  <Box sx={{ width: "100%", minWidth: { md: 220 }, flex: 1 }}>
+                  <Box sx={{ width: "100%", minWidth: { md: 220 }, flex: { xs: "1 1 100%", md: 1 } }}>
                     <Typography component="label" htmlFor="pos-salesperson" sx={{ mb: 0.5, display: "block", fontSize: TYPE.label, fontWeight: 700, color: waitingLine ? "warning.main" : "error.main" }}>
                       Salesperson
                     </Typography>
@@ -2580,7 +2580,7 @@ const PosSales = () => {
                   </Box>
                 );
               })()}
-              <Box sx={{ width: "100%", minWidth: { md: 240 }, flex: 1 }}>
+              <Box sx={{ width: "100%", minWidth: { md: 240 }, flex: { xs: "1 1 100%", md: 1 } }}>
                 <Typography component="label" sx={{ mb: 0.5, display: "block", fontSize: TYPE.label, fontWeight: 700, color: "error.main" }}>{allowSaleWithoutStock ? "Product (All Stock Levels)" : "Product (In Stock)"}</Typography>
                 <AsyncSearchSelect
                   name="posProduct"

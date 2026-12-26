@@ -323,7 +323,7 @@ const TransportForm = () => {
         sx={{
           p: 1.5,
           display: "grid",
-          gridTemplateColumns: { xs: "1fr", lg: "1fr 1fr" },
+          gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "1fr 1fr" },
           gap: 1.5,
           flex: 1,
           minHeight: 0,
@@ -536,8 +536,8 @@ const TransportForm = () => {
           </Typography>
 
           {!readOnly && (
-            <Stack direction="row" sx={{ gap: 0.5, mb: 1, alignItems: "flex-end" }}>
-              <Stack sx={{ gap: 0.5, flex: 1 }}>
+            <Stack direction="row" sx={{ gap: 0.5, mb: 1, alignItems: "flex-end", flexWrap: { xs: "wrap", sm: "nowrap" } }}>
+              <Stack sx={{ gap: 0.5, minWidth: 0, flex: { xs: "1 1 100%", sm: 1 } }}>
                 <Typography component="span" sx={{ fontSize: TYPE.small, color: "text.secondary" }}>City</Typography>
                 <Select
                   name="cityId"

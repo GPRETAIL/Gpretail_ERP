@@ -22,7 +22,7 @@ const today = () => new Date().toLocaleDateString("en-CA");
 const money = (value) => Number(value || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const PENDING_DAYS = [{ value: 1, label: "Today" }, { value: 3, label: "3 days" }, { value: 7, label: "7 days" }, { value: 30, label: "30 days" }];
 // One row of "Bills waiting to be delivered": bill and type, customer, items, amount, time.
-const PENDING_COLUMNS = { xs: "minmax(0,1fr) auto", md: "170px minmax(0,1.4fr) 100px 120px 150px 70px" };
+const PENDING_COLUMNS = { xs: "minmax(0,1fr) auto", lg: "170px minmax(0,1.4fr) 100px 120px 150px 70px" };
 
 /** A short tone per scan, so the person can keep their eyes on the goods. */
 const beep = (ok) => {
@@ -303,7 +303,7 @@ export default function Delivery() {
 
         {!bill && (
           <Box sx={{ mt: 2 }}>
-            <Stack direction={{ xs: "column", md: "row" }} spacing={1} sx={{ mb: 1, alignItems: { md: "center" } }}>
+            <Stack direction={{ xs: "column", lg: "row" }} spacing={1} sx={{ mb: 1, alignItems: { lg: "center" } }}>
               <Typography component="h2" sx={{ fontWeight: 700, fontSize: 14, flex: 1 }}>
                 Bills waiting to be delivered{!pendingLoading && pending.length > 0 ? ` (${pending.length})` : ""}
               </Typography>
@@ -316,7 +316,7 @@ export default function Delivery() {
               <Button size="small" startIcon={<RefreshCw size={14} />} disabled={pendingLoading} onClick={() => { setPendingLoading(true); void loadPending(); }}>Refresh</Button>
             </Stack>
             <Box role="list" aria-label="Bills waiting to be delivered" sx={{ border: 1, borderColor: "divider", borderRadius: 1.5, overflow: "hidden" }}>
-              <Box sx={{ display: { xs: "none", md: "grid" }, gridTemplateColumns: PENDING_COLUMNS.md, gap: 1, px: 1.5, py: 1, bgcolor: "action.hover", fontSize: 12, fontWeight: 600, color: "text.secondary" }} aria-hidden="true">
+              <Box sx={{ display: { xs: "none", lg: "grid" }, gridTemplateColumns: PENDING_COLUMNS.lg, gap: 1, px: 1.5, py: 1, bgcolor: "action.hover", fontSize: 12, fontWeight: 600, color: "text.secondary" }} aria-hidden="true">
                 <span>Bill</span><span>Customer</span><span>Items</span><span>Amount</span><span>Billed</span><span />
               </Box>
               <Box sx={{ maxHeight: 420, overflowY: "auto" }}>
@@ -333,18 +333,18 @@ export default function Delivery() {
                           <Typography sx={{ fontSize: 13.5, fontWeight: 700 }} noWrap>{row.bill_no}</Typography>
                           <Typography sx={{ fontSize: 11.5, color: "text.secondary" }}>{row.bill_type}</Typography>
                         </Box>
-                        <Box sx={{ minWidth: 0, display: { xs: "none", md: "block" } }}>
+                        <Box sx={{ minWidth: 0, display: { xs: "none", lg: "block" } }}>
                           <Typography sx={{ fontSize: 13 }} noWrap title={row.customer}>{row.customer}</Typography>
                           {row.customer_phone && <Typography sx={{ fontSize: 11.5, color: "text.secondary" }}>{row.customer_phone}</Typography>}
                         </Box>
-                        <Typography sx={{ fontSize: 13, display: { xs: "none", md: "block" } }}>{items(row.qty)}</Typography>
-                        <Typography sx={{ fontSize: 13, display: { xs: "none", md: "block" } }}>₹{money(row.amount)}</Typography>
-                        <Typography sx={{ fontSize: 12.5, color: "text.secondary", display: { xs: "none", md: "block" } }}>{when(row.at)}</Typography>
+                        <Typography sx={{ fontSize: 13, display: { xs: "none", lg: "block" } }}>{items(row.qty)}</Typography>
+                        <Typography sx={{ fontSize: 13, display: { xs: "none", lg: "block" } }}>₹{money(row.amount)}</Typography>
+                        <Typography sx={{ fontSize: 12.5, color: "text.secondary", display: { xs: "none", lg: "block" } }}>{when(row.at)}</Typography>
                         {/* Phone: customer, items and amount on one short line instead of columns. */}
-                        <Typography sx={{ fontSize: 12, color: "text.secondary", gridColumn: 1, gridRow: 2, display: { md: "none" } }}>
+                        <Typography sx={{ fontSize: 12, color: "text.secondary", gridColumn: 1, gridRow: 2, display: { lg: "none" } }}>
                           {row.customer} · {items(row.qty)} · ₹{money(row.amount)}
                         </Typography>
-                        <Typography sx={{ fontSize: 13, fontWeight: 600, color: "primary.main", gridColumn: { xs: 2, md: "auto" }, gridRow: { xs: "1 / span 2", md: "auto" } }}>Open</Typography>
+                        <Typography sx={{ fontSize: 13, fontWeight: 600, color: "primary.main", gridColumn: { xs: 2, lg: "auto" }, gridRow: { xs: "1 / span 2", lg: "auto" } }}>Open</Typography>
                       </ButtonBase>
                     </Box>
                   ))}

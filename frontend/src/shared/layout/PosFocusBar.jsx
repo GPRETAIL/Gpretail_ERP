@@ -8,6 +8,8 @@ import useErpFullscreen from "@/shared/hooks/useErpFullscreen";
 import useStoreNameMap, { resolveStoreName } from "@/shared/hooks/useStoreNameMap";
 import { POS_FOCUS_TITLES, unsavedBillLines } from "./posFocus";
 
+const iconOnlyOnPhoneSx = { minWidth: { xs: 36, sm: 64 }, "& > span:last-of-type": { display: { xs: "none", sm: "inline" } }, "& .MuiButton-startIcon": { mr: { xs: 0, sm: 1 }, display: "inherit" } };
+
 /**
  * Slim top bar for the full-window billing view. Left: where you are (screen, store, counter, cashier). Right: the
  * screen controls, with Exit last and apart from the billing fields, so a cashier working the barcode field on the
@@ -40,11 +42,11 @@ export default function PosFocusBar({ pathname, onShowMenu }) {
         {details && <Typography sx={{ minWidth: 0, fontSize: 13, color: "text.secondary" }} noWrap title={details}>{details}</Typography>}
       </Stack>
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexShrink: 0 }}>
-        <Button size="small" startIcon={isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />} disabled={changing} onClick={toggleFullscreen}
+        <Button size="small" aria-label={isFullscreen ? "Exit full screen" : "Full screen"} sx={iconOnlyOnPhoneSx} startIcon={isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />} disabled={changing} onClick={toggleFullscreen}
           title={isFullscreen ? "Leave the browser's full screen" : "Use the browser's full screen"}>
-          {isFullscreen ? "Exit full screen" : "Full screen"}
+          <span>{isFullscreen ? "Exit full screen" : "Full screen"}</span>
         </Button>
-        <Button size="small" startIcon={<PanelLeft size={15} />} onClick={onShowMenu} title="Show the side menu and top bar again">Show menu</Button>
+        <Button size="small" aria-label="Show menu" sx={iconOnlyOnPhoneSx} startIcon={<PanelLeft size={15} />} onClick={onShowMenu} title="Show the side menu and top bar again"><span>Show menu</span></Button>
         <Divider orientation="vertical" flexItem sx={{ mx: 0.5, my: 0.5 }} />
         <Button size="small" variant="outlined" color="inherit" startIcon={<LogOut size={15} />} onClick={exit}
           title="Leave billing and go to the dashboard" sx={{ borderColor: "divider" }}>

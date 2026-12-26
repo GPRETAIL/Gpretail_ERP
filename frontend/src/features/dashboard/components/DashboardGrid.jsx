@@ -14,6 +14,36 @@ const BREAKPOINTS = { lg: 1024, md: 768, sm: 480, xs: 0 };
 const COLS = { lg: 12, md: 12, sm: 6, xs: 1 };
 
 /**
+ * The tablet arrangement: small tiles two in a row, wide ones on a row of their own, in reading order.
+ * Left to itself the grid keeps the 12-column positions and the tiles step diagonally down the page.
+ */
+const tabletLayout = (items) => {
+  const placed = [];
+  let y = 0;
+  let open = null; // a small tile still alone in its row
+  [...items].sort((a, b) => a.y - b.y || a.x - b.x).forEach((item) => {
+    const small = item.w <= 4;
+    if (open && small) {
+      placed.push({ ...item, x: 3, y: open.y, w: 3, minW: Math.min(item.minW ?? 1, 3) });
+      y = open.y + Math.max(open.h, item.h);
+      open = null;
+      return;
+    }
+    if (open) {
+      open.w = 6;
+      y = open.y + open.h;
+      open = null;
+    }
+    const next = { ...item, x: 0, y, w: small ? 3 : 6, minW: Math.min(item.minW ?? 1, small ? 3 : 6) };
+    placed.push(next);
+    if (small) open = next;
+    else y += item.h;
+  });
+  if (open) open.w = 6;
+  return placed;
+};
+
+/**
  * Renders a tab's widgets as a draggable/resizable grid, backed by DashboardLayoutContext.
  * Falls back to each widget's own defaultLayout when the user has never customized this tab --
  * so an uncustomized Dashboard looks exactly like it did before this feature existed.
@@ -63,10 +93,13 @@ export default function DashboardGrid({ tabKey, widgets }) {
   const visibleWidgets = useMemo(() => widgets.filter((w) => !hiddenKeys.has(w.key)), [widgets, hiddenKeys]);
   const hiddenWidgets = useMemo(() => widgets.filter((w) => hiddenKeys.has(w.key)), [widgets, hiddenKeys]);
   const visibleLayout = useMemo(() => layout.filter((item) => !item.hidden), [layout]);
+  const gridLayouts = useMemo(() => ({ lg: visibleLayout, sm: tabletLayout(visibleLayout) }), [visibleLayout]);
+  // Tiles are arranged on the 12-column grid only: a tablet or phone arrangement must never overwrite it.
+  const canArrange = editMode && !(width < BREAKPOINTS.md);
 
   const handleLayoutChange = useCallback(
     (nextLayout) => {
-      if (!editMode) return;
+      if (!canArrange) return;
       // nextLayout only reports the currently-rendered (visible) items -- merge their fresh
       // x/y/w/h back into the full layout rather than replacing it outright, or dragging any
       // one visible widget would silently wipe every hidden widget's hidden flag and saved spot.
@@ -92,7 +125,7 @@ export default function DashboardGrid({ tabKey, widgets }) {
       });
       saveLayout(tabKey, merged);
     },
-    [editMode, saveLayout, tabKey, layout]
+    [canArrange, saveLayout, tabKey, layout]
   );
 
   const hideWidget = useCallback(
@@ -116,13 +149,13 @@ export default function DashboardGrid({ tabKey, widgets }) {
       {mounted && <Responsive
         width={width}
         className="dashboard-grid"
-        layouts={{ lg: visibleLayout }}
+        layouts={gridLayouts}
         breakpoints={BREAKPOINTS}
         cols={COLS}
         rowHeight={72 * screenScale}
         margin={[16, 16]}
-        dragConfig={{ enabled: editMode, handle: ".dashboard-tile-handle" }}
-        resizeConfig={{ enabled: editMode }}
+        dragConfig={{ enabled: canArrange, handle: ".dashboard-tile-handle" }}
+        resizeConfig={{ enabled: canArrange }}
         onLayoutChange={handleLayoutChange}
       >
         {visibleWidgets.map((w) => (

@@ -30,6 +30,7 @@ export const fieldBaseSx = (disabled) => ({
   // ~1.5px over an <input> with identical padding -- and SearchableSelect's trigger all land on
   // exactly the same row height.
   height: FIELD_HEIGHT,
+  minWidth: 0, // in a narrow row the field gives way, it does not push the row off the screen
   px: 1,
   py: 0,
   fontSize: FIELD_FONT_SIZE,

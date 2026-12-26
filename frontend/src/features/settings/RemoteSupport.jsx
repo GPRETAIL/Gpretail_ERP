@@ -274,7 +274,7 @@ export default function RemoteSupport() {
       <Alert severity="info" sx={{ mb: 2 }}>Submit a request only while you are present. Share a temporary password and approve the technician in the remote client. Close the client to stop screen access.</Alert>
       {/* Top Stat Cards: Usage & Consumption */}
       <Grid container spacing={2.5} sx={{ mb: 3 }}>
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+        <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
           <Card sx={cardSx}>
             <CardContent sx={{ p: 2.5, display: "flex", alignItems: "center", gap: 2 }}>
               <Box sx={{ p: 1.5, borderRadius: "8px", bgcolor: "primary.lighter", color: "primary.main" }}>
@@ -292,7 +292,7 @@ export default function RemoteSupport() {
           </Card>
         </Grid>
 
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+        <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
           <Card sx={cardSx}>
             <CardContent sx={{ p: 2.5, display: "flex", alignItems: "center", gap: 2 }}>
               <Box sx={{ p: 1.5, borderRadius: "8px", bgcolor: "info.lighter", color: "info.main" }}>
@@ -310,7 +310,7 @@ export default function RemoteSupport() {
           </Card>
         </Grid>
 
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+        <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
           <Card sx={cardSx}>
             <CardContent sx={{ p: 2.5, display: "flex", alignItems: "center", gap: 2 }}>
               <Box sx={{ p: 1.5, borderRadius: "8px", bgcolor: activeSession ? "warning.lighter" : "success.lighter", color: activeSession ? "warning.main" : "success.main" }}>
@@ -328,7 +328,7 @@ export default function RemoteSupport() {
           </Card>
         </Grid>
 
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+        <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
           <Card sx={cardSx}>
             <CardContent sx={{ p: 2.5, display: "flex", alignItems: "center", gap: 2 }}>
               <Box sx={{ p: 1.5, borderRadius: "8px", bgcolor: "secondary.lighter", color: "secondary.main" }}>
@@ -350,7 +350,7 @@ export default function RemoteSupport() {
       {/* Main Support Workspace */}
       <Grid container spacing={3} sx={{ mb: 4 }}>
         {/* Left: 3-Step Guide & Tool Download */}
-        <Grid size={{ xs: 12, md: 5 }}>
+        <Grid size={{ xs: 12, lg: 5 }}>
           <Card sx={cardSx}>
             <CardContent sx={{ p: 3 }}>
               <Typography variant="h6" sx={{ fontWeight: 700, mb: 2, display: "flex", alignItems: "center", gap: 1 }}>
@@ -489,7 +489,7 @@ export default function RemoteSupport() {
         </Grid>
 
         {/* Right: Request Form or Active Session Banner */}
-        <Grid size={{ xs: 12, md: 7 }}>
+        <Grid size={{ xs: 12, lg: 7 }}>
           <Card sx={cardSx}>
             <CardContent sx={{ p: 3 }}>
               {activeSession && (activeSession.status === "waiting" || activeSession.status === "connected") ? (

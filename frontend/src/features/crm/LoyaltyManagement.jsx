@@ -89,8 +89,8 @@ const LoyaltyManagement = () => {
       />
 
       <Stack spacing={1.5} sx={{ flex: 1, minHeight: 0, p: 2 }}>
-        <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
-          <Stack direction="row" spacing={1} sx={{ borderBottom: 1, borderColor: "divider" }}>
+        <Stack direction={{ xs: "column", md: "row" }} spacing={1} sx={{ alignItems: { md: "center" }, justifyContent: "space-between" }}>
+          <Stack direction="row" spacing={1} sx={{ borderBottom: 1, borderColor: "divider", overflowX: "auto", "& > button": { flexShrink: 0 } }}>
             {TABS.map((tab) => (
               <Box
                 component="button"
@@ -114,7 +114,7 @@ const LoyaltyManagement = () => {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search name, phone, or loyalty card..."
-              sx={[muiFieldSx, { width: 256 }]}
+              sx={[muiFieldSx, { width: { xs: "100%", md: 256 } }]}
             />
           )}
         </Stack>

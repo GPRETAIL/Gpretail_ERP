@@ -1763,15 +1763,15 @@ const InventoryEntry = () => {
       />
 
       {/* Main Content */}
-      <Box sx={{ flex: 1, minHeight: 0, display: "flex", p: "clamp(6px, 1.4vh, 16px)" }}>
-        <Stack direction="row" sx={{ flex: 1, minHeight: 0, bgcolor: "background.paper", borderRadius: "7px", border: "1px solid", borderColor: "divider", boxShadow: 1 }}>
+      <Box sx={{ flex: 1, minHeight: 0, display: { xs: "block", xl: "flex" }, overflow: { xs: "auto", xl: "visible" }, p: "clamp(6px, 1.4vh, 16px)" }}>
+        <Stack direction={{ xs: "column", xl: "row" }} sx={{ flex: 1, minHeight: 0, minWidth: 0, bgcolor: "background.paper", borderRadius: "7px", border: "1px solid", borderColor: "divider", boxShadow: 1 }}>
           {/* LEFT SECTION: Product Attributes */}
-          <Box sx={{ width: 420, flexShrink: 0, borderRight: 1, borderColor: "divider", overflowY: "auto", p: "clamp(8px, 1.4vh, 12px)", "& label": { mb: "clamp(1px, 0.4vh, 4px)" }, "& h2": { pb: "clamp(2px, 0.8vh, 8px)", mb: "clamp(4px, 1.1vh, 12px)" }, "& hr": { my: "clamp(4px, 1vh, 8px)" } }}>
+          <Box sx={{ width: { xs: "100%", xl: 420 }, flexShrink: 0, borderRight: { xl: 1 }, borderBottom: { xs: 1, xl: 0 }, borderColor: "divider", overflowY: { xl: "auto" }, p: "clamp(8px, 1.4vh, 12px)", "& label": { mb: "clamp(1px, 0.4vh, 4px)" }, "& h2": { pb: "clamp(2px, 0.8vh, 8px)", mb: "clamp(4px, 1.1vh, 12px)" }, "& hr": { my: "clamp(4px, 1vh, 8px)" } }}>
             <Typography component="h2" sx={{ fontSize: 12.25, fontWeight: 700, color: "text.primary", borderBottom: 1, borderColor: "divider", pb: 1, mb: 1.5, textTransform: "uppercase", letterSpacing: 0.5 }}>
               Product Attributes
             </Typography>
 
-            <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 1.5, rowGap: 0.5 }}>
+            <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", columnGap: 1.5, rowGap: 0.5 }}>
               <Box sx={{ mb: 0.75 }}>
                 <Typography component="label" sx={{ display: "block", fontSize: TYPE.label, fontWeight: 500, color: "text.secondary", mb: 0.5 }}>
                   <Box component="span" sx={{ color: "error.main" }}>* </Box>Product
@@ -1831,7 +1831,7 @@ const InventoryEntry = () => {
                 <Typography component="h3" sx={{ fontSize: TYPE.small, fontWeight: 600, color: "text.secondary", textTransform: "uppercase", letterSpacing: 0.5, mb: 0.5 }}>
                   Configured Attributes
                 </Typography>
-                <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 1.5, rowGap: 0.5 }}>
+                <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", columnGap: 1.5, rowGap: 0.5 }}>
                   {Object.entries(ATTR_FIELD_MAP)
                     .filter(([, m]) => m.dynamic && visibleDynamicFields.has(m.field))
                     .map(([, m]) => (
@@ -1852,7 +1852,7 @@ const InventoryEntry = () => {
 
             <Box component="hr" sx={{ my: 1, border: 0, borderTop: 1, borderColor: "divider" }} />
 
-            <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 1.5, rowGap: 0.5 }}>
+            <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", columnGap: 1.5, rowGap: 0.5 }}>
               <AttrText label="Buying Price" name="buyingPrice" value={attrs.buyingPrice} onChange={handleAttrChange} placeholder="0.00" stacked />
               <AttrText label="Exp.Margin" name="expMargin" value={attrs.expMargin} onChange={handleAttrChange} placeholder="0.00" stacked />
               <AttrText label="P.Tax" name="pTax" value={attrs.pTax} onChange={handleAttrChange} placeholder="0.00" stacked />
@@ -1862,7 +1862,7 @@ const InventoryEntry = () => {
           </Box>
 
           {/* RIGHT SECTION: Item Entry Grid */}
-          <Box sx={{ flex: 1, p: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
+          <Box sx={{ flex: { xs: "none", xl: 1 }, p: 1, minWidth: 0, minHeight: { xs: 480, xl: 0 }, display: "flex", flexDirection: "column", overflowX: { xs: "auto", xl: "visible" }, "& > *:not(:first-of-type)": { minWidth: { xs: 940, xl: 0 } } }}>
             {/* Supplier / Item Value / Total Bar */}
             <Box sx={{ mb: 1, overflow: "hidden", borderRadius: "3.5px", border: "1px solid", borderColor: "divider", bgcolor: (theme) => alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.16 : 0.08) }}>
               <Stack direction="row" sx={{ alignItems: "stretch" }}>
@@ -2009,13 +2009,13 @@ const InventoryEntry = () => {
                   <Box sx={{ px: 0.5, py: 0.25, width: 64, flexShrink: 0 }} />
                   <Box sx={{ px: 0.5, py: 0.25, width: 48, flexShrink: 0, textAlign: "right" }}>Qty</Box>
                   <Box sx={{ px: 0.5, py: 0.25, width: 80, flexShrink: 0, textAlign: "right" }}>Cost</Box>
-                  <Box sx={{ px: 0.5, py: 0.25, width: 56, flexShrink: 0 }} />
+                  <Box sx={{ px: 0.5, py: 0.25, width: 56, flexShrink: 1, minWidth: 0 }} />
                   <Box sx={{ px: 0.5, py: 0.25, width: 64, flexShrink: 0, textAlign: "right" }}>Mrgn%</Box>
                   <Box sx={{ px: 0.5, py: 0.25, width: 64, flexShrink: 0, textAlign: "right" }}>Sale</Box>
                   <Box sx={{ px: 0.5, py: 0.25, width: 64, flexShrink: 0, textAlign: "right" }}>MRP</Box>
                   <Box sx={{ px: 0.5, py: 0.25, width: 56, flexShrink: 0, textAlign: "right" }}>Dis%</Box>
                   <Box sx={{ px: 0.5, py: 0.25, width: 64, flexShrink: 0, textAlign: "right" }}>Final</Box>
-                  <Box sx={{ px: 0.5, py: 0.25, width: 80, flexShrink: 0 }} />
+                  <Box sx={{ px: 0.5, py: 0.25, width: 80, flexShrink: 1, minWidth: 0 }} />
                   <Box sx={{ px: 0.5, py: 0.25, width: 64, flexShrink: 0 }} />
                 </Stack>
 
@@ -2079,7 +2079,7 @@ const InventoryEntry = () => {
                       sx={[muiFieldSx, { "& .MuiInputBase-input": { textAlign: "right" } }]}
                     />
                   </Box>
-                  <Box sx={{ p: 0.25, width: 56, flexShrink: 0 }} />
+                  <Box sx={{ p: 0.25, width: 56, flexShrink: 1, minWidth: 0 }} />
                   <Box sx={{ p: 0.25, width: 64, flexShrink: 0 }}>
                     <TextField
                       type="number"
@@ -2134,7 +2134,7 @@ const InventoryEntry = () => {
                       sx={[muiFieldSx, { "& .MuiInputBase-root": { bgcolor: "action.hover" }, "& .MuiInputBase-input": { textAlign: "right", color: "text.disabled" } }]}
                     />
                   </Box>
-                  <Box sx={{ p: 0.25, width: 80, flexShrink: 0 }} />
+                  <Box sx={{ p: 0.25, width: 80, flexShrink: 1, minWidth: 0 }} />
                   <Box sx={{ p: 0.25, width: 64, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
                     <Button
                       onClick={handleAddItem}

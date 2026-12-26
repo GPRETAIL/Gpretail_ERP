@@ -2266,7 +2266,7 @@ const LegacyPos = () => {
 
           {/* Cart Table */}
           <Box sx={{ flex: 1, overflow: "auto", bgcolor: "background.paper" }}>
-            <Table sx={{ width: "100%", fontSize: 12.25, tableLayout: "fixed" }}>
+            <Table sx={{ width: "100%", minWidth: { xs: 760, lg: 0 }, fontSize: 12.25, tableLayout: "fixed" }}>
               <colgroup>
                 <col style={{ width: screenPx(60) }} />
                 <col />

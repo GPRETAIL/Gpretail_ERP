@@ -842,10 +842,7 @@ export default function PurchaseInvoiceImport() {
   color: "text.secondary",
   overflow: "hidden",
   textOverflow: "ellipsis",
-  whiteSpace: {
-    xs: "nowrap",
-    sm: "normal"
-  }
+  whiteSpace: "normal"
 }}
             >
               Extract invoice → Manual review & product check → Automated Transport, Invoice & Inventory Entry → Barcode Generation

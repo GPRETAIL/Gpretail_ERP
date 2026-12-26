@@ -2848,8 +2848,8 @@ const BarcodeGeneration = () => {
         }
       />
 
-      <Stack direction="row" sx={{ flex: 1, minHeight: 0, overflow: "hidden", p: 2, gap: 2 }}>
-        <Box sx={{ width: 300, minHeight: 0, flexShrink: 0 }}>
+      <Stack direction={{ xs: "column", lg: "row" }} sx={{ flex: 1, minHeight: 0, overflow: { xs: "auto", lg: "hidden" }, p: { xs: 1, lg: 2 }, gap: { xs: 1, lg: 2 } }}>
+        <Box sx={{ width: { xs: "100%", lg: 300 }, minHeight: { lg: 0 }, flexShrink: 0 }}>
           <Stack spacing={2} sx={{ bgcolor: "background.paper", height: "100%", overflowY: "auto", p: 2, borderRadius: "7px", boxShadow: 1, border: "1px solid", borderColor: "divider", fontSize: 12.25 }}>
             <Stack spacing={1}>
               <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 1.5, borderRadius: "3.5px", border: "1px solid", borderColor: "divider", px: 1.5, py: 1 }}>
@@ -2995,7 +2995,7 @@ const BarcodeGeneration = () => {
           </Stack>
         </Box>
 
-        <Box sx={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+        <Box sx={{ flex: { xs: "none", lg: 1 }, height: { xs: 480, lg: "auto" }, minWidth: 0, minHeight: 0 }}>
           <Stack sx={{ bgcolor: "background.paper", border: "1px solid", borderColor: "divider", borderRadius: "7px", boxShadow: 1, overflow: "hidden", height: "100%" }}>
             <Box sx={{ overflowX: "auto", flex: 1, minHeight: 0 }}>
               <Table sx={{ width: "100%", borderCollapse: "collapse", fontSize: 12.25, tableLayout: "fixed", minWidth: colWidths.reduce((s, w) => s + w, 0) }}>

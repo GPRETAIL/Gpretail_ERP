@@ -189,7 +189,7 @@ const SalesComparer = () => {
         </Stack>
 
         {/* ─── RIGHT PANEL: Grid ───────────────────────────────────────────── */}
-        <SearchGridPanel sx={{ flex: 1 }}>
+        <SearchGridPanel sx={{ flex: { xs: "none", lg: 1 }, height: { xs: 480, lg: "auto" } }}>
           <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", mb: 0.75 }}>
             <Box>
               <Typography component="h2" sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}>Sales Comparer</Typography>

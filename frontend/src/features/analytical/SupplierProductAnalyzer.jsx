@@ -70,12 +70,12 @@ const SupplierProductAnalyzer = () => {
         </>}
       />
 
-      <Stack direction="row" spacing={2} sx={{ flex: 1, minHeight: 0, p: 2 }}>
+      <Stack direction={{ xs: "column", lg: "row" }} spacing={{ xs: 1, lg: 2 }} sx={{ flex: 1, minHeight: 0, p: { xs: 0.75, lg: 2 } }}>
         {/* ─── LEFT PANEL: Pivot controls ───────────────────────────────── */}
         <Stack
           spacing={1.5}
           sx={{
-            width: 224, flexShrink: 0, minHeight: 0, bgcolor: "background.paper", borderRadius: "7px",
+            width: { xs: "100%", lg: 224 }, flexShrink: 0, minHeight: 0, bgcolor: "background.paper", borderRadius: "7px",
             border: "1px solid", borderColor: "divider", boxShadow: 1, px: 1.5, py: 1.25, overflowY: "auto",
           }}
         >

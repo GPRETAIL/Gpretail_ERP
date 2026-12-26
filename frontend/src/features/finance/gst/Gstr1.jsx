@@ -75,7 +75,7 @@ export default function Gstr1() {
         </Paper>
       ) : null}
 
-      <Paper variant="outlined" sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+      <Paper variant="outlined" sx={{ flex: 1, minHeight: { xs: 320, md: 240 }, display: "flex", flexDirection: "column" }}>
         <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable" scrollButtons="auto">
           {GSTR1_SECTIONS.map((item) => <Tab key={item.key} value={item.key} label={`${item.label} (${(data?.[item.key] || []).length})`} />)}
         </Tabs>

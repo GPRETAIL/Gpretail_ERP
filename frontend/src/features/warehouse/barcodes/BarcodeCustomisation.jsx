@@ -646,7 +646,7 @@ export default function BarcodeCustomisation() {
 
   return (
     <Box sx={{ minHeight: "100%", bgcolor: "background.default", px: 2, py: 2, color: "text.primary" }}>
-      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", xl: "minmax(0, 1fr) 460px" }, gap: 2 }}>
+      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", xl: "minmax(0, 1fr) 460px" }, gap: 2 }}>
         <Stack spacing={2}>
           {/* Sticky so the whole header - title, description, and Save/Reset - stays reachable
               while scrolling through the settings below, instead of scrolling away with them. */}

@@ -74,7 +74,7 @@ const PivotTable = ({
   const hasData = rows.length > 0 && columns.length > 0;
 
   return (
-    <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", minHeight: 0, bgcolor: "background.paper", borderRadius: "5.25px", border: 1, borderColor: "divider", boxShadow: 1, px: 1.5, pt: 1.5, pb: 0.0625 }}>
+    <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", minHeight: { xs: 360, lg: 0 }, bgcolor: "background.paper", borderRadius: "5.25px", border: 1, borderColor: "divider", boxShadow: 1, px: 1.5, pt: 1.5, pb: 0.0625 }}>
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 0.75 }}>
         <Box>
           <Typography component="h2" sx={{ fontSize: 16, fontWeight: 700, color: "text.primary" }}>{title}</Typography>

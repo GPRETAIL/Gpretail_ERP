@@ -650,8 +650,8 @@ const TouchSales = () => {
       />
       <Box sx={{ px: 1, pt: 0.5, display: "flex", flexDirection: "column", gap: 0.5 }}><CashNotOpenedBanner warning={billingGate.warning} /><BillingDateBanner /></Box>
 
-      <Stack sx={{ minHeight: 0, flex: 1, p: { xs: 1.5, sm: 2 } }}>
-        <Box sx={{ display: "grid", height: "100%", minHeight: 0, gridTemplateColumns: { xs: "1fr", lg: "repeat(12, 1fr)" }, gap: { xs: 1.5, sm: 2 } }}>
+      <Stack sx={{ minHeight: 0, flex: 1, overflowY: { xs: "auto", lg: "visible" }, p: { xs: 1.5, sm: 2 } }}>
+        <Box sx={{ display: "grid", height: { xs: "auto", lg: "100%" }, flexShrink: { xs: 0, lg: 1 }, minHeight: 0, gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "repeat(12, 1fr)" }, gap: { xs: 1.5, sm: 2 } }}>
           <Stack sx={{ minHeight: 0, borderRadius: "7px", border: "1px solid", borderColor: "divider", bgcolor: "background.paper", p: 1.5, boxShadow: 1, gridColumn: { lg: "span 8" } }}>
             <Box
               component="input"
@@ -795,7 +795,7 @@ const TouchSales = () => {
                     if (e.key === "Enter") applyMobileKey("ENTER");
                   }}
                   placeholder="Customer mobile number"
-                  sx={{ flex: 1, borderRadius: "3.5px", border: "1px solid", borderColor: "divider", px: 1.5, py: 1, fontSize: 12.25, bgcolor: "background.paper", color: "text.primary" }}
+                  sx={{ flex: 1, minWidth: 0, borderRadius: "3.5px", border: "1px solid", borderColor: "divider", px: 1.5, py: 1, fontSize: 12.25, bgcolor: "background.paper", color: "text.primary" }}
                 />
                 <Button
                   onClick={() => setCustomerMobile((prev) => prev.slice(0, -1))}

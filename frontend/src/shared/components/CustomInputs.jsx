@@ -28,11 +28,11 @@ const TextInput = ({
   );
   return (
     <Box sx={{ display: "flex", alignItems: hint ? "flex-start" : "center" }}>
-      <Box component="label" sx={{ width: "40%", fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5, pt: hint ? 0.75 : 0 }}>
+      <Box component="label" sx={{ width: "40%", flexShrink: 0, fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5, pt: hint ? 0.75 : 0 }}>
         {required && <Box component="span" sx={{ color: "error.main", mr: 0.5 }}>*</Box>} {label}
       </Box>
       {hint ? (
-        <Box sx={{ flex: 1, display: "flex", flexDirection: "column", gap: 0.5 }}>
+        <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 0.5 }}>
           {input}
           <Box component="span" sx={{ fontSize: 12, color: "text.secondary", lineHeight: 1.4 }}>{hint}</Box>
         </Box>
@@ -50,7 +50,7 @@ const SelectInput = ({
   disabled = false,
 }) => (
   <Box sx={{ display: "flex", alignItems: "center" }}>
-    <Box component="label" sx={{ width: "40%", fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5 }}>
+    <Box component="label" sx={{ width: "40%", flexShrink: 0, fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5 }}>
       {required && <Box component="span" sx={{ color: "error.main", mr: 0.5 }}>*</Box>} {label}
     </Box>
     <Box
@@ -80,7 +80,7 @@ const CheckboxInput = ({
   const id = useId(); // Clicking the words ticks the box too.
   return (
   <Box sx={{ display: "flex", alignItems: "center" }}>
-    <Box component="label" htmlFor={id} sx={{ width: "40%", fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5 }}>
+    <Box component="label" htmlFor={id} sx={{ width: "40%", flexShrink: 0, fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5 }}>
       {label}
     </Box>
     <Box
@@ -110,7 +110,7 @@ const TextareaInput = ({
   disabled = false,
 }) => (
   <Box sx={{ display: "flex", alignItems: "flex-start" }}>
-    <Box component="label" sx={{ width: "40%", fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5, pt: 1 }}>
+    <Box component="label" sx={{ width: "40%", flexShrink: 0, fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5, pt: 1 }}>
       {required && <Box component="span" sx={{ color: "error.main", mr: 0.5 }}>*</Box>} {label}
     </Box>
     <Box
@@ -136,10 +136,10 @@ const CheckboxSelectInput = ({
   disabled = false,
 }) => (
   <Box sx={{ display: "flex", alignItems: "center" }}>
-    <Box component="label" sx={{ width: "40%", fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5 }}>
+    <Box component="label" sx={{ width: "40%", flexShrink: 0, fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5 }}>
       {label}
     </Box>
-    <Box sx={{ flex: 1, display: "flex", alignItems: "center", gap: 1.5 }}>
+    <Box sx={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 1.5 }}>
       <Box
         component="input"
         type="checkbox"
@@ -181,10 +181,10 @@ const DualTextInput = ({
   disabled = false,
 }) => (
   <Box sx={{ display: "flex", alignItems: "center" }}>
-    <Box component="label" sx={{ width: "40%", fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5 }}>
+    <Box component="label" sx={{ width: "40%", flexShrink: 0, fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5 }}>
       {label}
     </Box>
-    <Box sx={{ flex: 1, display: "flex", alignItems: "center", gap: 1 }}>
+    <Box sx={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 1 }}>
       <Box
         component="input"
         type="number"
@@ -226,11 +226,11 @@ const SelectTextInput = ({
 }) => (
   <Box sx={{ display: "flex", alignItems: "center", flex: label ? undefined : 1 }}>
     {label && (
-      <Box component="label" sx={{ width: "40%", fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5 }}>
+      <Box component="label" sx={{ width: "40%", flexShrink: 0, fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5 }}>
         {label}
       </Box>
     )}
-    <Box sx={{ flex: 1, display: "flex", alignItems: "center", gap: 1 }}>
+    <Box sx={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 1 }}>
       <Box
         component="select"
         name={selectName}
@@ -277,7 +277,7 @@ const AsyncSelectInput = ({
   disabled = false,
 }) => (
   <Box sx={{ display: "flex", alignItems: "center" }}>
-    <Box component="label" sx={{ width: "40%", fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5 }}>
+    <Box component="label" sx={{ width: "40%", flexShrink: 0, fontSize: FIELD_FONT_SIZE, fontWeight: 500, color: "text.secondary", textAlign: "right", pr: 1.5 }}>
       {required && <Box component="span" sx={{ color: "error.main", mr: 0.5 }}>*</Box>} {label}
     </Box>
     <Box sx={{ flex: 1 }}>

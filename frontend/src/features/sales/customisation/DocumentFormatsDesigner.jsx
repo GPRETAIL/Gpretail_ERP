@@ -140,8 +140,8 @@ export default function DocumentFormatsDesigner({ onDirtyChange }) {
           {!a4Bills && " POS bills print on receipt paper: to print them in this design, choose A4 in Thermal Receipts > Receipt Size."}
         </Alert>}
 
-      <Box sx={{ flex: 1, minHeight: 0, display: "flex", overflow: "hidden" }}>
-        <Stack spacing={2.25} sx={{ width: 264, flexShrink: 0, overflowY: "auto", p: 2, borderRight: 1, borderColor: "divider", bgcolor: "background.paper" }}>
+      <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: { xs: "column", md: "row" }, overflow: { xs: "auto", md: "hidden" } }}>
+        <Stack spacing={2.25} sx={{ width: { xs: "100%", md: 264 }, flexShrink: 0, overflowY: { md: "auto" }, p: 2, borderRight: { md: 1 }, borderColor: "divider", bgcolor: "background.paper" }}>
           <TextField select size="small" label="Preview" value={previewType} onChange={(e) => setPreviewType(e.target.value)} helperText="The same design prints on all of these.">
             {DOCUMENT_PREVIEWS.map(({ id, label }) => <MenuItem key={id} value={id}>{label}</MenuItem>)}
           </TextField>
@@ -167,7 +167,7 @@ export default function DocumentFormatsDesigner({ onDirtyChange }) {
           </Stack>
         </Stack>
         {panel && <DesignDrawer panel={panel} onClose={() => setPanel(null)}><DocumentDesignPanel panel={panel} design={design} set={set} /></DesignDrawer>}
-        <Box role="region" aria-label="Document preview" tabIndex={0} sx={{ flex: 1, minWidth: 0, overflow: "auto", p: 2, bgcolor: "action.hover" }}>
+        <Box role="region" aria-label="Document preview" tabIndex={0} sx={{ flex: { xs: "none", md: 1 }, minWidth: 0, overflow: "auto", p: 2, bgcolor: "action.hover" }}>
           <Typography sx={{ fontSize: TYPE.small, color: "text.secondary", textAlign: "center", mb: 1 }}>Sample data, {setup.widthMm} x {setup.heightMm} mm</Typography>
           <ErrorBoundary variant="widget" where="print-preview" resetKeys={[html]}>
             <PagePreview html={html} setup={setup} zoom={zoom} />

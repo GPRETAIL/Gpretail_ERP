@@ -855,8 +855,8 @@ const PurchaseReturnEntry = () => {
         </>}
       />
 
-      <Stack direction={{ xs: "column", md: "row" }} spacing={1} sx={{ flex: 1, p: { xs: 1, md: 2 }, overflowY: "auto" }}>
-        <Stack spacing={2} sx={{ width: { xs: "100%", md: "25%" } }}>
+      <Stack direction={{ xs: "column", xl: "row" }} spacing={1} sx={{ flex: 1, p: { xs: 1, md: 2 }, overflowY: "auto" }}>
+        <Stack spacing={2} sx={{ width: { xs: "100%", xl: "25%" } }}>
           <Stack spacing={1.5} sx={{ bgcolor: "background.paper", p: 2, borderRadius: "7px", boxShadow: 3, border: "1px solid", borderColor: "divider" }}>
             <TextField
               label="Date"
@@ -1110,7 +1110,7 @@ const PurchaseReturnEntry = () => {
           ) : null}
         </Stack>
 
-        <Box sx={{ width: { xs: "100%", md: "75%" }, display: "flex", flexDirection: "column" }}>
+        <Box sx={{ width: { xs: "100%", xl: "75%" }, display: "flex", flexDirection: "column" }}>
           <Box sx={{ flex: 1, bgcolor: "background.paper", border: "1px solid", borderColor: "divider", borderRadius: "7px", boxShadow: 1, overflow: "auto" }}>
             <Box sx={{ minWidth: 1046 }}>
               <Table sx={{ tableLayout: "fixed" }}>
@@ -1286,7 +1286,7 @@ const PurchaseReturnEntry = () => {
             </Box>
           </Box>
 
-          <Box sx={{ mt: 1, bgcolor: "background.paper", p: 1.5, borderRadius: "7px", boxShadow: 3, border: "1px solid", borderColor: "divider", display: "grid", gridTemplateColumns: "0.95fr 0.8fr 0.95fr", gap: 1.5 }}>
+          <Box sx={{ mt: 1, bgcolor: "background.paper", p: 1.5, borderRadius: "7px", boxShadow: 3, border: "1px solid", borderColor: "divider", display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "0.95fr 0.8fr 0.95fr" }, gap: 1.5 }}>
             <Stack spacing={1}>
               <InlineTextField
                 label="Packing Price"

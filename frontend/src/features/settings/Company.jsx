@@ -474,9 +474,9 @@ const CompanySettings = () => {
 
   return (
     <Stack spacing={1.5} sx={{ pb: 10 }}>
-      <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", ...cardSx, px: 1.5, py: 1 }}>
+      <Stack direction="row" useFlexGap sx={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 1, ...cardSx, px: 1.5, py: 1 }}>
         <Typography component="h1" sx={{ fontSize: 13, fontWeight: 600, color: "text.primary" }}>Settings / Company</Typography>
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", fontSize: 12.25 }}>
+        <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap", fontSize: 12.25 }}>
           <Button
             type="button"
             variant="text"

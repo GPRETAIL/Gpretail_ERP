@@ -707,7 +707,7 @@ const WarehouseDashboard = () => {
       </Stack>
 
       <Box sx={masterSearchAreaSx}>
-        <SearchGridPanel>
+        <SearchGridPanel sx={{ minHeight: { xs: 640, md: 0 } }}>
           <Stack direction="row" useFlexGap spacing={1} role="group" aria-label="Workflow status filters" sx={{ flexWrap: "wrap", alignItems: "center", flexShrink: 0, mb: 1 }}>
             {STATUS_TABS.map(tab => (
               <Button key={tab.key} aria-pressed={activeTab === tab.key} onClick={() => { setActiveTab(tab.key); setSelectedRowKey(null); setPage(1); }}

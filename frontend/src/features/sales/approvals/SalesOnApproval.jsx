@@ -1281,7 +1281,7 @@ const SalesOnApproval = () => {
           <Box sx={{ borderBottom: 1, borderColor: "divider", bgcolor: "background.paper", px: 1.5, py: 1.5 }}>
             <Typography sx={{ mb: 1, fontSize: TYPE.small, fontWeight: 600, color: "text.primary" }}>Add Product</Typography>
             <Stack direction="row" sx={{ flexWrap: "wrap", alignItems: "flex-end", gap: 1 }}>
-              <Box sx={{ width: "100%", minWidth: { md: 220 }, flex: 1 }}>
+              <Box sx={{ width: "100%", minWidth: { md: 220 }, flex: { xs: "1 1 100%", md: 1 } }}>
                 <Typography component="label" sx={{ mb: 0.5, display: "block", fontSize: TYPE.label, fontWeight: 700, color: "error.main" }}>Barcode</Typography>
                 <TextField
                   inputRef={barcodeInputRef}
@@ -1296,7 +1296,7 @@ const SalesOnApproval = () => {
                   sx={{ "& .MuiInputBase-input": { fontSize: TYPE.small, py: 0.75 } }}
                 />
               </Box>
-              <Box sx={{ width: "100%", minWidth: { md: 280 }, flex: 1.3 }}>
+              <Box sx={{ width: "100%", minWidth: { md: 280 }, flex: { xs: "1 1 100%", md: 1.3 } }}>
                 <Typography component="label" sx={{ mb: 0.5, display: "block", fontSize: TYPE.label, fontWeight: 700, color: "error.main" }}>Product (In Stock)</Typography>
                 <TextField
                   select
@@ -1347,7 +1347,7 @@ const SalesOnApproval = () => {
           </Box>
 
           <Box sx={{ flex: 1, minHeight: 0, overflowX: "auto" }}>
-            <Box sx={{ display: "flex", height: { xs: 420, xl: "100%" }, minHeight: { xs: 420, xl: 0 }, flexDirection: "column" }}>
+            <Box sx={{ display: "flex", height: { xs: 420, xl: "100%" }, minHeight: { xs: 420, xl: 0 }, minWidth: { xs: 860, lg: 0 }, flexDirection: "column" }}>
               <Box sx={{ display: "grid", gridTemplateColumns: SOA_GRID_COLS, borderBottom: 1, borderColor: "divider", bgcolor: (theme) => alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.24 : 0.12), fontWeight: 600, color: "text.secondary", ...SOA_HEADER_FONT_SX }}>
                 <Box sx={{ ...SOA_CELL_SX, textAlign: "center" }}>S.No</Box>
                 <Box sx={SOA_CELL_SX}>Barcode</Box>

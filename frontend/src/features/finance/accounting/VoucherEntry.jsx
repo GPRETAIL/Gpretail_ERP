@@ -151,7 +151,7 @@ export default function VoucherEntry() {
         <Typography variant="subtitle2" sx={{ mr: 1 }}>Vouchers entered by hand</Typography>
         <DateFilters from={range.from} to={range.to} onChange={change => setRange(current => ({ ...current, ...change }))} />
       </Stack>
-      <Paper variant="outlined" sx={{ overflow: "auto" }}>
+      <Paper variant="outlined" sx={{ overflow: "auto", minHeight: { xs: 280, md: 180 } }}>
         <Table size="small">
           <TableHead>
             <TableRow>

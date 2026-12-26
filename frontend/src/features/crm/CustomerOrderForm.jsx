@@ -831,8 +831,8 @@ const CustomerOrderForm = () => {
         </>}
       />
 
-      <Box sx={{ flex: 1, minHeight: 0, p: 1, overflow: { xs: "auto", md: "hidden" } }}>
-        <Box sx={{ height: { xs: "auto", md: "100%" }, display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(3, minmax(0, 1fr))" }, gap: 1 }}>
+      <Box sx={{ flex: 1, minHeight: 0, p: 1, overflow: { xs: "auto", lg: "hidden" } }}>
+        <Box sx={{ height: { xs: "auto", lg: "100%" }, display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "repeat(3, minmax(0, 1fr))" }, gap: 1 }}>
           <Stack spacing={1} sx={{ minHeight: 0 }}>
             <Box sx={{ bgcolor: "background.paper", boxShadow: 1, borderRadius: "7px", px: 1.5, py: 1, border: "1px solid", borderColor: "divider", flexShrink: 0 }}>
               <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 1 }}>

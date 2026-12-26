@@ -2006,13 +2006,15 @@ export default function FilterableDataTable({
       <Stack
         direction="row"
         spacing={compact ? 0.75 : 1}
-        sx={{ mb: compact ? 1 : 2, flexWrap: "wrap", alignItems: "center", rowGap: compact ? 0.75 : 1 }}
+        useFlexGap
+        // On a phone: the field list, Filter and Export share the first line, the search box and its button the second.
+        sx={{ mb: compact ? 1 : 2, flexWrap: "wrap", alignItems: "center", rowGap: compact ? 0.75 : 1, "& > button:not(.MuiButton-root)": { order: { xs: 1, sm: 0 } } }}
       >
         <Select
           size="small"
           value={searchField}
           onChange={(e) => setSearchField(e.target.value)}
-          sx={{ width: 176, ...toolbarFieldSx, "& .MuiSelect-select": { display: "flex", alignItems: "center", height: "100% !important", boxSizing: "border-box" } }}
+          sx={{ width: { xs: 110, sm: 176 }, flexGrow: { xs: 1, sm: 0 }, ...toolbarFieldSx, "& .MuiSelect-select": { display: "flex", alignItems: "center", height: "100% !important", boxSizing: "border-box" } }}
         >
           <MenuItem value="all">All Fields</MenuItem>
           {columns.map((column) => (
@@ -2021,7 +2023,7 @@ export default function FilterableDataTable({
             </MenuItem>
           ))}
         </Select>
-        <Box sx={{ flex: 1, position: "relative", minWidth: 160 }}>
+        <Box sx={{ flex: { xs: "1 0 calc(100% - 100px)", sm: 1 }, order: { xs: 1, sm: 0 }, position: "relative", minWidth: 160 }}>
           <TextField
             size="small"
             fullWidth

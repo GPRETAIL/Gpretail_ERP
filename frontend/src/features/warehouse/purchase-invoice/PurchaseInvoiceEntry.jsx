@@ -1301,7 +1301,7 @@ const PurchaseInvoiceEntry = () => {
 
             {/* Type/Amount/Discount Entry Row */}
             <Box sx={{ borderTop: 1, borderColor: "divider", px: 0.75, py: 0.5, flexShrink: 0 }}>
-              <Stack direction="row" spacing={0.75} sx={{ alignItems: "flex-end" }}>
+              <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: "flex-end", flexWrap: "wrap", "& > *": { flexGrow: { xs: 1, md: 0 } } }}>
                 <Box sx={{ width: 144, flexShrink: 0 }}>
                   <Typography sx={{ display: "block", fontSize: TYPE.small, fontWeight: 500, color: "text.secondary", mb: 0.25 }}>Type</Typography>
                   <Box>
@@ -1445,8 +1445,8 @@ const PurchaseInvoiceEntry = () => {
             {/* Bill Info Section */}
             <Box sx={{ borderTop: 1, borderColor: "divider", p: 0.75, flexShrink: 0 }}>
               <Box sx={{ border: "1px solid", borderColor: "divider", p: 0.75 }}>
-                <Stack direction="row" spacing={1} sx={{ alignItems: "flex-end", flexWrap: "wrap" }}>
-                  <Stack direction="row" spacing={0.75} sx={{ alignItems: "flex-end", flexShrink: 0 }}>
+                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "flex-end", flexWrap: "wrap" }}>
+                  <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: "flex-end", flexShrink: { xs: 1, md: 0 }, flexWrap: { xs: "wrap", md: "nowrap" } }}>
                     <Box sx={{ width: 80 }}>
                       <Typography sx={{ display: "block", fontSize: TYPE.small, fontWeight: 500, color: "text.secondary", mb: 0.25 }}>Bill Value</Typography>
                       <TextField
@@ -1588,7 +1588,7 @@ const PurchaseInvoiceEntry = () => {
 
             {/* Inverse Calculation Section */}
             <Box sx={{ borderTop: 1, borderColor: "divider", p: 0.75, flexShrink: 0 }}>
-              <Stack direction="row" spacing={0.75} sx={{ alignItems: "flex-end" }}>
+              <Stack direction="row" useFlexGap spacing={0.75} sx={{ flexWrap: "wrap", "& > *": { flexGrow: { xs: 1, md: 0 } }, alignItems: "flex-end" }}>
                 <Typography sx={{ fontSize: TYPE.small, fontWeight: 600, color: "text.secondary", alignSelf: "center", whiteSpace: "nowrap" }}>Inverse Calc</Typography>
                 <Box sx={{ width: 128, flexShrink: 0 }}>
                   <Typography sx={{ display: "block", fontSize: TYPE.small, fontWeight: 500, color: "text.secondary", mb: 0.25 }}>Tax</Typography>

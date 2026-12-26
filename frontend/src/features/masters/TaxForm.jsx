@@ -413,7 +413,7 @@ const TaxForm = () => {
         }
       />
 
-      <Box sx={{ p: 1.5, flex: 1, minHeight: 0 }}>
+      <Box sx={{ p: 1.5, flex: 1, minHeight: 0, overflowY: "auto" }}>
         {recordLoading ? (
           <LoadingSkeleton variant="table" rows={6} label="Loading tax record" sx={{ p: 2 }} />
         ) : loadError ? (
@@ -422,7 +422,7 @@ const TaxForm = () => {
           </Alert>
         ) : <Card
           variant="outlined"
-          sx={{ p: 1.5, height: "100%" }}
+          sx={{ p: 1.5, minHeight: "100%" }}
           data-enter-scope="true"
           onKeyDownCapture={handleEnterKeyNavigation}
         >

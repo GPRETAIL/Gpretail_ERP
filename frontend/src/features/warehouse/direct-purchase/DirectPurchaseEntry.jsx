@@ -43,6 +43,16 @@ const taxListRowSx = {
   overflowWrap: "anywhere",
 };
 
+// The item line is one row under its headings on a wide window. Narrower (a tablet, a phone) the fields wrap and each
+// one carries its own heading.
+const itemHeadingSx = { fontSize: 12.25, fontWeight: 600, color: "error.dark" };
+const ItemField = ({ label, width, wide, children, ref }) => (
+  <Box ref={ref} sx={{ width: { xl: width }, minWidth: 0, gridColumn: wide ? { xs: "1 / -1", md: "span 2" } : undefined }}>
+    <Typography component="label" sx={{ ...itemHeadingSx, display: { xs: "block", xl: "none" } }}>{label}</Typography>
+    {children}
+  </Box>
+);
+
 // ─── Sub-components (outside to prevent focus loss) ─────────────────────────
 
 const LField = ({ label, children, className = "" }) => (
@@ -2747,9 +2757,9 @@ const DirectPurchaseEntry = () => {
       />
 
       {/* Main Content */}
-      <Stack direction="row" sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+      <Stack direction={{ xs: "column", lg: "row" }} sx={{ flex: 1, minHeight: 0, overflow: { xs: "auto", lg: "hidden" } }}>
         {/* LEFT PANEL */}
-        <Box sx={{ width: 380, flexShrink: 0, borderRight: 1, borderColor: "divider", bgcolor: "background.paper", overflowY: "auto", p: "clamp(8px, 1.6vh, 16px)", "& > *:not(hr)": { mb: "clamp(4px, 1.1vh, 12px)" }, "& > hr": { my: "clamp(4px, 1.2vh, 12px)" }, "& label": { mb: "clamp(1px, 0.4vh, 4px)" } }}>
+        <Box sx={{ width: { xs: "100%", lg: 380 }, flexShrink: 0, borderRight: { lg: 1 }, borderBottom: { xs: 1, lg: 0 }, borderColor: "divider", bgcolor: "background.paper", overflowY: { lg: "auto" }, "& > .MuiStack-root > *": { minWidth: 0 }, p: "clamp(8px, 1.6vh, 16px)", "& > *:not(hr)": { mb: "clamp(4px, 1.1vh, 12px)" }, "& > hr": { my: "clamp(4px, 1.2vh, 12px)" }, "& label": { mb: "clamp(1px, 0.4vh, 4px)" } }}>
           <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
             <Box sx={{ flex: 1 }}>
               <Typography component="label" sx={{ fontSize: TYPE.label, fontWeight: 700, color: "error.dark" }}>Type</Typography>
@@ -3053,15 +3063,15 @@ const DirectPurchaseEntry = () => {
         </Box>
 
         {/* RIGHT PANEL */}
-        <Stack sx={{ flex: 1, minWidth: 0, bgcolor: "background.default" }}>
-          <Stack sx={{ p: 2, flex: 1, minHeight: 0, overflow: "hidden" }}>
+        <Stack sx={{ flex: { xs: "none", lg: 1 }, minWidth: 0, bgcolor: "background.default" }}>
+          <Stack sx={{ p: { xs: 1, md: 2 }, flex: 1, minHeight: 0, overflow: "hidden" }}>
             {loadingEntry ? (
               <Box sx={{ mb: 2, borderRadius: "7px", border: "1px solid", borderColor: (theme) => alpha(theme.palette.info.main, 0.4), bgcolor: (theme) => alpha(theme.palette.info.main, theme.palette.mode === "dark" ? 0.16 : 0.08), px: 1.5, py: 1, fontSize: 12.25, color: "info.main" }}>Loading direct purchase...</Box>
             ) : null}
 
             <Stack sx={{ bgcolor: "background.paper", border: "1px solid", borderColor: "divider", borderRadius: "7px", boxShadow: 1, overflow: "hidden", flex: 1, minHeight: 0 }}>
               <Box sx={{ borderBottom: 1, borderColor: "divider", bgcolor: "background.paper", px: 1.5, py: 1.5 }}>
-                <Stack direction="row" spacing={0.75} sx={{ fontSize: 12.25, fontWeight: 600, color: "error.dark", alignItems: "center", mb: 1 }}>
+                <Stack direction="row" spacing={0.75} sx={{ ...itemHeadingSx, display: { xs: "none", xl: "flex" }, alignItems: "center", mb: 1 }}>
                   <Box sx={{ width: 48 }}>S.No</Box>
                   <Box sx={{ width: 128 }}>Product</Box>
                   <Box sx={{ width: 96 }}>Brand</Box>
@@ -3075,17 +3085,17 @@ const DirectPurchaseEntry = () => {
                   <Box sx={{ width: 88, textAlign: "right" }}>Rate</Box>
                   <Box sx={{ width: 36 }}></Box>
                 </Stack>
-                <Stack direction="row" spacing={0.75} sx={{ alignItems: "center" }}>
-                  <Box sx={{ width: 48 }}>
+                <Box sx={{ display: { xs: "grid", xl: "flex" }, gridTemplateColumns: { xs: "repeat(3, minmax(0, 1fr))", md: "repeat(6, minmax(0, 1fr))" }, gap: 0.75, alignItems: { xs: "end", xl: "center" } }}>
+                  <ItemField label="S.No" width={48}>
                     <TextField type="text" value={currentItem.sNo} slotProps={{ input: { readOnly: true } }} size="small" fullWidth sx={[muiFieldSx, { "& .MuiInputBase-input": { textAlign: "center" } }]} />
-                  </Box>
-                  <Box ref={productFieldRef} sx={{ width: 128 }}>
+                  </ItemField>
+                  <ItemField ref={productFieldRef} label="Product" width={128} wide>
                     <AsyncSearchSelect name="productId" value={currentItem.productId} onChange={handleItemFieldChange} options={products} onAsyncSearch={handleAsyncProductSearch} placeholder="Product..." searchPlaceholder="Search product..." />
-                  </Box>
-                  <Box sx={{ width: 96 }}>
+                  </ItemField>
+                  <ItemField label="Brand" width={96}>
                     <AsyncSearchSelect name="brandId" value={currentItem.brandId} onChange={handleItemFieldChange} options={brands} onAsyncSearch={handleAsyncBrandSearch} placeholder="Brand..." searchPlaceholder="Search brand..." />
-                  </Box>
-                  <Box sx={{ width: 96 }}>
+                  </ItemField>
+                  <ItemField label="Size" width={96}>
                     <SizeSearchSelect
                       value={currentItem.size}
                       onChange={handleSizeChange}
@@ -3093,17 +3103,17 @@ const DirectPurchaseEntry = () => {
                       sizeGroups={sizeGroups}
                       sellingMode={productsById.get(String(currentItem.productId))?.selling_mode}
                     />
-                  </Box>
-                  <Box sx={{ width: 96 }}>
+                  </ItemField>
+                  <ItemField label="Colour" width={96}>
                     <AsyncSearchSelect name="colorId" value={currentItem.colorId} onChange={handleItemFieldChange} options={colors} placeholder="Color..." searchPlaceholder="Search color..." />
-                  </Box>
-                  <Box sx={{ width: 80 }}>
+                  </ItemField>
+                  <ItemField label="Design" width={80}>
                     <TextField type="text" name="designNo" value={currentItem.designNo} onChange={handleItemFieldChange} placeholder="Design" size="small" fullWidth sx={muiFieldSx} />
-                  </Box>
-                  <Box sx={{ width: 64 }}>
+                  </ItemField>
+                  <ItemField label="HSN" width={64}>
                     <TextField type="text" name="hsnCode" value={currentItem.hsnCode} onChange={handleItemFieldChange} placeholder="HSN" size="small" fullWidth sx={muiFieldSx} />
-                  </Box>
-                  <Box sx={{ width: 64 }}>
+                  </ItemField>
+                  <ItemField label="Qty" width={64}>
                     <TextField
                       type="number"
                       name="qty"
@@ -3115,14 +3125,14 @@ const DirectPurchaseEntry = () => {
                       fullWidth
                       sx={[muiFieldSx, { "& .MuiInputBase-input": { textAlign: "right" }, ...(currentItem.jumpSizes?.length ? { "& .MuiInputBase-root": { bgcolor: "action.hover" }, "& .MuiInputBase-input": { textAlign: "right", color: "text.disabled" } } : {}) }]}
                     />
-                  </Box>
-                  <Box sx={{ width: 80 }}>
+                  </ItemField>
+                  <ItemField label={currentCostWithTax ? "Cost + GST" : "Cost"} width={80}>
                     <TextField type="number" name="cost" value={currentItem.cost} onChange={handleItemFieldChange} placeholder="0.00" title={currentCostWithTax ? `Type the cost with the tax in it. Cost without tax: ${currentItemFinancials.cost.toFixed(2)}` : undefined} size="small" fullWidth sx={[muiFieldSx, { "& .MuiInputBase-input": { textAlign: "right" } }]} />
-                  </Box>
-                  <Box sx={{ width: 72 }}>
+                  </ItemField>
+                  <ItemField label="Margin" width={72}>
                     <TextField type="number" name="marginPerc" value={currentItem.marginPerc} onChange={handleItemFieldChange} placeholder="0" size="small" fullWidth sx={[muiFieldSx, { "& .MuiInputBase-input": { textAlign: "right" } }]} />
-                  </Box>
-                  <Box sx={{ width: 88 }}>
+                  </ItemField>
+                  <ItemField label="Rate" width={88}>
                     <TextField
                       type="number"
                       name="price"
@@ -3140,16 +3150,16 @@ const DirectPurchaseEntry = () => {
                       fullWidth
                       sx={[muiFieldSx, { "& .MuiInputBase-input": { textAlign: "right" }, ...(currentItem.jumpSizes?.length ? { "& .MuiInputBase-root": { bgcolor: "action.hover" }, "& .MuiInputBase-input": { textAlign: "right", color: "text.disabled" } } : {}) }]}
                     />
-                  </Box>
+                  </ItemField>
                   <Box sx={{ width: 36 }}>
                     <Button onClick={handleAddItem} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); handleAddItem(); } }} className="glass-btn glass-btn-primary" sx={{ width: 32, height: 32, minWidth: 0, display: "flex", alignItems: "center", justifyContent: "center" }} title="Add Item">
                       <Plus size={16} />
                     </Button>
                   </Box>
-                </Stack>
+                </Box>
               </Box>
 
-              <Box sx={{ flex: 1, minHeight: 0, overflowX: "auto" }}>
+              <Box sx={{ flex: 1, minHeight: { xs: 260, lg: 0 }, overflowX: "auto" }}>
                 <Stack sx={{ minHeight: "100%", minWidth: 1016 }}>
               <Stack direction="row" sx={{ bgcolor: (theme) => alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.16 : 0.08), fontSize: 12.25, fontWeight: 600, color: "text.secondary", borderBottom: 1, borderColor: "divider" }}>
                 <Box sx={{ p: 1, width: 32, flexShrink: 0, borderRight: 1, borderColor: "divider", textAlign: "center" }}>
