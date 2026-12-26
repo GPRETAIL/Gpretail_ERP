@@ -1,4 +1,5 @@
 import { TYPE } from "@/shared/theme/typeScale";
+import { screenPx } from "@/shared/theme/uiScale";
 import PageHeader from "@/shared/components/PageHeader";
 import useResetOnChange from "@/shared/hooks/useResetOnChange";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -827,7 +828,7 @@ const PurchaseReturnEntry = () => {
   }
 
   return (
-    <Box sx={{ minHeight: "100vh", bgcolor: "background.default", display: "flex", flexDirection: "column" }}>
+    <Box sx={{ minHeight: "100%", bgcolor: "background.default", display: "flex", flexDirection: "column" }}>
       <PageHeader
         onBack={() => navigate(-1)}
         backLabel="Back"
@@ -1115,7 +1116,7 @@ const PurchaseReturnEntry = () => {
               <Table sx={{ tableLayout: "fixed" }}>
                 <colgroup>
                   {STOCK_TABLE_WIDTHS.map((width, index) => (
-                    <col key={`stock-head-col-${index}`} style={{ width }} />
+                    <col key={`stock-head-col-${index}`} style={{ width: typeof width === "number" ? screenPx(width) : width }} />
                   ))}
                 </colgroup>
                 <TableHead sx={(theme) => ({ bgcolor: alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.16 : 0.08), fontSize: TYPE.small, fontWeight: 600, color: "text.secondary", textTransform: "uppercase" })}>
@@ -1187,7 +1188,7 @@ const PurchaseReturnEntry = () => {
                   <Table sx={{ tableLayout: "fixed" }}>
                     <colgroup>
                       {STOCK_TABLE_WIDTHS.map((width, index) => (
-                        <col key={`stock-body-col-${index}`} style={{ width }} />
+                        <col key={`stock-body-col-${index}`} style={{ width: typeof width === "number" ? screenPx(width) : width }} />
                       ))}
                     </colgroup>
                     <TableBody>

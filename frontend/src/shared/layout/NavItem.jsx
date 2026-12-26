@@ -2,6 +2,7 @@ import { ChevronRightIcon } from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState } from "react";
 import { Box, ButtonBase, Portal, Typography } from "@mui/material";
 import { useTabs } from "./TabContext";
+import { uiScale } from "@/shared/theme/uiScale";
 
 const itemSx = (isOpen, isExpanded) => ({
   display: "flex", alignItems: "center", justifyContent: isExpanded ? "space-between" : "center", width: "100%",
@@ -61,7 +62,7 @@ const NavItem = ({
       const screenHeight = window.innerHeight;
       const submenuHeight = submenuRef.current
         ? submenuRef.current.offsetHeight
-        : (subItems.length + 1) * 40 + 20;
+        : (subItems.length + 1) * 40 * uiScale() + 20;
 
       let top = itemRect.top;
       let maxHeight = "auto";
@@ -77,7 +78,7 @@ const NavItem = ({
 
       setSubmenuStyle({
         top: `${top}px`,
-        left: `${Math.max(8, Math.min(itemRect.right + 8, window.innerWidth - 216))}px`,
+        left: `${Math.max(8, Math.min(itemRect.right + 8, window.innerWidth - 216 * uiScale()))}px`,
         maxHeight,
         overflowY: maxHeight !== "auto" ? "auto" : "visible",
       });

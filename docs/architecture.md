@@ -168,6 +168,20 @@ bottom), or several at once: tick them, then use Pin rows in the column header m
 Unpin all rows. Pins keep the row, so they stay in view across pages, sorting, filters and Group By.
 They last for the session.
 
+## Screen sizes
+
+The desktop pages are drawn for a laptop window of about 1520 x 740. On a larger window everything grows together, up to
+1.75 times: `useScreenScale` in `shared/theme/uiScale.js` sets `--vy-scale` on `<html>`, and every px or rem size in `sx`,
+`styled` and the shared `.css` files is multiplied by it when the styles are built. Smaller windows, the sign-in page, the
+phone app and the staff app keep their own sizes, and so does everything that prints.
+
+- Write sizes as usual in `sx`. In a `style` attribute use `screenPx(28)`: the scaling cannot see a plain number there.
+- A position or width calculated from the screen (`getBoundingClientRect`) is already in real pixels: put it in `style`,
+  not `sx`, and multiply only the design sizes you add to it, with `uiScale()`.
+- A preview of paper sets `NO_SCREEN_SCALE`.
+- A page taller than the window scrolls inside `.erp-workspace`. Use `minHeight: "100%"` for a page, not `100vh`: that is
+  taller than the space under the top bar.
+
 ## Report summary layouts
 
 Every Sales and Warehouse report tab has a **Summary layouts** panel: pick a breakdown and a period, and the server

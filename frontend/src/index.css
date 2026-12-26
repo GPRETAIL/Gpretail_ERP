@@ -992,3 +992,10 @@ main > .p-6 {
 :root.dark {
   color-scheme: dark;
 }
+
+/* Paper does not grow with the monitor (shared/theme/uiScale.js). */
+@media print {
+  :root {
+    --vy-scale: 1 !important;
+  }
+}

@@ -1,4 +1,5 @@
 import { TYPE } from "@/shared/theme/typeScale";
+import { useUiScale } from "@/shared/theme/uiScale";
 import PageHeader from "@/shared/components/PageHeader";
 import React, { useState, useEffect, useMemo, useCallback as _useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
@@ -131,7 +132,7 @@ export default function PurchaseInvoiceImport() {
   // Existing products offered in each line's picker, with their current prices.
   const [productOptions, setProductOptions] = useState([]);
   // The line table needs ~1000px beside the document preview; below a very wide screen each line is a card.
-  const compactLines = useMediaQuery("(max-width:1599.95px)");
+  const compactLines = useMediaQuery(`(max-width:${1680 * useUiScale() - 0.05}px)`);
 
   // Barcode Generation Options
   const [generateBarcodes, setGenerateBarcodes] = useState(true);
@@ -1849,16 +1850,16 @@ export default function PurchaseInvoiceImport() {
                       </Stack>
                     ) : (
                       <Box sx={{ overflowX: "auto", border: "1px solid", borderColor: "divider", borderRadius: "8px", WebkitOverflowScrolling: "touch" }}>
-                        <Table size="small" sx={{ minWidth: 980 }}>
+                        <Table size="small" sx={{ minWidth: 1060 }}>
                           <TableHead sx={{ bgcolor: "action.hover" }}>
                             <TableRow>
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, width: 36 }}>#</TableCell>
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 190 }}>Description (OCR)</TableCell>
-                              <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, width: 84 }}>Qty</TableCell>
-                              <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, width: 96 }}>Rate (₹)</TableCell>
-                              <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, width: 76 }}>Tax %</TableCell>
-                              <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, width: 96 }}>Selling (₹)</TableCell>
-                              <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, width: 96 }}>MRP (₹)</TableCell>
+                              <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 92, width: 92 }}>Qty</TableCell>
+                              <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 112, width: 112 }}>Rate (₹)</TableCell>
+                              <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 84, width: 84 }}>Tax %</TableCell>
+                              <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 112, width: 112 }}>Selling (₹)</TableCell>
+                              <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 112, width: 112 }}>MRP (₹)</TableCell>
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, width: 96 }}>Total (₹)</TableCell>
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 260 }}>Product (Existing or New)</TableCell>
                               <TableCell sx={{ width: 36 }} />
@@ -1869,11 +1870,11 @@ export default function PurchaseInvoiceImport() {
                               <TableRow key={item.id} hover data-testid="invoice-line" sx={{ verticalAlign: "top", ...lineSx(item) }}>
                                 <TableCell sx={{ fontSize: TYPE.small }}>{index + 1}</TableCell>
                                 <TableCell>{renderDescription(item, index)}</TableCell>
-                                <TableCell>{renderNumber(item, index, "quantity")}</TableCell>
-                                <TableCell>{renderNumber(item, index, "rate")}</TableCell>
-                                <TableCell>{renderNumber(item, index, "tax_percent")}</TableCell>
-                                <TableCell>{renderNumber(item, index, "selling_price")}</TableCell>
-                                <TableCell>{renderNumber(item, index, "mrp")}</TableCell>
+                                <TableCell sx={{ px: 0.75, "& input": { px: 1 } }}>{renderNumber(item, index, "quantity")}</TableCell>
+                                <TableCell sx={{ px: 0.75, "& input": { px: 1 } }}>{renderNumber(item, index, "rate")}</TableCell>
+                                <TableCell sx={{ px: 0.75, "& input": { px: 1 } }}>{renderNumber(item, index, "tax_percent")}</TableCell>
+                                <TableCell sx={{ px: 0.75, "& input": { px: 1 } }}>{renderNumber(item, index, "selling_price")}</TableCell>
+                                <TableCell sx={{ px: 0.75, "& input": { px: 1 } }}>{renderNumber(item, index, "mrp")}</TableCell>
                                 <TableCell sx={{ fontSize: 12, fontWeight: 600 }}>{money(item.amount)}</TableCell>
                                 <TableCell>{renderProduct(item, index)}</TableCell>
                                 <TableCell sx={{ px: 0.5 }}>{renderRemove(item, index)}</TableCell>

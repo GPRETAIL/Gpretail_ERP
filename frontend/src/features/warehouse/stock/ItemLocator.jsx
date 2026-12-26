@@ -305,7 +305,7 @@ const ItemLocator = ({ endpoint = "/barcodes/item-locator" }) => {
   }
 
   return (
-    <Box sx={{ minHeight: "100vh", bgcolor: "background.default" }}>
+    <Box sx={{ minHeight: "100%", bgcolor: "background.default" }}>
       <PageHeader
         onBack={() => navigate(-1)}
         backLabel="Back"

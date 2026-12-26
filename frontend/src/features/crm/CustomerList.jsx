@@ -69,7 +69,7 @@ const CUSTOMER_IMPORT_CONFIG = {
 
 const CUSTOMER_COLUMNS = [
   { key: "code", label: "Code" },
-  { key: "name", label: "Name", render: (value) => <span style={{ fontSize: TYPE.name, fontWeight: 600 }}>{value}</span> },
+  { key: "name", label: "Name", render: (value) => <Box component="span" sx={{ fontSize: TYPE.name, fontWeight: 600 }}>{value}</Box> },
   { key: "customerType", label: "Customer Type" },
   { key: "customerCategory", label: "Category" },
   { key: "mobileNo", label: "Mobile" },

@@ -5,6 +5,7 @@ import { Box } from "@mui/material";
 import { useTheme, alpha } from "@mui/material/styles";
 import { SEARCHABLE_TRIGGER_SX, SEARCHABLE_INPUT_SX } from "@/shared/theme/formControlSizes";
 import { dropdownPlacement as getDropdownPlacement } from "@/shared/utils/dropdownPlacement";
+import { uiScale } from "@/shared/theme/uiScale";
 import { TYPE } from "@/shared/theme/typeScale";
 
 /**
@@ -78,7 +79,7 @@ const SearchableSelect = ({
   const measurePortalPlacement = () => {
     const el = triggerRef.current;
     if (!el) return null;
-    return getDropdownPlacement(el.getBoundingClientRect(), window.innerWidth, window.innerHeight);
+    return getDropdownPlacement(el.getBoundingClientRect(), window.innerWidth, window.innerHeight, uiScale());
   };
 
   const closeDropdownCompletely = () => {
@@ -251,10 +252,8 @@ const SearchableSelect = ({
     setOpen(true);
   };
 
-  const listMaxStyle =
-    portalDropdown && dropdownPlacement?.maxHeight != null
-      ? { maxHeight: dropdownPlacement.maxHeight }
-      : { maxHeight: 208 };
+  // Measured on the screen, so a style attribute: a size in sx would be enlarged once more (uiScale.js).
+  const listMaxStyle = portalDropdown && dropdownPlacement?.maxHeight != null ? { maxHeight: dropdownPlacement.maxHeight } : undefined;
 
   const highlightBg = alpha(theme.palette.primary.main, isDark ? 0.16 : 0.08);
   const hoverBg = alpha(theme.palette.primary.main, 0.04);
@@ -283,7 +282,7 @@ const SearchableSelect = ({
       </Box>
 
       {/* listStyle/m/p: no browser bullets or indent (the old Tailwind reset that hid them is gone). */}
-      <Box component="ul" sx={{ overflowY: "auto", listStyle: "none", m: 0, p: 0, ...listMaxStyle }}>
+      <Box component="ul" style={listMaxStyle} sx={{ overflowY: "auto", listStyle: "none", m: 0, p: 0, maxHeight: 208 }}>
         {showEmptyOption && (
           <Box
             component="li"

@@ -1,4 +1,5 @@
 import useResetOnChange from "@/shared/hooks/useResetOnChange";
+import { NO_SCREEN_SCALE, screenPx } from "@/shared/theme/uiScale";
 import useQrSources from "./hooks/useQrSources";
 import PrintAsSelect from "./components/PrintAsSelect";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
@@ -1784,7 +1785,7 @@ const StickerCard = ({ label, customization, storeName: storeNameInput, qrSrc = 
   if (label.codeType === "barcode") {
     return (
       <Box
-        sx={{ ...cardSx, width: `${metrics.labelWidthMm}mm`, height: `${metrics.labelHeightMm}mm` }}
+        sx={{ ...NO_SCREEN_SCALE, ...cardSx, width: `${metrics.labelWidthMm}mm`, height: `${metrics.labelHeightMm}mm` }}
       >
         {headerBlock}
         <Box
@@ -1839,7 +1840,7 @@ const StickerCard = ({ label, customization, storeName: storeNameInput, qrSrc = 
 
   return (
     <Box
-      sx={{ ...cardSx, width: `${metrics.labelWidthMm}mm`, height: `${metrics.labelHeightMm}mm` }}
+      sx={{ ...NO_SCREEN_SCALE, ...cardSx, width: `${metrics.labelWidthMm}mm`, height: `${metrics.labelHeightMm}mm` }}
     >
       {headerBlock}
 
@@ -3000,7 +3001,7 @@ const BarcodeGeneration = () => {
               <Table sx={{ width: "100%", borderCollapse: "collapse", fontSize: 12.25, tableLayout: "fixed", minWidth: colWidths.reduce((s, w) => s + w, 0) }}>
                 <colgroup>
                   {colWidths.map((w, i) => (
-                    <col key={i} style={{ width: w }} />
+                    <col key={i} style={{ width: typeof w === "number" ? screenPx(w) : w }} />
                   ))}
                 </colgroup>
                 <TableHead sx={{ bgcolor: (theme) => alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.16 : 0.08), fontSize: 9, fontWeight: 600, color: "text.secondary", textTransform: "uppercase", letterSpacing: 0.5, position: "sticky", top: 0, zIndex: 10 }}>

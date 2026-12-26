@@ -7,6 +7,7 @@ import { Box } from "@mui/material";
 import { useTheme, alpha } from "@mui/material/styles";
 import { SEARCHABLE_TRIGGER_SX, SEARCHABLE_INPUT_SX } from "@/shared/theme/formControlSizes";
 import { TYPE } from "@/shared/theme/typeScale";
+import { uiScale } from "@/shared/theme/uiScale";
 
 /**
  * Dropdown select with a search box that debounce-fetches from the server via `onAsyncSearch`,
@@ -63,8 +64,8 @@ const AsyncSearchSelect = ({ name, value, onChange, options, onAsyncSearch, plac
     return {
       top: r.bottom + 4,
       left: r.left,
-      width: Math.max(r.width, 220),
-      maxHeight: Math.min(320, Math.max(160, spaceBelow)),
+      width: Math.max(r.width, 220 * uiScale()),
+      maxHeight: Math.min(320 * uiScale(), Math.max(160, spaceBelow)),
     };
   };
 
@@ -305,7 +306,7 @@ const AsyncSearchSelect = ({ name, value, onChange, options, onAsyncSearch, plac
               )}
             </Box>
             {/* listStyle/m/p: no browser bullets or indent (the old Tailwind reset that hid them is gone). */}
-            <Box component="ul" ref={listRef} sx={{ maxHeight: dropdownPlacement.maxHeight, overflowY: "auto", listStyle: "none", m: 0, p: 0 }}>
+            <Box component="ul" ref={listRef} style={{ maxHeight: dropdownPlacement.maxHeight }} sx={{ overflowY: "auto", listStyle: "none", m: 0, p: 0 }}>
               <Box
                 component="li"
                 onClick={() => selectVal("")}

@@ -15,7 +15,7 @@ import FailoverBanner from "@/shared/components/FailoverBanner";
 import { usePrintContext } from "@/features/printing/context/PrintContext";
 import { useSyncStatus } from "@/features/sync/context/SyncStatusContext";
 import { Printer, Store, Server, Cloud, X, Loader2, CheckCircle2, AlertCircle, Upload, Download, Headphones } from "lucide-react";
-import { Alert, Box, ButtonBase, Chip, Stack, Typography } from "@mui/material";
+import { Alert, Box, ButtonBase, Chip, GlobalStyles, Stack, Typography } from "@mui/material";
 import { isTenantAdmin, canSwitchStores } from "@/features/auth/utils/accessControl";
 import SubscriptionDuePopup from "@/features/licence/components/SubscriptionDuePopup";
 import useSubscriptionStatus from "@/features/licence/hooks/useSubscriptionStatus";
@@ -27,6 +27,7 @@ import { Link, useLocation } from "react-router-dom";
 import PrintQueueTray from "@/features/printing/components/PrintQueueTray";
 import { DARK_LINK } from "@/shared/theme/themeRegistry";
 import { TYPE } from "@/shared/theme/typeScale";
+import { ICON_SCALE_STYLES, useScreenScale } from "@/shared/theme/uiScale";
 
 const MOBILE_BREAKPOINT = 768;
 
@@ -41,8 +42,9 @@ const TabbedWorkspaces = () => {
 
   if (!activeTab) return null;
 
+  // It scrolls when a page is taller than the window and has no scroll area of its own: hidden, its lower part could not be reached.
   return (
-    <Box className="erp-workspace" sx={{ height: "100%", minHeight: 0, overflow: "hidden" }}>
+    <Box className="erp-workspace" sx={{ height: "100%", minHeight: 0, overflow: "auto" }}>
       <ProtectedLayoutRouteRenderer location={location} key={activeTab.id} />
     </Box>
   );
@@ -327,6 +329,7 @@ const PrintStatusFooter = () => {
 };
 
 const MainLayout = () => {
+  useScreenScale();
   const authUser = useSelector((state) => state.auth.user);
   const [isExpanded, setIsExpanded] = useState(false);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < MOBILE_BREAKPOINT);
@@ -359,6 +362,7 @@ const MainLayout = () => {
     <SubscriptionStatusProvider>
     <TransferActivityProvider>
       <TabProvider>
+        <GlobalStyles styles={ICON_SCALE_STYLES} />
         <Box className="erp-app-shell" sx={{ "--erp-control-radius": ERP_UI.controlRadius, "--erp-action-height": `${ERP_UI.actionHeight}px`, display: "flex", height: "100dvh", width: "100%", overflow: "hidden", bgcolor: "background.default", color: "text.primary" }}>
           {isMobile && mobileOpen && (
             <Box

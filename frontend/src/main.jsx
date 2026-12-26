@@ -10,6 +10,8 @@ import { chooseInstallManifest } from "./shared/utils/installTarget";
 import store from "./app/store.js";
 import { BrowserRouter } from "react-router-dom";
 import { Provider } from "react-redux";
+import { CacheProvider } from "@emotion/react";
+import { screenScaleCache } from "./shared/theme/uiScale.js";
 import { ToastContainer } from "react-toastify";
 import ThemeProvider from "./shared/theme/ThemeProvider.jsx";
 import TenantThemeProvider from "./shared/theme/TenantThemeProvider.jsx";
@@ -37,6 +39,7 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
 listenForUncaughtErrors();
 
 createRoot(document.getElementById("root")).render(
+  <CacheProvider value={screenScaleCache}>
   <Provider store={store}>
     <ThemeProvider>
       <TenantThemeProvider>
@@ -54,4 +57,5 @@ createRoot(document.getElementById("root")).render(
       </TenantThemeProvider>
     </ThemeProvider>
   </Provider>
+  </CacheProvider>
 );

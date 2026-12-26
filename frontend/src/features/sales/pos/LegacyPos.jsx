@@ -1,4 +1,5 @@
 import { TYPE } from "@/shared/theme/typeScale";
+import { screenPx } from "@/shared/theme/uiScale";
 import BillingDateBanner from "@/features/sales/pos/components/BillingDateBanner";
 import { browserPrintHtml } from "./utils/posSalesUtils";
 import useStockRules, { noStockRowSx, shortQtyByStock } from "@/shared/hooks/useStockRules";
@@ -2267,15 +2268,15 @@ const LegacyPos = () => {
           <Box sx={{ flex: 1, overflow: "auto", bgcolor: "background.paper" }}>
             <Table sx={{ width: "100%", fontSize: 12.25, tableLayout: "fixed" }}>
               <colgroup>
-                <col style={{ width: 60 }} />
+                <col style={{ width: screenPx(60) }} />
                 <col />
-                <col style={{ width: 80 }} />
-                <col style={{ width: 100 }} />
-                <col style={{ width: 80 }} />
-                <col style={{ width: 90 }} />
-                <col style={{ width: 90 }} />
-                <col style={{ width: 90 }} />
-                <col style={{ width: 36 }} />
+                <col style={{ width: screenPx(80) }} />
+                <col style={{ width: screenPx(100) }} />
+                <col style={{ width: screenPx(80) }} />
+                <col style={{ width: screenPx(90) }} />
+                <col style={{ width: screenPx(90) }} />
+                <col style={{ width: screenPx(90) }} />
+                <col style={{ width: screenPx(36) }} />
               </colgroup>
               <TableHead sx={{ bgcolor: "action.hover", position: "sticky", top: 0 }}>
                 <TableRow sx={{ color: "text.secondary", fontWeight: 600 }}>

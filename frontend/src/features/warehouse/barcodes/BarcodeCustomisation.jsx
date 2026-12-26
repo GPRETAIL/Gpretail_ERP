@@ -1,3 +1,4 @@
+import { NO_SCREEN_SCALE } from "@/shared/theme/uiScale";
 import useQrSources from "./hooks/useQrSources";
 import { EMPTY_ARRAY } from "@/shared/utils/emptyValues.js";
 import { useEffect, useMemo, useState } from "react";
@@ -419,6 +420,7 @@ const StickerCard = ({ label, settings, storeName: storeNameInput, qrSrc = "" })
   return (
     <Box
       sx={{
+        ...NO_SCREEN_SCALE,
         overflow: "hidden",
         borderRadius: "3mm",
         border: "1px solid #d1d5db",

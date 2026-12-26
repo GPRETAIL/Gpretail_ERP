@@ -7,6 +7,7 @@ import api from "@/shared/api/apiClient";
 import ErrorBoundary from "@/shared/components/ErrorBoundary";
 import InfoHint from "@/shared/components/InfoHint";
 import { TYPE } from "@/shared/theme/typeScale";
+import { NO_SCREEN_SCALE } from "@/shared/theme/uiScale";
 import { DEFAULT_DOCUMENT_DESIGN, normalizeDocumentDesign, pageSetup } from "@/features/printing/utils/documentDesign";
 import { buildDesignedDocumentHtml } from "@/features/printing/utils/designedDocumentHtml";
 import { browserPrintHtml } from "@/features/printing/utils/posSaleReceiptPrinter";
@@ -23,7 +24,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const PagePreview = ({ html, setup, zoom }) => {
   const width = Math.round(setup.widthMm * PX_PER_MM);
   const height = Math.round(setup.heightMm * PX_PER_MM);
-  return <Box sx={{ width: width * zoom, height: height * zoom, mx: "auto", overflow: "hidden", boxShadow: 6, bgcolor: "#ffffff" }}>
+  return <Box sx={{ ...NO_SCREEN_SCALE, width: width * zoom, height: height * zoom, mx: "auto", overflow: "hidden", boxShadow: 6, bgcolor: "#ffffff" }}>
     <Box component="iframe" title="Document preview" sandbox="" srcDoc={html} sx={{ width, height, border: 0, transform: `scale(${zoom})`, transformOrigin: "0 0" }} />
   </Box>;
 };

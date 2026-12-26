@@ -1,4 +1,5 @@
 import { TYPE } from "@/shared/theme/typeScale";
+import { useUiScale } from "@/shared/theme/uiScale";
 import React, { useCallback, useMemo } from "react";
 import { Responsive, useContainerWidth } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
@@ -108,6 +109,8 @@ export default function DashboardGrid({ tabKey, widgets }) {
     [layout, saveLayout, tabKey]
   );
 
+  const screenScale = useUiScale();
+
   return (
     <div ref={containerRef}>
       {mounted && <Responsive
@@ -116,7 +119,7 @@ export default function DashboardGrid({ tabKey, widgets }) {
         layouts={{ lg: visibleLayout }}
         breakpoints={BREAKPOINTS}
         cols={COLS}
-        rowHeight={72}
+        rowHeight={72 * screenScale}
         margin={[16, 16]}
         dragConfig={{ enabled: editMode, handle: ".dashboard-tile-handle" }}
         resizeConfig={{ enabled: editMode }}

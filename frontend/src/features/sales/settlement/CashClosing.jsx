@@ -183,7 +183,7 @@ const CashClosing = () => {
   );
 
   return (
-    <Box sx={{ minHeight: "100vh", bgcolor: "background.default", color: "text.primary", ...(showSearchPage ? { height: "100%", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" } : {}) }}>
+    <Box sx={{ minHeight: "100%", bgcolor: "background.default", color: "text.primary", ...(showSearchPage ? { height: "100%", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" } : {}) }}>
       <PageHeader
         onBack={showSearchPage ? () => setShowSearchPage(false) : () => navigate("/sales")}
         backLabel={showSearchPage ? "Back to cash closing entry" : "Back to sales"}

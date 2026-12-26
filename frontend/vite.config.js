@@ -5,6 +5,17 @@ import { loadEnv } from "vite";
 import fs from "node:fs";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
+import { scaleSizes } from "./src/shared/theme/scaleSizes.js";
+
+// The shared .css files grow with the monitor like the sx sizes do (src/shared/theme/uiScale.js).
+const SCALED_CSS = /src\/(?:index|shared\/theme\/themeStyles)\.css$/;
+const screenScaleCss = {
+  postcssPlugin: "screen-scale",
+  Once(root) {
+    if (!SCALED_CSS.test(String(root.source?.input?.file || "").replaceAll("\\", "/"))) return;
+    root.walkDecls((decl) => { decl.value = scaleSizes(decl.prop, decl.value); });
+  },
+};
 
 // Serve dev over HTTPS when an mkcert-generated cert pair is present
 // (./certs/localhost-{cert,key}.pem). Browsers that force secure
@@ -38,6 +49,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
     ],
+    css: { postcss: { plugins: [screenScaleCss] } },
     test: {
       // Each jsdom worker loads the ERP's component graph; bound memory on POS/developer PCs.
       maxWorkers: 2,

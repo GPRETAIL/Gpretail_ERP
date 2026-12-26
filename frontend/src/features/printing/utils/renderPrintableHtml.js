@@ -1,4 +1,5 @@
 import html2canvas from "html2canvas-pro";
+import { uiScale } from "@/shared/theme/uiScale";
 import { readPageSetup } from "./documentDesign";
 import { WATERMARK_PX } from "./designedDocumentHtml";
 
@@ -129,6 +130,10 @@ const mountPrintable = (html, pick) => {
   container.style.zIndex = "-9999";
   container.style.background = "#ffffff";
   container.style.pointerEvents = "none";
+  // Paper does not grow with the monitor (uiScale.js): shared styles and the text size of the page count as on a small screen.
+  container.style.setProperty("--vy-scale", "1");
+  const textSize = parseFloat(getComputedStyle(document.body).fontSize);
+  if (textSize && uiScale() !== 1) container.style.fontSize = `${textSize / uiScale()}px`;
 
   const styleEl = document.createElement("style");
   styleEl.textContent = Array.from(parsedDoc.querySelectorAll("style"))

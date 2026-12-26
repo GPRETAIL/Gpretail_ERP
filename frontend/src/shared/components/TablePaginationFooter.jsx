@@ -10,7 +10,7 @@ export default function TablePaginationFooter({
   busy, loading, onPrevious, onNext, onPageChange, onLimitChange,
 }) {
   const textSx = { fontSize: TYPE.small, color: "text.secondary" };
-  const controlSx = { height: { xs: 36, md: 26 }, fontSize: TYPE.small, borderRadius: ERP_UI.controlRadius };
+  const controlSx = { height: { xs: 36, md: 26 }, fontSize: TYPE.small, borderRadius: ERP_UI.controlRadius, "& .MuiSelect-select": { py: 0, minHeight: 0, lineHeight: 1.4 } };
   const buttonSx = { height: { xs: 36, md: 26 }, minWidth: 36, fontSize: TYPE.small, border: "1px solid", borderColor: "divider", borderRadius: "1.75px" };
   const menuProps = {
     anchorOrigin: { vertical: "top", horizontal: "left" },

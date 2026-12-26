@@ -42,6 +42,7 @@ import {
 import { alpha } from "@mui/material/styles";
 import { toast } from "react-toastify";
 import useRowVirtualization from "@/shared/hooks/useRowVirtualization";
+import { screenPx, uiScale, useUiScale } from "@/shared/theme/uiScale";
 import useTableGrouping, { buildClientGroups } from "@/shared/hooks/useTableGrouping";
 import ExportBottomSheet from "./ExportBottomSheet";
 import ColumnPersonalizerDialog from "./ColumnPersonalizerDialog";
@@ -213,7 +214,9 @@ export default function FilterableDataTable({
   const [stickyRightOffsets, setStickyRightOffsets] = useState({});
   const [filterAnchorEl, setFilterAnchorEl] = useState(null);
   const [activeRowIndex, setActiveRowIndex] = useState(null);
+  // Column widths are kept as design sizes, so a width set on one monitor fits another; the screen shows them times the scale.
   const [columnWidths, setColumnWidths] = useState({});
+  const screenScale = useUiScale();
   const [resizingColumnKey, setResizingColumnKey] = useState(null);
   const resizingRef = useRef(null);
   const headerSecondaryMouseDownRef = useRef({ columnKey: null, at: 0 });
@@ -719,10 +722,10 @@ export default function FilterableDataTable({
     setHeaderContextMenu(null);
     setActiveFilterColumn(null);
 
-    const menuWidth = 220;
+    const menuWidth = 220 * uiScale();
     // Taller than the column header menu (which has no pin-status subtitle) -- accounts for the
     // "Pin row" item this menu adds alongside the existing Filter Out / Show Matching pair.
-    const menuHeight = 128;
+    const menuHeight = 128 * uiScale();
     const viewportPadding = 8;
     const left = Math.min(
       event.clientX,
@@ -1189,8 +1192,8 @@ export default function FilterableDataTable({
     event.preventDefault();
     event.stopPropagation();
     setActiveFilterColumn(null);
-    const menuWidth = 180;
-    const menuHeight = 108;
+    const menuWidth = 180 * uiScale();
+    const menuHeight = 108 * uiScale();
     const viewportPadding = 8;
     const left = Math.min(
       event.clientX,
@@ -1339,13 +1342,13 @@ export default function FilterableDataTable({
     (event) => {
       const active = resizingRef.current;
       if (!active) return;
-      const delta = event.clientX - active.startX;
+      const delta = (event.clientX - active.startX) / uiScale();
       const nextWidth = Math.min(
         Math.max(active.startWidth + delta, minColumnWidthPx),
         maxColumnWidthPx
       );
       const node = headerCellRefs.current[active.columnKey];
-      if (node) node.style.width = `${nextWidth}px`;
+      if (node) node.style.width = `${nextWidth * uiScale()}px`;
       resizingRef.current.lastWidth = nextWidth;
     },
     [minColumnWidthPx, maxColumnWidthPx]
@@ -1371,7 +1374,7 @@ export default function FilterableDataTable({
       event.preventDefault();
       event.stopPropagation(); // must not let the ancestor TableCell's native dragstart fire
       const node = headerCellRefs.current[columnKey];
-      const startWidth = columnWidths[columnKey] ?? node?.offsetWidth ?? minColumnWidthPx;
+      const startWidth = columnWidths[columnKey] ?? (node ? node.offsetWidth / uiScale() : minColumnWidthPx);
       resizingRef.current = { columnKey, startX: event.clientX, startWidth, lastWidth: null };
       setResizingColumnKey(columnKey);
       document.body.style.cursor = "col-resize";
@@ -1590,7 +1593,7 @@ export default function FilterableDataTable({
   const rowVirtualizer = useRowVirtualization({
     count: virtualizationActive ? displayRows.length : 0,
     getScrollElement: () => tableContainerRef.current,
-    estimateSize: () => ROW_HEIGHT_PX,
+    estimateSize: () => ROW_HEIGHT_PX * screenScale,
     overscan: 8,
   });
 
@@ -1830,6 +1833,7 @@ export default function FilterableDataTable({
         const stick = side === "top"
           ? { top: HEADER_HEIGHT_PX + pinIndex * ROW_HEIGHT_PX }
           : { bottom: (sideCount - 1 - pinIndex) * ROW_HEIGHT_PX };
+        const stickOnScreen = Object.fromEntries(Object.entries(stick).map(([edge, size]) => [edge, size * screenScale])); // For a style attribute.
         const rowBgSx = isSelected
           ? { bgcolor: (theme) => (theme.palette.mode === "dark" ? "rgba(30,58,138,0.3)" : "#eff6ff") }
           : { bgcolor: (theme) => (theme.palette.mode === "dark" ? "rgba(120,53,15,0.22)" : "#fffbeb") };
@@ -1885,7 +1889,7 @@ export default function FilterableDataTable({
                   key={column.key}
                   // pinnedColStyle spread first: a pinned row's own top/zIndex must win over a
                   // pinned column's when a cell is both (its z-index otherwise loses to 22 below).
-                  style={{ ...(pinnedColStyle || {}), position: "sticky", ...stick, zIndex: 22 }}
+                  style={{ ...(pinnedColStyle || {}), position: "sticky", ...stickOnScreen, zIndex: 22 }}
                   sx={{
                     ...cellBorderSx, px: 1.5, ...bodyCellYSx, whiteSpace: "nowrap", color: "text.secondary",
                     ...rowBgSx,
@@ -1935,7 +1939,7 @@ export default function FilterableDataTable({
   // compact sizing applies regardless of whether searchButtonClassName is the default `.fdt-search-
   // btn` or a caller-supplied override like `.glass-btn` -- an inline style always applies over a
   // stylesheet rule, no specificity fight either way.
-  const compactActionStyle = { height: ERP_UI.actionHeight, boxSizing: "border-box", padding: "0 10px", fontSize: compact ? 11 : 12, borderRadius: controlBorderRadius };
+  const compactActionStyle = { height: screenPx(ERP_UI.actionHeight), boxSizing: "border-box", padding: `0 ${screenPx(10)}`, fontSize: screenPx(compact ? 11 : 12), borderRadius: controlBorderRadius };
   // MUI's `stickyHeader` (Table prop, active whenever fixedHeight is true -- the default) forces an
   // OPAQUE background on every .MuiTableCell-stickyHeader from the ambient theme, so sticky content
   // doesn't show through while scrolling. That wins the cascade over the `bg-gray-100`/`dark:bg-
@@ -2242,7 +2246,7 @@ export default function FilterableDataTable({
                   style={{
                     ...(fixedHeight ? { position: "sticky", top: 0 } : {}),
                     ...getStickyCellStyle(column.key, true),
-                    ...(columnWidths[column.key] ? { width: columnWidths[column.key] } : null),
+                    ...(columnWidths[column.key] ? { width: columnWidths[column.key] * screenScale } : null),
                   }}
                   sx={{
                     ...headerCellSx, ...cellBorderSx, ...headerCellYSx,

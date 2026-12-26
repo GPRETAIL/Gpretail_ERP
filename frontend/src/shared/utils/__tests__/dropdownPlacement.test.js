@@ -21,4 +21,10 @@ describe("searchable dropdown viewport placement", () => {
     expect(result.left).toBe(8);
     expect(result.top + result.maxHeight + 48).toBeLessThanOrEqual(172);
   });
+
+  it("grows with the screen: same menu, larger letters", () => {
+    const result = dropdownPlacement({ left: 200, top: 100, bottom: 140, width: 120 }, 1920, 950, 1.25);
+    expect(result.width).toBe(275);
+    expect(result.maxHeight).toBe(260);
+  });
 });

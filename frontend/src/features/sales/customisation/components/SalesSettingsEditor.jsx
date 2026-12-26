@@ -1,4 +1,5 @@
 import { TYPE } from "@/shared/theme/typeScale";
+import { NO_SCREEN_SCALE } from "@/shared/theme/uiScale";
 import BillingDateChangers from "./BillingDateChangers";
 import CouponRuleEditor from "./CouponRuleEditor";
 import { isTenantAdmin } from "@/features/auth/utils/accessControl";
@@ -408,7 +409,7 @@ const A4InvoicePreview = ({ html }) => {
       </Box>
       <Box role="region" aria-label="Receipt preview contents" tabIndex={0} sx={{ flex: 1, minHeight: 0, overflow: "auto", bgcolor: "action.hover", p: "14px" }}>
         <Box ref={measure} sx={{ width: "100%" }}>
-          <Box sx={{ width: page.width * scale, height: page.height * scale, mx: "auto", overflow: "hidden", boxShadow: 2, bgcolor: "#ffffff" }}>
+          <Box sx={{ ...NO_SCREEN_SCALE, width: page.width * scale, height: page.height * scale, mx: "auto", overflow: "hidden", boxShadow: 2, bgcolor: "#ffffff" }}>
             <Box
               component="iframe"
               title="A4 invoice preview"

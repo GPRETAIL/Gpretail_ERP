@@ -1,3 +1,4 @@
+import { screenPx } from "@/shared/theme/uiScale";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -57,7 +58,7 @@ describe("FilterableDataTable scrolling", () => {
     const { container } = renderGrid();
     const search = screen.getByRole("button", { name: /^Search$/ });
     const filter = screen.getByRole("button", { name: /^Filter$/ });
-    expect(getComputedStyle(search).height).toBe("28px");
+    expect(search.style.height).toBe(screenPx(28));
     expect(getComputedStyle(filter).height).toBe("28px");
     expect(getComputedStyle(container.querySelector(".MuiOutlinedInput-root")).borderRadius).toBe("0.5rem");
     fireEvent.click(screen.getByRole("button", { name: "Filter Name" }));

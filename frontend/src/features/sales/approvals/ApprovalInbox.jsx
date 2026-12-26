@@ -218,7 +218,7 @@ const ApprovalInbox = () => {
   };
 
   return (
-    <Stack spacing={2} sx={{ minHeight: "100vh", bgcolor: "background.default", color: "text.primary" }}>
+    <Stack spacing={2} sx={{ minHeight: "100%", bgcolor: "background.default", color: "text.primary" }}>
       <PageHeader
         onBack={() => navigate(-1)}
         backLabel="Back"

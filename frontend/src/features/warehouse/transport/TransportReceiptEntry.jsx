@@ -278,7 +278,7 @@ const TransportReceiptEntry = () => {
 
   if (!transportEntryId || !transportEntry) {
     return (
-      <Box sx={{ minHeight: "100vh", bgcolor: "background.default", p: 3 }}>
+      <Box sx={{ minHeight: "100%", bgcolor: "background.default", p: 3 }}>
         <Box sx={{ borderRadius: "3.5px", border: "1px solid", borderColor: "divider", bgcolor: "background.paper", p: 3, fontSize: 12.25, color: "text.secondary" }}>
           <OpenFromDashboard>A transport receipt belongs to a lorry transport entry. Choose the entry in the Warehouse Dashboard first.</OpenFromDashboard>
         </Box>
@@ -287,7 +287,7 @@ const TransportReceiptEntry = () => {
   }
 
   return (
-    <Box sx={{ minHeight: "100vh", bgcolor: "background.default", display: "flex", flexDirection: "column" }}>
+    <Box sx={{ minHeight: "100%", bgcolor: "background.default", display: "flex", flexDirection: "column" }}>
       <PageHeader
         onBack={() => navigate(-1)}
         backLabel="Back"
