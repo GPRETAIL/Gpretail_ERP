@@ -23,6 +23,7 @@ use App\Services\Inventory\VariantResolverService;
 use App\Support\CostFields;
 use App\Support\PaginationService;
 use App\Support\WholeList;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -38,7 +39,7 @@ class BarcodeController extends Controller
 
     /* ─────────────────────────────────────────────────────────────
      * GET /api/barcodes
-     * Supports ?direct_purchase_id=X  or  ?transport_entry_id=X
+     * Supports ?direct_purchase_id=X, ?inventory_entry_id=X  or  ?transport_entry_id=X
      * Also supports ?search, ?all, ?limit
      * ───────────────────────────────────────────────────────────── */
     /**
@@ -52,6 +53,63 @@ class BarcodeController extends Controller
         return response()->json(['success' => true, 'data' => $rows, 'total' => count($rows)]);
     }
 
+    /**
+     * Barcode Search & Reprint: the purchases that have labels, newest first, to print a whole invoice again.
+     * `source` is the list's own filter, so /barcodes?{source}={source_id} gives the labels. `labels` leaves out
+     * pieces that were sold or sent back.
+     */
+    public function invoices(Request $request)
+    {
+        $search = trim((string) $request->input('search'));
+        $like = "%{$search}%";
+        $active = fn ($query) => $query->select(DB::raw(1))->from('barcodes')->where('barcodes.is_active', true);
+
+        $purchases = DirectPurchase::query()
+            ->whereExists(fn ($query) => $active($query)->whereColumn('barcodes.direct_purchase_id', 'direct_purchases.id'))
+            ->when($search !== '', fn ($query) => $query->where(fn ($q) => $q->where('invoice_no', 'like', $like)
+                ->orWhere('purchase_no', 'like', $like)->orWhere('supplier_name', 'like', $like)))
+            ->latest('id')->limit(30)->get(['id', 'invoice_no', 'purchase_no', 'supplier_name', 'purchase_date', 'created_at']);
+
+        $entries = InventoryEntry::query()->with(['invoice:id,invoice_no,invoice_date', 'supplier:id,name'])
+            ->where(fn ($query) => $query
+                ->whereExists(fn ($q) => $active($q)->whereColumn('barcodes.inventory_entry_id', 'inventory_entries.id'))
+                ->orWhereHas('items', fn ($q) => $q->whereExists(fn ($label) => $active($label)->whereColumn('barcodes.inventory_item_id', 'inventory_entry_items.id'))))
+            ->when($search !== '', fn ($query) => $query->where(fn ($q) => $q->where('entry_no', 'like', $like)
+                ->orWhereHas('invoice', fn ($invoice) => $invoice->where('invoice_no', 'like', $like))
+                ->orWhereHas('supplier', fn ($supplier) => $supplier->where('name', 'like', $like))))
+            ->latest('id')->limit(30)->get();
+
+        $counts = Barcode::whereIn('direct_purchase_id', $purchases->modelKeys())->where('is_active', true)
+            ->groupBy('direct_purchase_id')->selectRaw('direct_purchase_id, count(*) as labels')->pluck('labels', 'direct_purchase_id');
+
+        $rows = $purchases->map(fn (DirectPurchase $row) => [
+            'source' => 'direct_purchase_id',
+            'source_id' => $row->id,
+            'invoice_no' => $row->invoice_no ?: $row->purchase_no,
+            'supplier_name' => $row->supplier_name,
+            'date' => $row->purchase_date,
+            'labels' => (int) ($counts[$row->id] ?? 0),
+            'created_at' => $row->created_at,
+        ])->toBase()->concat($entries->map(fn (InventoryEntry $row) => [
+            'source' => 'inventory_entry_id',
+            'source_id' => $row->id,
+            'invoice_no' => $row->invoice?->invoice_no ?: $row->entry_no,
+            'supplier_name' => $row->supplier?->name,
+            'date' => $row->invoice->invoice_date ?? $row->entry_date,
+            'labels' => $this->ofInventoryEntry(Barcode::where('is_active', true), $row->id)->count(),
+            'created_at' => $row->created_at,
+        ])->toBase());
+
+        return response()->json(['success' => true, 'data' => $rows->sortByDesc('created_at')->take(30)->values()]);
+    }
+
+    /** The labels of one LR inventory entry: older ones hold only the item they were made for. */
+    private function ofInventoryEntry(Builder $labels, int $entryId): Builder
+    {
+        return $labels->where(fn ($query) => $query->where('inventory_entry_id', $entryId)
+            ->orWhereHas('inventoryItem', fn ($item) => $item->where('inventory_entry_id', $entryId)));
+    }
+
     public function index(Request $request)
     {
         $query = Barcode::with([
@@ -59,11 +117,17 @@ class BarcodeController extends Controller
             'product.category',
             'variant',
             'directPurchase:id,supplier_name,invoice_no,purchase_date',
+            'inventoryEntry:id,entry_no,entry_date,invoice_id,supplier_id',
+            'inventoryEntry.invoice:id,invoice_no,invoice_date',
+            'inventoryEntry.supplier:id,name',
         ]);
 
         // --- Source filters (warehouse workflows) ---
         if ($request->filled('direct_purchase_id')) {
             $query->where('direct_purchase_id', $request->input('direct_purchase_id'));
+        }
+        if ($request->filled('inventory_entry_id')) {
+            $this->ofInventoryEntry($query, (int) $request->input('inventory_entry_id'));
         }
         if ($request->filled('stock_outward_id')) {
             $query->where('stock_outward_id', (int) $request->input('stock_outward_id'));

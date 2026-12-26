@@ -22,6 +22,7 @@ import {
   getWarehouseOrderedFields,
   getWarehouseLabelFieldPosition,
   getWarehouseStickerMetrics,
+  printShiftMm,
   isWarehouseLabelFieldVisible,
   loadWarehouseBarcodeCustomization as _loadWarehouseBarcodeCustomization,
   normalizeWarehouseBarcodeCustomization,
@@ -279,6 +280,7 @@ const StickerFieldsBlock = ({ fields, metrics, textStyle, settings }) => {
 };
 
 const StickerCard = ({ label, settings, storeName: storeNameInput, qrSrc = "" }) => {
+  const shift = printShiftMm(settings);
   const storeName = getPrintedStoreName(settings, storeNameInput);
   const showStoreName = isWarehouseLabelFieldVisible(settings, "storeName") && storeName;
   const showProductName = isWarehouseLabelFieldVisible(settings, "productName");
@@ -421,6 +423,9 @@ const StickerCard = ({ label, settings, storeName: storeNameInput, qrSrc = "" })
     <Box
       sx={{
         ...NO_SCREEN_SCALE,
+        position: "relative",
+        left: `${shift.x}mm`,
+        top: `${shift.y}mm`,
         overflow: "hidden",
         borderRadius: "3mm",
         border: "1px solid #d1d5db",
@@ -756,8 +761,8 @@ export default function BarcodeCustomisation() {
 
           <Box sx={settingsCardSx}>
             <Box sx={{ display: "flex", alignItems: "center", mb: 1.5 }}>
-              <Typography component="label" sx={settingsFieldLabelSx}>Printing Mode (Direct / Silent vs Browser Default)</Typography>
-              <InfoHint label="About Printing Mode (Direct / Silent vs Browser Default)">Choose whether barcode stickers print directly to your thermal printer in the background (no popup) or open the browser print preview dialog.</InfoHint>
+              <Typography component="label" sx={settingsFieldLabelSx}>Printing Mode (Direct / Silent vs Preview First)</Typography>
+              <InfoHint label="About Printing Mode (Direct / Silent vs Preview First)">Choose whether barcode stickers print directly to your thermal printer in the background, or show a preview inside Vynerix first.</InfoHint>
             </Box>
             <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)" }, gap: 1.5 }}>
               {WAREHOUSE_PRINT_MODE_OPTIONS.map((option) => (
@@ -985,8 +990,8 @@ export default function BarcodeCustomisation() {
           <Box sx={settingsCardSx}>
             <Typography component="label" sx={settingsFieldLabelSx}>Print Position (mm)</Typography>
             <Typography sx={{ fontSize: 10.5, color: "text.secondary", mb: 1.5 }}>
-              Shifts where content lands on the physical label without changing its layout. Use this to
-              compensate for your printer's own print-head/gap-sensor offset. Negative values shift up/left.
+              Moves everything on the label when it prints off centre, by up to 10 mm. Top moves it down, Bottom moves it up,
+              Left moves it right and Right moves it left. The preview shows where it lands.
             </Typography>
             <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(4, 1fr)" }, gap: 1.5 }}>
               <Box>
@@ -1165,7 +1170,7 @@ export default function BarcodeCustomisation() {
             <Stack spacing={1.5} sx={{ bgcolor: "#eef2f7", p: 2 }}>
               <Typography sx={{ fontSize: 10.5, fontWeight: 500, color: "text.secondary" }}>Single sticker</Typography>
               <Box sx={{ overflowX: "auto" }}>
-                <Box sx={{ width: "fit-content", bgcolor: "#fff" }}>
+                <Box sx={{ width: "fit-content", bgcolor: "#fff", overflow: "hidden" }}>
                   <StickerCard
                     label={previewLabels[0]}
                     settings={settings}
@@ -1180,6 +1185,7 @@ export default function BarcodeCustomisation() {
                   sx={{
                     display: "grid",
                     bgcolor: "#fff",
+                    overflow: "hidden",
                     width: `${metrics.labelWidthMm * metrics.labelsPerRow}mm`,
                     gridTemplateColumns: `repeat(${metrics.labelsPerRow}, ${metrics.labelWidthMm}mm)`,
                     columnGap: "0mm",

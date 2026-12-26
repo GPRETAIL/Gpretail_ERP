@@ -115,6 +115,22 @@ class WarehouseLrInventoryFlowTest extends TestCase
         $this->assertCount(5, $this->getJson("/api/barcodes?transport_entry_id=$lrA&limit=50")->assertOk()->json('data'));
         $this->assertCount(0, $this->getJson("/api/barcodes?transport_entry_id=$lrB&limit=50")->assertOk()->json('data'));
 
+        // Barcode Search & Reprint finds the invoice by its number or supplier, and counts pieces still in the shop.
+        DB::table('barcodes')->where('inventory_entry_id', $entryA)->limit(1)->update(['is_active' => false]);
+        $purchase = DB::table('direct_purchases')->insertGetId(['store_id' => Store::where('code', 'LR-STORE')->value('id'), 'purchase_no' => 'DP-1',
+            'invoice_no' => 'DIRECT-9', 'supplier_name' => 'Weaver', 'purchase_date' => '2026-12-26', 'created_at' => now()->addMinute()]);
+        DB::table('barcodes')->insert(['direct_purchase_id' => $purchase, 'product_id' => $this->product, 'barcode' => 'DP-LABEL', 'is_active' => true]);
+        $invoices = fn (string $query) => array_map(fn ($row) => [$row['source'], $row['source_id'], $row['invoice_no'], $row['supplier_name'], $row['labels']],
+            $this->getJson("/api/barcodes/invoices$query")->assertOk()->json('data'));
+        $direct = ['direct_purchase_id', $purchase, 'DIRECT-9', 'Weaver', 1];
+        $warehouse = ['inventory_entry_id', $entryA, 'BILL-LR-A', 'Mill', 4];
+        $this->assertSame([$direct, $warehouse], $invoices(''));
+        $this->assertSame([$warehouse], $invoices('?search=BILL-LR'));
+        $this->assertSame([$direct], $invoices('?search=weav'));
+        $labels = $this->getJson("/api/barcodes?inventory_entry_id=$entryA&all=true&batch=1")->assertOk()->json('data');
+        $this->assertCount(5, $labels);
+        $this->assertSame('BILL-LR-A', $labels[0]['inventory_entry']['invoice']['invoice_no']);
+
         // Printed stickers point at these rows, so the rows and the entry stay put.
         $this->putJson("/api/inventory-entries/$entryA", $this->entry($lrA, $invoiceA, [$this->row('M', 1)]))->assertUnprocessable();
         $this->deleteJson("/api/inventory-entries/$entryA")->assertUnprocessable();

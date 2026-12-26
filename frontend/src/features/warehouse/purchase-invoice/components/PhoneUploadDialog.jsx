@@ -107,7 +107,7 @@ export default function PhoneUploadDialog({ open, onClose, onFiles }) {
             <Typography sx={{ fontSize: 11.5, color: "text.secondary", wordBreak: "break-all" }}>{session.link}</Typography>
             {state === "receiving" ? (
               <Stack direction="row" spacing={1} sx={{ alignItems: "center", color: "success.main" }}>
-                <CircularProgress size={16} color="inherit" /><Typography sx={{ fontSize: 13 }}>Invoice received. Reading it…</Typography>
+                <CircularProgress size={16} color="inherit" /><Typography sx={{ fontSize: 13 }}>Photos received. Adding them here…</Typography>
               </Stack>
             ) : (
               <Stack direction="row" spacing={1} sx={{ alignItems: "center", color: "text.secondary" }}>

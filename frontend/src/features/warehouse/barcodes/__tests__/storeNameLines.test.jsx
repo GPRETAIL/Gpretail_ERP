@@ -25,3 +25,10 @@ it("puts BIG BAZAR together on the third line of the printed label", () => {
   expect(html.match(/class="store-name"[^>]*>([^<]*)</)?.[1]).toBe("Shree\nVenkateshwara\nBig Bazar");
   expect(html).toMatch(/\.store-name \{[^}]*white-space: pre-line/);
 });
+
+it("moves the printed label by Print Position: left and top push it, right and bottom push it back", () => {
+  const labels = buildStickerLabels({ item: { sourceItemId: "a", productName: "Shirt", qty: 1 }, barcodeRows: [{ id: 1, barcode: "SC00001", code_type: "barcode" }], customization: {} });
+  const html = (customization) => buildBarcodeSheetPreviewHtml({ labels, customization, storeName: STORE, qrSources: {} });
+  expect(html({ printMarginLeftMm: 3, printMarginRightMm: 1, printMarginBottomMm: "2" })).toContain("left: 2mm; top: -2mm;");
+  expect(html({})).not.toContain("position: relative; left:");
+});

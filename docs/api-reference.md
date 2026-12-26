@@ -883,6 +883,7 @@ Every endpoint under `/api`, grouped by module (806 endpoints). Generated from
 | PUT | `/api/barcodes/source-item` | BarcodeController@updateSourceItem | yes |
 | GET | `/api/barcodes/physical-stock` | BarcodeController@physicalStock | yes |
 | GET | `/api/barcodes/item-locator` | BarcodeController@itemLocator | yes |
+| GET | `/api/barcodes/invoices` | BarcodeController@invoices | yes |
 | POST | `/api/barcodes/generate` | BarcodeController@generate | yes |
 | GET | `/api/barcodes` | BarcodeController@index | yes |
 | POST | `/api/barcodes` | BarcodeController@generateSingle | yes |

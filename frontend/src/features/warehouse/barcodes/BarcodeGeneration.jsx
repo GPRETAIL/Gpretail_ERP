@@ -1,7 +1,7 @@
 import useResetOnChange from "@/shared/hooks/useResetOnChange";
 import { NO_SCREEN_SCALE, screenPx } from "@/shared/theme/uiScale";
-import useQrSources from "./hooks/useQrSources";
 import PrintAsSelect from "./components/PrintAsSelect";
+import StickerPrintDialog from "./components/StickerPrintDialog";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Search, Save, Printer, Eye, X } from "lucide-react";
 import QRCode from "qrcode";
@@ -29,11 +29,11 @@ import {
   getWarehouseLabelFieldPosition,
   getWarehouseLabelFieldTextAlign,
   getWarehouseStickerMetrics,
+  printShiftMm,
   isWarehouseLabelFieldVisible,
   loadWarehouseBarcodeCustomization as _loadWarehouseBarcodeCustomization,
   fetchWarehouseBarcodeCustomization,
   splitWarehouseLabelFieldsForCenter,
-  getStoreNameWrapStyle,
   getPrintedStoreName,
   STORE_NAME_LINE_HEIGHT,
 } from "./utils/barcodeCustomisation";
@@ -282,6 +282,7 @@ const BARCODE_SHEET_ROW_GAP_MM = 1;
 // Rendering well above any realistic printer DPI means the connector always downsamples instead,
 // which stays crisp with NearestNeighbor.
 const BARCODE_RENDER_SCALE = 4;
+const LABEL_ROWS_PER_JOB = 50;
 
 // Chrome often draws a picture nested inside an SVG image as blank when that SVG goes onto a
 // canvas, so the label-printer image draws the QR and barcode as plain shapes instead.
@@ -622,6 +623,7 @@ const buildBarcodeSheetDocumentHtml = (markup) => {
   const rows = [];
   for (let i = 0; i < cards.length; i += perRow) rows.push(cards.slice(i, i + perRow).join(""));
   const pageHeightMm = markup.metrics?.labelHeightMm || markup.sheetHeightMm;
+  const shift = printShiftMm(markup.customization);
   return `
   <!DOCTYPE html>
   <html>
@@ -632,6 +634,7 @@ const buildBarcodeSheetDocumentHtml = (markup) => {
         html, body { width: ${markup.sheetWidthMm}mm; }
         ${markup.styleMarkup}
         .sheet { height: ${pageHeightMm}mm; overflow: hidden; break-after: page; page-break-after: always; }
+        ${shift.x || shift.y ? `.label-card { position: relative; left: ${shift.x}mm; top: ${shift.y}mm; }` : ""}
         .sheet:last-child { break-after: auto; page-break-after: auto; }
         @media screen { .sheet { margin-bottom: ${BARCODE_SHEET_ROW_GAP_MM}mm; } }
       </style>
@@ -1237,18 +1240,55 @@ export const buildLabelQrSources = async (labels) => {
 };
 
 /**
- * Sends sticker labels to the local label printer (direct mode) or a browser print window.
+ * Opens the print window for a sheet from a hidden frame in this page. A new window would be opened only after the QR
+ * pictures are made, too long after the click, and the browser and the installed app block it as a pop-up.
+ */
+const printSheetInPage = async (html) => {
+  const frame = document.createElement("iframe");
+  frame.title = "Barcode stickers";
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;border:0;opacity:0;pointer-events:none";
+  document.body.appendChild(frame);
+  const view = frame.contentWindow;
+  if (!view) {
+    frame.remove();
+    return false;
+  }
+  view.document.open();
+  view.document.write(html);
+  view.document.close();
+  // Printed from here, not by a script inside the frame: the frame inherits the app CSP, which blocks inline scripts.
+  // Chrome prints a picture it has not drawn yet as an empty box, so wait for the QR pictures first.
+  const images = [...view.document.images];
+  await Promise.all(images.map((img) => (img.decode ? img.decode().catch(() => {}) : Promise.resolve())));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  try {
+    view.focus();
+    view.print();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    // Kept for a minute: some browsers return from print() while the sheet is still being read.
+    setTimeout(() => frame.remove(), 60000);
+  }
+};
+
+/**
+ * Sends sticker labels to the local label printer (direct mode) or the browser's print window.
  * Shared by Barcode Generation and Barcode Search (reprint) so both print identically.
+ * printerName sends them to that printer, and never opens the browser's window instead.
  * Returns { ok, message }; ok is false only when nothing was printed.
  */
 // eslint-disable-next-line react-refresh/only-export-components -- shared with BarcodeSearchPage reprints
-export const printWarehouseBarcodeLabels = async ({ labels, qrSources, customization, storeName, queuePrintHtml, jobName }) => {
+export const printWarehouseBarcodeLabels = async ({ labels, qrSources, customization, storeName, queuePrintHtml, jobName, printerName = "" }) => {
   const sheetMarkup = buildBarcodeSheetMarkup({ labels, customization, storeName, qrSources });
 
   // Mirrors POSSales.jsx's printMode handling for sales receipts: "browser" mode always uses the
-  // popup print dialog, skipping the local connector attempt entirely rather than silently
+  // browser print dialog, skipping the local connector attempt entirely rather than silently
   // falling back to it only when disconnected - the whole point of choosing a mode explicitly.
   const isDirectPrintMode = customization?.printMode !== "browser";
+  const shift = printShiftMm(customization);
   if (isDirectPrintMode) {
     try {
       // Label printers with die-cut/gap-sensing roll media are normally driven by their
@@ -1265,36 +1305,51 @@ export const printWarehouseBarcodeLabels = async ({ labels, qrSources, customiza
       for (let i = 0; i < labels.length; i += labelsPerRow) {
         rowChunks.push(labels.slice(i, i + labelsPerRow));
       }
-      const pages = await Promise.all(rowChunks.map(async (rowLabels) => {
-        const rowSheetMarkup = buildBarcodeSheetMarkup({ labels: rowLabels, customization, storeName, qrSources });
-        const rowImageDataUrl = await renderBarcodeSheetToPngDataUrl(rowSheetMarkup);
-        return {
-          imageDataUrl: rowImageDataUrl,
-          pageWidthMm: rowSheetMarkup.sheetWidthMm,
-          pageHeightMm: rowSheetMarkup.sheetHeightMm,
-        };
-      }));
+      // A whole invoice can be hundreds of stickers: drawn and sent a part at a time, one print job after another.
+      let sentRows = 0;
+      let jobId = null;
+      while (sentRows < rowChunks.length) {
+        const part = rowChunks.slice(sentRows, sentRows + LABEL_ROWS_PER_JOB);
+        const pages = await Promise.all(part.map(async (rowLabels) => {
+          const rowSheetMarkup = buildBarcodeSheetMarkup({ labels: rowLabels, customization, storeName, qrSources });
+          const rowImageDataUrl = await renderBarcodeSheetToPngDataUrl(rowSheetMarkup);
+          return {
+            imageDataUrl: rowImageDataUrl,
+            pageWidthMm: rowSheetMarkup.sheetWidthMm,
+            pageHeightMm: rowSheetMarkup.sheetHeightMm,
+          };
+        }));
+        const partNo = sentRows / LABEL_ROWS_PER_JOB + 1;
 
-      const jobId = await queuePrintHtml("", {
-        label: {
-          kind: "rendered_sheet_pages_v1",
-          jobName,
-          pages,
-          // Print-time calibration offset - shifts where content lands on the physical page
-          // without touching the label's own layout, for compensating a printer's own print-
-          // head-vs-gap-sensor offset. Zero by default (no shift).
-          marginTopMm: toNumber(customization?.printMarginTopMm, 0),
-          marginBottomMm: toNumber(customization?.printMarginBottomMm, 0),
-          marginLeftMm: toNumber(customization?.printMarginLeftMm, 0),
-          marginRightMm: toNumber(customization?.printMarginRightMm, 0),
-        },
-        docType: "generic",
-        printerFunction: "barcode",
-        printerConfig: {
-          printer_type: "label",
-        },
-      });
+        jobId = await queuePrintHtml("", {
+          label: {
+            kind: "rendered_sheet_pages_v1",
+            jobName: rowChunks.length > LABEL_ROWS_PER_JOB ? `${jobName} (${partNo} of ${Math.ceil(rowChunks.length / LABEL_ROWS_PER_JOB)})` : jobName,
+            pages,
+            // Print-time calibration offset - shifts where content lands on the physical page
+            // without touching the label's own layout, for compensating a printer's own print-
+            // head-vs-gap-sensor offset. Zero by default (no shift).
+            // The Print Service moves by top and left only, so bottom and right are taken off those.
+            marginTopMm: shift.y,
+            marginBottomMm: 0,
+            marginLeftMm: shift.x,
+            marginRightMm: 0,
+          },
+          docType: "generic",
+          printerFunction: "barcode",
+          printerConfig: {
+            printer_type: "label",
+            ...(printerName ? { printer_name: printerName } : {}),
+          },
+        });
+        if (!jobId) break;
+        sentRows += part.length;
+      }
 
+      if (!jobId && sentRows > 0) {
+        return { ok: false, message: `Only the first ${sentRows * labelsPerRow} stickers were sent to the printer. Check the printer connection, then print the rest.` };
+      }
+      if (!jobId && printerName) return { ok: false, message: "The Print Service did not take the stickers. Check that it is running, or choose this computer's print window." };
       if (jobId) return { ok: true, message: "Barcode sticker sheet sent to the local printer connector." };
     } catch (err) {
       console.error("Local barcode print failed:", err);
@@ -1302,21 +1357,8 @@ export const printWarehouseBarcodeLabels = async ({ labels, qrSources, customiza
     }
   }
 
-  const previewWindow = window.open("", "_blank", "width=1100,height=800");
-  if (!previewWindow) return { ok: false, message: "Popup blocked. Allow popups to print barcode stickers." };
-  previewWindow.document.write(buildBarcodeSheetDocumentHtml(sheetMarkup));
-  previewWindow.document.close();
-  // Printed from here rather than by a script inside the popup: the popup inherits the app CSP, which blocks inline scripts.
-  // Chrome prints a picture it has not drawn yet as an empty box, so wait for the QR pictures first.
-  const printSheet = async () => {
-    const images = [...previewWindow.document.images];
-    await Promise.all(images.map((img) => (img.decode ? img.decode().catch(() => {}) : Promise.resolve())));
-    await new Promise((resolve) => previewWindow.setTimeout(resolve, 300));
-    previewWindow.focus();
-    previewWindow.print();
-  };
-  if (previewWindow.document.readyState === "complete") printSheet();
-  else previewWindow.addEventListener("load", printSheet, { once: true });
+  const printed = await printSheetInPage(buildBarcodeSheetDocumentHtml(sheetMarkup));
+  if (!printed) return { ok: false, message: "The print window could not be opened. Reload the page and try again." };
   return { ok: true, message: null };
 };
 
@@ -1455,542 +1497,6 @@ const hasGeneratedDirectPurchaseBarcodes = (entry) => {
       || detail?.generated_inventory_item_id
     );
   });
-};
-
-const truncateSx = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
-
-const StickerFieldsBlock = ({ fields, metrics, textStyle, customization, layout = "stack", availableWidthMm }) => {
-  if (fields.length === 0) return null;
-  const codePosition = getWarehouseCodePosition(customization);
-  const isRow = layout === "row";
-
-  const fieldMeta = fields.map((field) => {
-    const isMrp = field.key === "mrp";
-    const isRs = field.key === "rs" || field.key === "price";
-    const isStriked = isMrp && Boolean(customization.mrpStrikeOut);
-    const priceEmphasis = isRs ? getWarehousePriceEmphasis(metrics.formatStyle, textStyle) : null;
-    const fieldFontWeight = isRs ? priceEmphasis.fontWeight : textStyle.fontWeight;
-    return {
-      field, isMrp, isRs, isStriked, fieldFontWeight, priceEmphasis,
-      fontMm: getWarehouseLabelFieldFontMm(metrics, field.key),
-    };
-  });
-
-  // In row layout (the barcode full-width strip), the price is deliberately the biggest font of
-  // the three fields as the "hero" element - a plain flexbox row only shrinks each field's BOX via
-  // text-ellipsis, not its actual font size, so the price (needing the most room) was the one that
-  // visibly clipped even when the smaller fields fit fine. Measuring real widths and shrinking the
-  // FONT ITSELF (like the direct-print SVG render already does) keeps all three fully readable.
-  let fontScaleDown = 1;
-  if (isRow && availableWidthMm) {
-    const availablePx = (availableWidthMm * MM_TO_PX) * 0.94;
-    const gapPx = metrics.bodyGapMm * MM_TO_PX;
-    const totalNaturalPx = fieldMeta.reduce(
-      (sum, m) => sum + measureSvgTextWidthPx(`${m.field.label} ${m.field.value}`, m.fontMm * MM_TO_PX, textStyle, m.fieldFontWeight),
-      0
-    );
-    const totalWithGapsPx = totalNaturalPx + (gapPx * Math.max(0, fieldMeta.length - 1));
-    if (totalWithGapsPx > availablePx) {
-      fontScaleDown = availablePx / totalWithGapsPx;
-    }
-  }
-
-  return (
-    <Box
-      sx={
-        isRow
-          ? {
-              mt: `${metrics.fieldsMarginTopMm}mm`,
-              display: "flex",
-              flexDirection: "row",
-              justifyContent: "space-between",
-              alignItems: "center",
-              columnGap: `${metrics.bodyGapMm}mm`,
-            }
-          : {
-              mt: `${metrics.fieldsMarginTopMm}mm`,
-              display: "grid",
-              rowGap: `${metrics.fieldRowGapMm}mm`,
-            }
-      }
-    >
-      {fieldMeta.map((m) => {
-        const { field, isRs, isStriked, fieldFontWeight, fontMm, priceEmphasis } = m;
-        const fieldPosition = getWarehouseEffectiveFieldPosition(
-          getWarehouseLabelFieldPosition(customization, field.key),
-          codePosition
-        );
-        const displayFontMm = fontMm * fontScaleDown;
-        const justifyContent = getWarehouseLabelFieldFlexJustifyContent(fieldPosition);
-        const textAlign = getWarehouseLabelFieldTextAlign(fieldPosition);
-
-        if (isStriked) {
-          return (
-            <Box
-              key={field.key}
-              sx={{
-                display: "flex",
-                alignItems: "center",
-                color: "#374151",
-                justifyContent,
-                textAlign,
-                gap: `${metrics.bodyGapMm}mm`,
-                fontSize: `${displayFontMm}mm`,
-                lineHeight: 1.1,
-                fontFamily: textStyle.fontFamily,
-                fontWeight: fieldFontWeight,
-                fontStyle: textStyle.fontStyle,
-              }}
-            >
-              <Box component="span" sx={{ position: "relative", display: "inline-flex", alignItems: "center", gap: "0.8mm" }}>
-                <Box component="span" sx={{ ...truncateSx, textTransform: "uppercase" }}>{field.label}</Box>
-                <Box component="span" sx={truncateSx}>{field.value}</Box>
-                <Box
-                  component="svg"
-                  sx={{ position: "absolute", pointerEvents: "none", left: "-3.5px", right: "-3.5px", top: 0, bottom: 0, height: "100%", width: "calc(100% + 8px)", overflow: "visible" }}
-                  viewBox="0 0 100 100"
-                  preserveAspectRatio="none"
-                >
-                  <line x1="0" y1="50" x2="100" y2="50" stroke="#dc2626" strokeWidth="8" strokeLinecap="round" />
-                </Box>
-              </Box>
-            </Box>
-          );
-        }
-
-        return (
-          <Box
-            key={field.key}
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              color: isRs ? "#030712" : "#1f2937",
-              justifyContent,
-              textAlign,
-              gap: `${metrics.bodyGapMm}mm`,
-              fontSize: `${displayFontMm}mm`,
-              lineHeight: 1.1,
-              fontFamily: textStyle.fontFamily,
-              fontWeight: fieldFontWeight,
-              fontStyle: textStyle.fontStyle,
-              textDecoration: textStyle.textDecoration,
-              ...(priceEmphasis?.boxed
-                ? {
-                    border: `1px solid ${priceEmphasis.accentColor || "#111827"}`,
-                    borderRadius: "1mm",
-                    padding: "0.3mm 1mm",
-                    color: priceEmphasis.accentColor || "#111827",
-                    background: priceEmphasis.accentColor ? `${priceEmphasis.accentColor}1a` : "transparent",
-                  }
-                : null),
-            }}
-          >
-            <Box component="span" sx={{ ...truncateSx, textTransform: "uppercase" }}>{field.label}</Box>
-            <Box component="span" sx={truncateSx}>{field.value}</Box>
-          </Box>
-        );
-      })}
-    </Box>
-  );
-};
-
-const StickerCard = ({ label, customization, storeName: storeNameInput, qrSrc = "" }) => {
-  const storeName = getPrintedStoreName(customization, storeNameInput);
-  const showStoreName = isWarehouseLabelFieldVisible(customization, "storeName") && storeName;
-  const showProductName = isWarehouseLabelFieldVisible(customization, "productName");
-  const showNote = isWarehouseLabelFieldVisible(customization, "note") && customization.note;
-  const storeNamePosition = getWarehouseLabelFieldPosition(customization, "storeName");
-  const productNamePosition = getWarehouseLabelFieldPosition(customization, "productName");
-  const notePosition = getWarehouseLabelFieldPosition(customization, "note");
-  const metrics = getWarehouseStickerMetrics(customization);
-  const textStyle = metrics.textStyle;
-  const formatStyle = metrics.formatStyle;
-  const cardSx = {
-    overflow: "hidden",
-    bgcolor: "#fff",
-    ...(formatStyle.rounded ? { borderRadius: "3mm" } : null),
-    ...(formatStyle.cardBorder ? { border: "1px solid #d1d5db" } : null),
-  };
-  const headerDividerStyle = formatStyle.headerDivider === "accent"
-    ? { borderBottom: "0.4mm solid #2563eb" }
-    : formatStyle.headerDivider === "solid"
-      ? { borderBottom: "0.25mm solid #111827" }
-      : null;
-  const codePosition = getWarehouseCodePosition(customization);
-  const isCodeRight = codePosition === "right";
-  const isCodeCentered = codePosition === "center";
-  const visibleFields = (Array.isArray(label.fields) ? label.fields : []).filter((field) => {
-    if (field.key === "mrp") return isWarehouseLabelFieldVisible(customization, "mrp");
-    if (field.key === "discount") return isWarehouseLabelFieldVisible(customization, "discount");
-    if (field.key === "rs") return isWarehouseLabelFieldVisible(customization, "rs");
-    return true;
-  });
-  const orderedVisibleFields = getWarehouseOrderedFields(customization, visibleFields);
-  const { leftFields, rightFields } = splitWarehouseLabelFieldsForCenter(customization, orderedVisibleFields);
-  const barcodeMarkup = label.codeType === "barcode"
-    ? buildCode39SvgMarkup(label.codeValue, {
-        height: 42,
-        narrowWidth: 1.2,
-        wideWidth: 3.2,
-        quietZone: 8,
-        showText: false,
-      })
-    : "";
-  const codeContent = (
-    <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-      {label.codeType === "code" ? (
-        qrSrc ? (
-          <Box
-            component="img"
-            src={qrSrc}
-            alt={label.codeValue}
-            sx={{ objectFit: "contain", width: `${metrics.qrSizeMm}mm`, height: `${metrics.qrSizeMm}mm` }}
-          />
-        ) : (
-          <Box
-            sx={{ width: `${metrics.qrSizeMm}mm`, height: `${metrics.qrSizeMm}mm`, borderRadius: "1mm", backgroundColor: "#f3f4f6", animation: "app-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite" }}
-          />
-        )
-      ) : (
-        <Box
-          sx={{ display: "flex", width: "100%", alignItems: "center", justifyContent: "center", overflow: "hidden" }}
-          style={{ maxHeight: `${metrics.barcodeHeightMm}mm` }}
-          dangerouslySetInnerHTML={{ __html: makeCode39SvgResponsive(barcodeMarkup) }}
-        />
-      )}
-      <Box
-        sx={{
-          maxWidth: "100%",
-          ...truncateSx,
-          textAlign: "center",
-          letterSpacing: "0.02em",
-          color: "#374151",
-          mt: `${metrics.codeTextMarginTopMm}mm`,
-          fontSize: `${metrics.codeTextFontMm}mm`,
-          fontFamily: textStyle.fontFamily,
-          fontWeight: textStyle.fontWeight,
-          fontStyle: textStyle.fontStyle,
-          textDecoration: textStyle.textDecoration,
-        }}
-      >
-        {label.codeValue}
-      </Box>
-    </Box>
-  );
-  const productNameContent = showProductName ? (
-    <Box
-      sx={{
-        display: "flex",
-        width: "100%",
-        alignItems: "center",
-        justifyContent: getWarehouseLabelFieldFlexJustifyContent(productNamePosition),
-        textAlign: getWarehouseLabelFieldTextAlign(productNamePosition),
-      }}
-    >
-      <Box
-        sx={{
-          maxWidth: "100%",
-          ...truncateSx,
-          textTransform: "uppercase",
-          lineHeight: 1.25,
-          color: "#111827",
-          fontSize: `${metrics.productNameFontMm}mm`,
-          fontFamily: textStyle.fontFamily,
-          fontWeight: textStyle.fontWeight,
-          fontStyle: textStyle.fontStyle,
-          textDecoration: textStyle.textDecoration,
-        }}
-      >
-        {label.productName}
-      </Box>
-    </Box>
-  ) : null;
-  const noteContent = showNote ? (
-    <Box
-      sx={{
-        display: "flex",
-        width: "100%",
-        alignItems: "center",
-        justifyContent: getWarehouseLabelFieldFlexJustifyContent(notePosition),
-        textAlign: getWarehouseLabelFieldTextAlign(notePosition),
-        mt: `${metrics.noteMarginTopMm}mm`,
-      }}
-    >
-      <Box
-        sx={{
-          maxWidth: "100%",
-          lineHeight: 1.25,
-          color: "#374151",
-          fontSize: `${metrics.noteFontMm}mm`,
-          fontFamily: textStyle.fontFamily,
-          fontWeight: textStyle.fontWeight,
-          fontStyle: textStyle.fontStyle,
-          textDecoration: textStyle.textDecoration,
-        }}
-      >
-        {label.note}
-      </Box>
-    </Box>
-  ) : null;
-  const contentColumn = (
-    <Box sx={{ minWidth: 0, overflow: "hidden" }}>
-      {productNameContent}
-      <StickerFieldsBlock
-        fields={orderedVisibleFields}
-        metrics={metrics}
-        textStyle={textStyle}
-        customization={customization}
-      />
-      {noteContent}
-    </Box>
-  );
-
-  const headerBlock = metrics.topBandHeightMm > 0 ? (
-    <Box
-      sx={{
-        display: "flex",
-        alignItems: "center",
-        px: "1.5mm",
-        justifyContent: getWarehouseLabelFieldFlexJustifyContent(storeNamePosition),
-        textAlign: getWarehouseLabelFieldTextAlign(storeNamePosition),
-      }}
-      style={{ minHeight: `${metrics.topBandHeightMm}mm`, ...(headerDividerStyle || {}) }}
-    >
-      {showStoreName ? (
-        <Box
-          sx={{
-            width: "100%",
-            ...getStoreNameWrapStyle(metrics.storeNameLines, metrics.storeNameTyped),
-            textTransform: "uppercase",
-            color: "#111827",
-            textAlign: getWarehouseLabelFieldTextAlign(storeNamePosition),
-            fontSize: `${metrics.storeNameFontMm}mm`,
-            letterSpacing: `${metrics.storeNameLetterSpacingEm}em`,
-            fontFamily: textStyle.fontFamily,
-            fontWeight: textStyle.fontWeight,
-            fontStyle: textStyle.fontStyle,
-            textDecoration: textStyle.textDecoration,
-          }}
-        >
-          {storeName}
-        </Box>
-      ) : null}
-    </Box>
-  ) : null;
-
-  // A linear (Code39) barcode is naturally wide/short, unlike a QR's square footprint - squeezing
-  // it into the same narrow side column shrinks it in BOTH dimensions to preserve its aspect ratio,
-  // collapsing every bar to a fraction of a millimetre and making it unscannable. Barcode-type
-  // labels get their own full-width stacked layout so the barcode can use nearly the whole label.
-  if (label.codeType === "barcode") {
-    return (
-      <Box
-        sx={{ ...NO_SCREEN_SCALE, ...cardSx, width: `${metrics.labelWidthMm}mm`, height: `${metrics.labelHeightMm}mm` }}
-      >
-        {headerBlock}
-        <Box
-          sx={{
-            display: "flex",
-            flexDirection: "column",
-            overflow: "hidden",
-            padding: `${metrics.bodyPadYMm}mm ${metrics.bodyPadXMm}mm`,
-            height: metrics.topBandHeightMm > 0
-              ? `calc(${metrics.labelHeightMm}mm - ${metrics.topBandHeightMm}mm)`
-              : `${metrics.labelHeightMm}mm`,
-          }}
-        >
-          {productNameContent}
-          <StickerFieldsBlock
-            fields={orderedVisibleFields}
-            metrics={metrics}
-            textStyle={textStyle}
-            customization={customization}
-            layout="row"
-            availableWidthMm={metrics.labelWidthMm - (2 * metrics.bodyPadXMm)}
-          />
-          <Box sx={{ display: "flex", width: "100%", flexDirection: "column", alignItems: "center", mt: `${metrics.fieldsMarginTopMm}mm` }}>
-            <Box
-              sx={{ display: "flex", width: "100%", alignItems: "center", justifyContent: "center", overflow: "hidden" }}
-              style={{ maxHeight: `${metrics.barcodeStripMaxHeightMm}mm` }}
-              dangerouslySetInnerHTML={{ __html: makeCode39SvgResponsive(barcodeMarkup) }}
-            />
-            <Box
-              sx={{
-                maxWidth: "100%",
-                ...truncateSx,
-                textAlign: "center",
-                letterSpacing: "0.02em",
-                color: "#374151",
-                mt: `${metrics.codeTextMarginTopMm}mm`,
-                fontSize: `${metrics.codeTextFontMm}mm`,
-                fontFamily: textStyle.fontFamily,
-                fontWeight: textStyle.fontWeight,
-                fontStyle: textStyle.fontStyle,
-                textDecoration: textStyle.textDecoration,
-              }}
-            >
-              {label.codeValue}
-            </Box>
-          </Box>
-          {noteContent}
-        </Box>
-      </Box>
-    );
-  }
-
-  return (
-    <Box
-      sx={{ ...NO_SCREEN_SCALE, ...cardSx, width: `${metrics.labelWidthMm}mm`, height: `${metrics.labelHeightMm}mm` }}
-    >
-      {headerBlock}
-
-      <Box
-        sx={{
-          display: isCodeCentered ? "flex" : "grid",
-          flexDirection: isCodeCentered ? "column" : undefined,
-          ...(isCodeCentered
-            ? {}
-            : {
-                gridTemplateColumns: isCodeRight
-                  ? `minmax(0, 1fr) ${metrics.codeColumnWidthMm}mm`
-                  : `${metrics.codeColumnWidthMm}mm minmax(0, 1fr)`,
-              }),
-          gap: `${metrics.bodyGapMm}mm`,
-          padding: `${metrics.bodyPadYMm}mm ${metrics.bodyPadXMm}mm`,
-          height: metrics.topBandHeightMm > 0
-            ? `calc(${metrics.labelHeightMm}mm - ${metrics.topBandHeightMm}mm)`
-            : `${metrics.labelHeightMm}mm`,
-        }}
-      >
-        {isCodeCentered ? (
-          <>
-            {productNameContent}
-            <Box
-              sx={{
-                display: "grid",
-                minHeight: 0,
-                flex: "1 1 0%",
-                alignItems: "center",
-                gridTemplateColumns: `minmax(0, 1fr) ${metrics.codeColumnWidthMm}mm minmax(0, 1fr)`,
-                columnGap: `${metrics.bodyGapMm}mm`,
-              }}
-            >
-              <Box sx={{ minWidth: 0, overflow: "hidden" }}>
-                <StickerFieldsBlock
-                  fields={leftFields}
-                  metrics={metrics}
-                  textStyle={textStyle}
-                  customization={customization}
-                />
-              </Box>
-              {codeContent}
-              <Box sx={{ minWidth: 0, overflow: "hidden" }}>
-                <StickerFieldsBlock
-                  fields={rightFields}
-                  metrics={metrics}
-                  textStyle={textStyle}
-                  customization={customization}
-                />
-              </Box>
-            </Box>
-            {noteContent}
-          </>
-        ) : isCodeRight ? (
-          <>
-            {contentColumn}
-            {codeContent}
-          </>
-        ) : (
-          <>
-            {codeContent}
-            {contentColumn}
-          </>
-        )}
-      </Box>
-    </Box>
-  );
-};
-
-const BarcodePreviewModal = ({
-  open,
-  title,
-  labels,
-  customization,
-  storeName,
-  qrSources,
-  qrLoading,
-  onClose,
-  onPrint,
-}) => {
-  if (!open) return null;
-
-  const metrics = getWarehouseStickerMetrics(customization);
-  const sheetWidthMm = metrics.labelWidthMm * metrics.labelsPerRow;
-
-  return (
-    <Box sx={{ position: "fixed", inset: 0, zIndex: 50, display: "flex", alignItems: "center", justifyContent: "center", bgcolor: "rgba(15,23,42,0.5)", p: 2 }}>
-      <Stack sx={{ height: "min(90vh, 900px)", width: "100%", maxWidth: 1152, overflow: "hidden", borderRadius: "14px", bgcolor: "background.paper", boxShadow: 12 }}>
-        <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", borderBottom: 1, borderColor: "divider", px: 2.5, py: 2 }}>
-          <Box>
-            <Typography sx={{ fontSize: 10.5, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.5, color: "text.secondary" }}>Barcode Preview</Typography>
-            <Typography sx={{ fontSize: 15.75, fontWeight: 600, color: "text.primary" }}>{title}</Typography>
-          </Box>
-          <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-            <Button
-              type="button"
-              onClick={onPrint}
-              disabled={labels.length === 0 || qrLoading}
-              variant="contained"
-              startIcon={<Printer size={16} />}
-              sx={{ borderRadius: "7px", textTransform: "none", fontSize: 12.25, fontWeight: 500 }}
-            >
-              Print
-            </Button>
-            <Button
-              type="button"
-              onClick={onClose}
-              variant="outlined"
-              startIcon={<X size={16} />}
-              sx={{ borderRadius: "7px", textTransform: "none", fontSize: 12.25, color: "text.secondary", borderColor: "divider" }}
-            >
-              Close
-            </Button>
-          </Stack>
-        </Stack>
-
-        <Box sx={{ flex: 1, overflow: "auto", bgcolor: "action.hover", p: 2.5 }}>
-          {labels.length === 0 ? (
-            <Box sx={{ display: "flex", height: "100%", alignItems: "center", justifyContent: "center", fontSize: 12.25, color: "text.secondary" }}>
-              No generated barcodes available for preview.
-            </Box>
-          ) : (
-            <Box sx={{ overflowX: "auto" }}>
-              <Box
-                sx={{
-                  display: "grid",
-                  bgcolor: "#fff",
-                  width: `${sheetWidthMm}mm`,
-                  gridTemplateColumns: `repeat(${metrics.labelsPerRow}, ${metrics.labelWidthMm}mm)`,
-                  columnGap: "0mm",
-                  rowGap: "1mm",
-                }}
-              >
-                {labels.map((label) => (
-                  <StickerCard
-                    key={label.key}
-                    label={label}
-                    customization={customization}
-                    storeName={storeName}
-                    qrSrc={qrSources[label.key] || ""}
-                  />
-                ))}
-              </Box>
-            </Box>
-          )}
-        </Box>
-      </Stack>
-    </Box>
-  );
 };
 
 const BarcodeGeneration = () => {
@@ -2446,10 +1952,8 @@ const BarcodeGeneration = () => {
     && allItems.every((item) => Boolean(barcodeForItem(barcodeMap, item.sourceItemId)));
 
   const previewLabels = useMemo(() => !previewOpen ? [] : previewItems.flatMap(item => buildStickerLabels({
-    item, barcodeRows: getItemBarcodeRows(item, barcodeValuesMap, barcodeMap), customization: labelCustomization, printAs,
-  })), [previewOpen, previewItems, barcodeValuesMap, barcodeMap, labelCustomization, printAs]);
-  const { sources: qrSources, loading: qrLoading } = useQrSources(previewLabels, { enabled: previewOpen, width: 360 });
-
+    item, barcodeRows: getItemBarcodeRows(item, barcodeValuesMap, barcodeMap), customization: labelCustomization,
+  })), [previewOpen, previewItems, barcodeValuesMap, barcodeMap, labelCustomization]);
 
   const handleToggle = (item) => {
     if (isGeneratedItem(generatedIds, item.sourceItemId)) return;
@@ -2707,27 +2211,31 @@ const BarcodeGeneration = () => {
     return { labels, qrSrcs: await buildLabelQrSources(labels) };
   };
 
-  const handlePrintPreview = async (override) => {
-    const labels = override?.labels || previewLabels;
-    const qrSrcs = override?.qrSrcs || qrSources;
-    if (labels.length === 0 || qrLoading) return;
+  const stickerJobName = previewItems.length === 1
+    ? `${previewItems[0].productName} barcode`
+    : previewItems.length > 1
+      ? `${previewItems.length} warehouse barcodes`
+      : "Warehouse barcode";
+
+  const printDirectly = async ({ labels, qrSrcs }) => {
     const result = await printWarehouseBarcodeLabels({
       labels,
       qrSources: qrSrcs,
       customization: labelCustomization,
       storeName,
       queuePrintHtml,
-      jobName: previewItems.length === 1
-        ? `${previewItems[0].productName} barcode`
-        : previewItems.length > 1
-          ? `${previewItems.length} warehouse barcodes`
-          : "Warehouse barcode",
+      jobName: stickerJobName,
     });
     if (result.message) showToast(result.ok ? "success" : "error", result.message);
   };
 
   const handleDirectPrint = async () => {
-    if (!canPreviewBarcodes || qrLoading || directPrinting) return;
+    if (!canPreviewBarcodes || directPrinting) return;
+    // "Preview first" is set in Customisation: the print screen opens, as from Preview Barcode.
+    if (labelCustomization.printMode === "browser") {
+      openPreview();
+      return;
+    }
     setDirectPrinting(true);
     try {
       const { labels, qrSrcs } = await buildLabelsAndQrSources();
@@ -2735,7 +2243,7 @@ const BarcodeGeneration = () => {
         showToast("error", "No generated barcodes available to print.");
         return;
       }
-      await handlePrintPreview({ labels, qrSrcs });
+      await printDirectly({ labels, qrSrcs });
     } catch (err) {
       console.error("Direct barcode print failed:", err);
       showToast("error", err?.message || "Failed to print barcode stickers.");
@@ -2805,7 +2313,7 @@ const BarcodeGeneration = () => {
           </Button>
           <Button
             onClick={openPreview}
-            disabled={!canPreviewBarcodes || qrLoading}
+            disabled={!canPreviewBarcodes}
             className="glass-btn glass-btn-primary"
             sx={{ display: "flex", alignItems: "center" }}
           >
@@ -2814,8 +2322,8 @@ const BarcodeGeneration = () => {
           <PrintAsSelect value={printAs} onChange={setPrintAs} />
           <Button
             onClick={handleDirectPrint}
-            disabled={!canPreviewBarcodes || qrLoading || directPrinting}
-            title="Print the already-generated barcodes for the checked/active item without opening the preview"
+            disabled={!canPreviewBarcodes || directPrinting}
+            title="Print the already-generated barcodes for the checked/active item"
             className="glass-btn glass-btn-primary"
             sx={{ display: "flex", alignItems: "center" }}
           >
@@ -2912,7 +2420,7 @@ const BarcodeGeneration = () => {
 
             <Button
               onClick={openPreview}
-              disabled={!canPreviewBarcodes || qrLoading}
+              disabled={!canPreviewBarcodes}
               className="glass-btn glass-btn-primary"
               fullWidth
             >
@@ -2923,7 +2431,7 @@ const BarcodeGeneration = () => {
 
             <Button
               onClick={handleDirectPrint}
-              disabled={!canPreviewBarcodes || qrLoading || directPrinting}
+              disabled={!canPreviewBarcodes || directPrinting}
               className="glass-btn glass-btn-primary"
               fullWidth
             >
@@ -3275,17 +2783,11 @@ const BarcodeGeneration = () => {
         </Box>
       </Stack>
 
-      <BarcodePreviewModal
-        open={previewOpen}
-        title={previewTitle}
-        labels={previewLabels}
-        customization={labelCustomization}
-        storeName={storeName}
-        qrSources={qrSources}
-        qrLoading={qrLoading}
-        onClose={closePreview}
-        onPrint={handlePrintPreview}
-      />
+      {previewOpen && previewLabels.length > 0 && (
+        <StickerPrintDialog labels={previewLabels} title={previewTitle} jobName={stickerJobName} customization={labelCustomization} storeName={storeName}
+          printAs={printAs} onClose={closePreview}
+          onPrinted={(message) => { closePreview(); if (message) showToast("success", message); }} />
+      )}
 
       <Toast
         open={toast.open}

@@ -129,3 +129,25 @@ it("saves only the key an admin typed", async () => {
   await waitFor(() => expect(api.post).toHaveBeenCalledWith("/v1/invoice-ai/engine-config", { gemini_api_key: "test-value" }));
   await waitFor(() => expect(screen.getByLabelText("Google Gemini key").value).toBe(""));
 });
+
+it("Add page asks for this PC or the phone, and photos from the phone join the pages already there", async () => {
+  await open();
+  choose(pdf("front.pdf"));
+  await screen.findByText("front.pdf");
+  const fallback = api.get.getMockImplementation();
+  api.get.mockImplementation(async (url, ...rest) => {
+    if (url.endsWith("/phone-upload/tok/file")) return { data: new Blob(["x"], { type: "application/pdf" }) };
+    if (url.endsWith("/phone-upload/tok")) return { data: { data: { status: "received", files: 1, file_name: "back.pdf", mime: "application/pdf" } } };
+    return fallback(url, ...rest);
+  });
+  const post = api.post.getMockImplementation();
+  api.post.mockImplementation(async (url, ...rest) => (url.endsWith("/phone-upload")
+    ? { data: { data: { token: "tok", expires_at: new Date(Date.now() + 600000).toISOString() } } } : post(url, ...rest)));
+
+  fireEvent.click(screen.getByRole("button", { name: "Add page" }));
+  expect(await screen.findByRole("menuitem", { name: "From this PC" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("menuitem", { name: "From phone" }));
+  expect(await screen.findByText("2 pages of one bill", {}, { timeout: 8000 })).toBeInTheDocument();
+  // Read together, and only when asked: more pages may follow.
+  expect(api.post).not.toHaveBeenCalledWith("/v1/invoice-ai/extract", expect.anything(), expect.anything());
+});

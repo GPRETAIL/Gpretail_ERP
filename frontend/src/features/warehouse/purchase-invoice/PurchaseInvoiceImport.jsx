@@ -13,6 +13,8 @@ import {
   Button,
   IconButton,
   TextField,
+  ListItemIcon,
+  Menu,
   MenuItem,
   Table,
   TableHead,
@@ -76,6 +78,7 @@ export default function PurchaseInvoiceImport() {
   const [error, setError] = useState("");
   // Upload from phone: a QR code the phone scans to send the invoice here; it is read as soon as it arrives.
   const [phoneOpen, setPhoneOpen] = useState(false);
+  const [addPageFrom, setAddPageFrom] = useState(null); // The Add page button, while its "This PC or phone" menu is open.
   const [engine, setEngine] = useState(null); // Which AI service reads the bills; admins only.
   const [engineOpen, setEngineOpen] = useState(false);
   const loadEngine = _useCallback(async () => {
@@ -347,6 +350,11 @@ export default function PurchaseInvoiceImport() {
 
   const handlePhoneFiles = (picked) => {
     setPhoneOpen(false);
+    // Add page: they join the bill already here, as pages chosen on this PC do.
+    if (files.length) {
+      handleFileSelect(picked);
+      return;
+    }
     setShown(0);
     setFiles(picked);
     handleExtract(picked);
@@ -1211,11 +1219,20 @@ export default function PurchaseInvoiceImport() {
                       variant="text"
                       startIcon={<Plus size={14} />}
                       disabled={extracting || files.length >= MAX_BILL_PHOTOS}
-                      onClick={() => fileInputRef.current?.click()}
+                      onClick={(e) => setAddPageFrom(e.currentTarget)}
+                      aria-haspopup="menu"
                       sx={{ textTransform: "none", fontSize: TYPE.small, color: INDIGO, fontWeight: 600, flexShrink: 0 }}
                     >
                       Add page
                     </Button>
+                    <Menu anchorEl={addPageFrom} open={Boolean(addPageFrom)} onClose={() => setAddPageFrom(null)}>
+                      <MenuItem onClick={() => { setAddPageFrom(null); fileInputRef.current?.click(); }}>
+                        <ListItemIcon><Monitor size={16} /></ListItemIcon>From this PC
+                      </MenuItem>
+                      <MenuItem onClick={() => { setAddPageFrom(null); setPhoneOpen(true); }}>
+                        <ListItemIcon><Smartphone size={16} /></ListItemIcon>From phone
+                      </MenuItem>
+                    </Menu>
                   </Stack>
                   {files.length > 0 && (
                     <Box sx={{ mb: 2 }}>

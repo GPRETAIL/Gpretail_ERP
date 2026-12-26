@@ -52,12 +52,13 @@ class Barcode extends Model
         ];
     }
 
-    /** @return BelongsTo<InventoryEntryItem, $this> */
+    /** @return BelongsTo<InventoryEntry, $this> */
     public function inventoryEntry(): BelongsTo
     {
         return $this->belongsTo(InventoryEntry::class, 'inventory_entry_id');
     }
 
+    /** @return BelongsTo<InventoryEntryItem, $this> */
     public function inventoryItem(): BelongsTo
     {
         return $this->belongsTo(InventoryEntryItem::class, 'inventory_item_id');

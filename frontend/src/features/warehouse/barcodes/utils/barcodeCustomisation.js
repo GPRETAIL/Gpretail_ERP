@@ -107,12 +107,12 @@ export const WAREHOUSE_PRINT_MODE_OPTIONS = [
   {
     value: "direct",
     label: "Direct / Silent Printing",
-    description: "Prints barcode stickers directly in the background without browser print preview popups (uses local printer connector).",
+    description: "Prints barcode stickers directly in the background without a preview (uses the Print Service on this computer).",
   },
   {
     value: "browser",
-    label: "Browser Default Print (Preview)",
-    description: "Opens the standard browser print popup window with print preview before sending barcode stickers to the printer.",
+    label: "Preview First",
+    description: "Shows the stickers inside Vynerix first, where you choose the printer, which stickers and how many copies.",
   },
 ];
 
@@ -216,6 +216,16 @@ const normalizeMarginMm = (value, fallback = 0) => {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return fallback;
   return Math.max(-10, Math.min(10, Math.round(parsed * 100) / 100));
+};
+
+/**
+ * Print Position: how far everything moves on the label, in mm. A top or left margin pushes it down or right,
+ * a bottom or right margin pushes it up or left. The preview and every way of printing use this.
+ */
+export const printShiftMm = (customization) => {
+  const mm = (key) => normalizeMarginMm(customization?.[key]);
+  const net = (add, take) => Math.round((mm(add) - mm(take)) * 100) / 100;
+  return { x: net("printMarginLeftMm", "printMarginRightMm"), y: net("printMarginTopMm", "printMarginBottomMm") };
 };
 
 const normalizeFontFamily = (value) => {

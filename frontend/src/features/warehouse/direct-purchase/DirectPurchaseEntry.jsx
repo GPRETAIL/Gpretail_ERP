@@ -14,6 +14,8 @@ import SearchableSelect from "@/shared/components/SearchableSelect";
 import AsyncSearchSelect from "@/shared/components/AsyncSearchSelect";
 import PageSkeleton from "@/shared/components/PageSkeleton";
 import Breadcrumbs from "@/shared/components/Breadcrumbs";
+import TaxLineDialog from "@/shared/components/TaxLineDialog";
+import { chargeTypeLabel } from "@/shared/utils/chargeTypes";
 import { buildSizeSelectOptions } from "@/features/warehouse/utils/sizeSelectOptions";
 import PurchaseOrderPicker from "./PurchaseOrderPicker";
 import {
@@ -100,55 +102,6 @@ const WORKFLOW_STATUS_OPTIONS = [
   { value: "invoice_progress", label: "Invoice Progress" },
 ];
 
-const CHARGE_TYPE_GROUPS = [
-  {
-    label: "Base Amount",
-    options: [{ label: "Base Amount", value: "Amount" }],
-  },
-  {
-    label: "Taxes",
-    options: [
-      { label: "Tax", value: "Tax" },
-      { label: "Cess", value: "Cess" },
-      { label: "TCS", value: "TCS" },
-    ],
-  },
-  {
-    label: "Discounts",
-    options: [
-      { label: "Discount", value: "Discount" },
-      { label: "Discount on Discount", value: "OnDiscount" },
-      { label: "Agent Discount", value: "Agnt Discount" },
-      { label: "Agent Commission", value: "Agnt Comm" },
-    ],
-  },
-  {
-    label: "Charges",
-    options: [
-      { label: "Service Charge", value: "Service" },
-      { label: "Courier Charge", value: "Courier" },
-      { label: "Packing Charge", value: "Packing" },
-      { label: "Freight Charge", value: "Fright" },
-      { label: "Insurance", value: "Insurance" },
-    ],
-  },
-  {
-    label: "Other",
-    options: [
-      { label: "Rounding Adjustment", value: "Rounding" },
-      { label: "Job Work Charge", value: "Job Work" },
-    ],
-  },
-];
-
-const CHARGE_TYPE_OPTIONS = CHARGE_TYPE_GROUPS.flatMap((group) => group.options);
-const CHARGE_TYPE_DIALOG_OPTIONS = CHARGE_TYPE_GROUPS.flatMap((group, index) => [
-  { label: group.label, disabled: true },
-  { divider: true, value: `divider-${index}` },
-  ...group.options,
-]);
-const CHARGE_TYPE_LABELS = new Map(CHARGE_TYPE_OPTIONS.map((option) => [option.value, option.label]));
-
 const ITEM_TABLE_WIDTH = "min-w-[1016px]";
 const ITEM_TABLE_COLS = {
   select: "w-8 shrink-0",
@@ -204,7 +157,7 @@ const buildTaxRow = (line, taxes) => {
     taxable,
     taxAmount,
     chargeTypeValue: line.chargeTypeValue || "",
-    chargeTypeLabel: CHARGE_TYPE_LABELS.get(line.chargeTypeValue) || "",
+    chargeTypeLabel: chargeTypeLabel(line.chargeTypeValue),
   };
 };
 
@@ -1492,47 +1445,6 @@ const EditItemConfirmDialog = ({ open, onClose, onConfirm }) => {
   );
 };
 
-const TaxChargeTypeDialog = ({ open, value, onClose, onConfirm }) => {
-  const [selectedValue, setSelectedValue] = useState(value || "");
-
-  useResetOnChange([open, value], () => {
-    if (!open) return;
-    setSelectedValue(value || "");
-  });
-
-  if (!open) return null;
-
-  return (
-    <Box sx={{ position: "fixed", inset: 0, zIndex: 50, display: "flex", alignItems: "center", justifyContent: "center", bgcolor: "rgba(0,0,0,0.4)" }} onClick={onClose}>
-      <Box sx={{ width: "100%", maxWidth: 448, borderRadius: "7px", border: "1px solid", borderColor: "divider", bgcolor: "background.paper", boxShadow: 8 }} onClick={(event) => event.stopPropagation()}>
-        <Box sx={{ borderBottom: 1, borderColor: "divider", px: 2, py: 1.5 }}>
-          <Typography sx={{ fontSize: 12.25, fontWeight: 600, color: "text.primary" }}>Charge Type</Typography>
-        </Box>
-        <Box sx={{ px: 2, py: 2 }}>
-          <Typography component="label" sx={{ mb: 0.5, display: "block", fontSize: TYPE.label, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.5, color: "text.secondary" }}>Type</Typography>
-          <SearchableSelect
-            name="chargeType"
-            options={CHARGE_TYPE_DIALOG_OPTIONS}
-            value={selectedValue}
-            onChange={(event) => setSelectedValue(event.target.value)}
-            placeholder="Select Type"
-          />
-        </Box>
-        <Stack direction="row" spacing={1} sx={{ justifyContent: "flex-end", borderTop: 1, borderColor: "divider", bgcolor: "action.hover", px: 2, py: 1.5 }}>
-          <Button type="button" onClick={onClose} className="glass-btn glass-btn-secondary">Cancel</Button>
-          <Button
-            type="button"
-            onClick={() => onConfirm(selectedValue)}
-            className="glass-btn glass-btn-primary"
-          >
-            Save
-          </Button>
-        </Stack>
-      </Box>
-    </Box>
-  );
-};
-
 // ─── Main Component ─────────────────────────────────────────────────────────
 
 const DirectPurchaseEntry = () => {
@@ -1571,7 +1483,7 @@ const DirectPurchaseEntry = () => {
   const [lastSavedLoading, setLastSavedLoading] = useState(false);
   const [lastSavedEntry, setLastSavedEntry] = useState(null);
   const [editItemDialog, setEditItemDialog] = useState({ open: false, index: null, item: null });
-  const [taxChargeTypeDialog, setTaxChargeTypeDialog] = useState({ open: false, lineId: null, value: "" });
+  const [editingTaxLine, setEditingTaxLine] = useState(null);
   const [invoiceMismatchConfirm, setInvoiceMismatchConfirm] = useState({ open: false, difference: 0 });
   const [editInsertIndex, setEditInsertIndex] = useState(null);
   const productFieldRef = useRef(null);
@@ -2011,23 +1923,9 @@ const DirectPurchaseEntry = () => {
     setTaxLines((prev) => prev.filter((line) => line.id !== lineId));
   };
 
-  const handleOpenTaxChargeTypeDialog = (line) => {
-    setTaxChargeTypeDialog({
-      open: true,
-      lineId: line.id,
-      value: line.chargeTypeValue || "",
-    });
-  };
-
-  const handleSaveTaxChargeType = (chargeTypeValue) => {
-    setTaxLines((prev) =>
-      prev.map((line) =>
-        line.id === taxChargeTypeDialog.lineId
-          ? { ...line, chargeTypeValue: chargeTypeValue || "" }
-          : line
-      )
-    );
-    setTaxChargeTypeDialog({ open: false, lineId: null, value: "" });
+  const handleSaveTaxLine = (changed) => {
+    setTaxLines((prev) => prev.map((line) => (line.id === changed.id ? changed : line)));
+    setEditingTaxLine(null);
   };
 
   const productsById = useMemo(
@@ -2947,17 +2845,21 @@ const DirectPurchaseEntry = () => {
               {taxRows.length ? (
                 taxRows.map((line) => (
                   <Box key={line.id} sx={{ ...taxListRowSx, alignItems: "center", borderBottom: 1, borderColor: "divider", "&:last-child": { borderBottom: 0 }, py: 1.5, fontSize: 12.25, color: "text.primary" }}>
-                    <Box>{line.chargeTypeLabel || line.taxPerc.toFixed(2)}</Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      {line.taxPerc.toFixed(2)}
+                      {line.chargeTypeLabel && <Box component="span" sx={{ display: "block", fontSize: 10.5, color: "text.secondary" }}>{line.chargeTypeLabel}</Box>}
+                    </Box>
                     <Box>{line.taxable.toFixed(2)}</Box>
                     <Box>{(parseFloat(line.taxDiscount) || 0).toFixed(2)}</Box>
                     <Box>{line.taxAmount.toFixed(2)}</Box>
                     <Stack direction="row" spacing={1} sx={{ alignItems: "center", justifyContent: "center" }}>
                       <Button
                         type="button"
-                        onClick={() => handleOpenTaxChargeTypeDialog(line)}
+                        onClick={() => setEditingTaxLine(taxLines.find((row) => row.id === line.id))}
                         className="glass-btn glass-btn-primary"
                         sx={{ p: 0.75, minWidth: 0 }}
-                        title="Edit charge type"
+                        title="Edit tax line"
+                        aria-label="Edit tax line"
                       >
                         <Pencil size={14} />
                       </Button>
@@ -3499,12 +3401,10 @@ const DirectPurchaseEntry = () => {
         entry={lastSavedEntry}
         onClose={() => setLastSavedOpen(false)}
       />
-      <TaxChargeTypeDialog
-        open={taxChargeTypeDialog.open}
-        value={taxChargeTypeDialog.value}
-        onClose={() => setTaxChargeTypeDialog({ open: false, lineId: null, value: "" })}
-        onConfirm={handleSaveTaxChargeType}
-      />
+      {editingTaxLine && (
+        <TaxLineDialog key={editingTaxLine.id} line={editingTaxLine} taxOptions={taxOptions} onTaxSearch={handleAsyncTaxSearch} withDiscount
+          rowOf={(line) => buildTaxRow(line, taxes)} onClose={() => setEditingTaxLine(null)} onSave={handleSaveTaxLine} />
+      )}
       <ConfirmDialog
         open={invoiceMismatchConfirm.open}
         title="Invoice Value Mismatch"
