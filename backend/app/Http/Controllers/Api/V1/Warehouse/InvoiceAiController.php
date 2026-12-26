@@ -6,7 +6,6 @@ use App\Exceptions\InvoiceUnreadableException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Warehouse\ProcessPurchaseFlowRequest;
 use App\Models\Barcode;
-use App\Models\Category;
 use App\Models\InventoryEntry;
 use App\Models\InventoryEntryItem;
 use App\Models\Product;
@@ -438,9 +437,10 @@ class InvoiceAiController extends Controller
                             'code' => $pCode,
                             'sku' => $newProd['sku'] ?? $pCode,
                             'barcode' => $newProd['barcode'] ?? $pCode,
-                            // Without a choice, this store's first category and tax (models are store-scoped).
-                            'category_id' => ($newProd['category_id'] ?? null) ?: Category::orderBy('id')->value('id'),
+                            // Blank unless one is sent: the Product Group is chosen in Master > Products.
+                            'category_id' => ($newProd['category_id'] ?? null) ?: null,
                             'brand_id' => $newProd['brand_id'] ?? null,
+                            // Without a choice, this store's first sales tax (models are store-scoped).
                             'tax_id' => ($newProd['tax_id'] ?? null) ?: Tax::orderByDesc('is_sales_tax')->orderBy('id')->value('id'),
                             // The bill's own GST, which can be another tax than the one it is sold with.
                             'purchase_tax_id' => Tax::purchaseIdFor((float) ($item['tax_percent'] ?? 0)),

@@ -130,7 +130,6 @@ export default function PurchaseInvoiceImport() {
   // Products & Line Items
   const [items, setItems] = useState([]);
   const [gstIncluded, setGstIncluded] = useState(false); // The rates on this bill already have GST in them.
-  const [categories, setCategories] = useState([]);
   const [taxes, setTaxes] = useState([]);
   // Selling price and MRP for lines without printed prices: purchase rate + these %, remembered per store.
   const [margins, setMargins] = useState(DEFAULT_MARGINS);
@@ -160,14 +159,13 @@ export default function PurchaseInvoiceImport() {
     };
   }, [previewUrl]);
 
-  // Preload initial lookups (Suppliers, Transports, Categories, Taxes)
+  // Preload initial lookups (Suppliers, Transports, Taxes)
   useEffect(() => {
     const loadLookups = async () => {
       try {
-        const [supRes, trpRes, catRes, taxRes] = await Promise.allSettled([
+        const [supRes, trpRes, taxRes] = await Promise.allSettled([
           api.get("/suppliers", { params: { limit: 100, active_only: 1 } }),
           api.get("/transports", { params: { limit: 100, active_only: 1 } }),
-          api.get("/categories", { params: { limit: 100 } }),
           api.get("/taxes", { params: { limit: 100 } }),
         ]);
         api.get("/v1/invoice-ai/margins").then((res) => {
@@ -180,9 +178,6 @@ export default function PurchaseInvoiceImport() {
         }
         if (trpRes.status === "fulfilled") {
           setTransportList(trpRes.value.data?.data || []);
-        }
-        if (catRes.status === "fulfilled") {
-          setCategories(catRes.value.data?.data || []);
         }
         if (taxRes.status === "fulfilled") {
           setTaxes(taxRes.value.data?.data || []);
@@ -317,7 +312,6 @@ export default function PurchaseInvoiceImport() {
         name: String(item.description || "").trim(),
         code: "",
         sku: "",
-        category_id: categories[0]?.id || "",
         brand_id: "",
         tax_id: taxIdFor(line.tax_percent, taxes),
         unit: item.unit || "Pcs",
@@ -596,7 +590,6 @@ export default function PurchaseInvoiceImport() {
                 name: it.new_product_data?.name || it.description,
                 code: it.new_product_data?.code || undefined,
                 sku: it.new_product_data?.sku || undefined,
-                category_id: it.new_product_data?.category_id || undefined,
                 brand_id: it.new_product_data?.brand_id || undefined,
                 tax_id: it.new_product_data?.tax_id || undefined,
                 unit: it.new_product_data?.unit || it.unit || "Pcs",
@@ -816,19 +809,6 @@ export default function PurchaseInvoiceImport() {
                 onChange={(e) => updateNewProductField(index, "name", e.target.value)}
                 sx={fieldSx}
               />
-              <TextField
-                select
-                label="Category"
-                size="small"
-                value={item.new_product_data?.category_id || ""}
-                onChange={(e) => updateNewProductField(index, "category_id", e.target.value)}
-                sx={fieldSx}
-              >
-                <MenuItem value="">No category</MenuItem>
-                {categories.map((c) => (
-                  <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>
-                ))}
-              </TextField>
               {salesTaxes.length > 0 && (
                 <TextField
                   select

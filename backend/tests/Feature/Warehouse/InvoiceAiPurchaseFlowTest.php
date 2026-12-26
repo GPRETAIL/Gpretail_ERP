@@ -56,14 +56,14 @@ class InvoiceAiPurchaseFlowTest extends TestCase
 
     public function test_a_new_supplier_product_and_transport_are_numbered_by_their_record_number(): void
     {
-        $category = tap((new Category)->forceFill(['name' => 'Shirts', 'code' => 'SHIRTS', 'store_id' => $this->store->id]))->save();
+        tap((new Category)->forceFill(['name' => 'Shirts', 'code' => 'SHIRTS', 'store_id' => $this->store->id]))->save();
         $this->save()->assertCreated();
 
         $supplier = Supplier::where('name', 'Fresh Textiles')->firstOrFail();
         $this->assertSame('SUP'.$supplier->id, $supplier->code);
         $product = Product::where('name', 'Cotton Shirt')->firstOrFail();
         $this->assertSame(['PRD'.$product->id, 'PRD'.$product->id], [$product->code, $product->barcode]);
-        $this->assertSame($category->id, $product->category_id); // The store's own category, never a fixed id.
+        $this->assertNull($product->category_id); // Never one that nobody chose.
         $this->assertMatchesRegularExpression('/^TRP\d+$/', Transport::where('name', 'Fast Cargo')->value('code'));
         $this->assertSame('code', Barcode::where('product_id', $product->id)->value('code_type'));
         $this->assertNotSame('', (string) InventoryEntry::value('entry_no'));
