@@ -3,8 +3,10 @@
 namespace Tests\Feature\Sales;
 
 use App\Models\GiftCredit;
+use App\Services\Documents\DocumentNumberService;
 use App\Services\Sales\GiftCreditService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
@@ -62,7 +64,7 @@ class GiftCreditTest extends TestCase
         $this->assertSame('CREDIT_NOTE', $return['refund_mode']);
         $this->assertEquals(210, $return['credit_note']['amount']);
         $this->assertSame(now(config('app.business_timezone'))->addDays(90)->toDateString(), $return['credit_note']['expires_on'], 'ninety days unless the store chose otherwise');
-        $this->assertMatchesRegularExpression('/^CN\d{6}-C?\d+$/', $return['credit_note']['display_number']);
+        $this->assertMatchesRegularExpression('/^CN\d{6}-C?\d+-[A-HJ-NP-Z2-9]{6}$/', $return['credit_note']['display_number']);
         $note = GiftCredit::where('number', $return['credit_note']['number'])->firstOrFail();
         $this->assertSame([GiftCredit::CREDIT_NOTE, 210.0, 210.0, 'ACTIVE', $return['id']], [$note->kind, (float) $note->original_amount, (float) $note->balance, $note->status, $note->source_pos_return_id]);
 
@@ -74,6 +76,40 @@ class GiftCreditTest extends TestCase
         $this->postJson('/api/pos-returns', ['standalone' => true, 'items' => [['productId' => $item['productId'], 'qty' => 1, 'price' => 100, 'tax' => 0]]])
             ->assertCreated()->assertJsonPath('data.credit_note', null);
         $this->assertSame(1, GiftCredit::count());
+    }
+
+    public function test_the_next_number_cannot_be_worked_out_from_the_last_one(): void
+    {
+        $first = $this->note(100, GiftCredit::GIFT_VOUCHER, ['payment_mode' => 'CASH']);
+        $second = $this->note(100, GiftCredit::GIFT_VOUCHER);
+        $open = DocumentNumberService::withoutCode($first->number);
+        $this->assertStringEndsWith('-0001', $open);
+        $this->assertStringStartsWith("$open-", $first->number);
+        $this->assertNotSame(substr($first->number, -6), substr($second->number, -6));
+
+        $lookup = fn (string $number) => $this->getJson('/api/gift-credits/lookup?bill_total=500&due=500&number='.$number);
+        $short = $this->shortNo($first);
+        foreach ([$open, substr($short, 0, -7), substr($short, 0, -6).'AAAAAA'] as $guess) { // Without the code, or with a wrong one.
+            $lookup($guess)->assertUnprocessable()->assertJsonValidationErrors('number');
+        }
+        $lookup($first->number)->assertOk();
+        $lookup(strtolower($short))->assertOk()->assertJsonPath('data.number', $first->number);
+        $this->getJson('/api/gift-vouchers?search='.$short)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $first->id);
+
+        // The books and the report name the voucher, without the part that spends it.
+        $this->assertSame($open, DB::table('vouchers')->where('source_type', 'gift_voucher_sale')->where('source_id', $first->id)->value('voucher_no'));
+        $this->assertStringNotContainsString(substr($first->number, -6), DB::table('vouchers')->get()->toJson());
+
+        // One given out before the code existed still works as it is printed.
+        $first->forceFill(['number' => $open])->save();
+        $lookup(substr($short, 0, -7))->assertOk()->assertJsonPath('data.number', $open);
+    }
+
+    public function test_a_replayed_write_keeps_the_number_it_was_sent(): void
+    {
+        $request = Request::create('/api/pos-returns', 'POST', ['_syncDocumentNumbers' => ['CRN' => 'CRN-S-20261226-0007-K7M9QX']]);
+        $request->attributes->set('authenticated_sync_replay', true);
+        $this->assertSame('CRN-S-20261226-0007-K7M9QX', DocumentNumberService::resolve($request, $this->store, 'CRN', withCode: true));
     }
 
     public function test_a_credit_note_can_be_used_in_parts_across_bills_and_clears_the_liability(): void
@@ -113,7 +149,7 @@ class GiftCreditTest extends TestCase
         $this->postJson('/api/pos-sales', $this->sale(80, ['vouchers' => [['number' => $note->number, 'amount' => 90]]]))->assertUnprocessable()
             ->assertJsonValidationErrors(['vouchers.0.amount' => 'The bill needs only ₹80.00 more.']);
         $this->postJson('/api/pos-sales', $this->sale(80, ['vouchers' => [['number' => 'CN260101-0099', 'amount' => 10]]]))->assertUnprocessable()
-            ->assertJsonValidationErrors(['vouchers.0.number' => 'This code was not found. Check the number and try again.']);
+            ->assertJsonValidationErrors(['vouchers.0.number' => 'This code was not found. Type the whole number, with the letters and digits at the end.']);
         $this->postJson('/api/pos-sales', $this->sale(80, ['vouchers' => [['number' => $note->number, 'amount' => 10], ['number' => $this->shortNo($note), 'amount' => 10]]]))
             ->assertUnprocessable()->assertJsonValidationErrors(['vouchers.1.number' => 'The same code is on this bill twice.']);
 
@@ -180,7 +216,7 @@ class GiftCreditTest extends TestCase
             ->assertJsonPath('data.kind', 'CREDIT_NOTE')->assertJsonPath('data.single_use', false);
         $this->getJson('/api/gift-credits/lookup?number='.$note->number.'&bill_total=500&due=500')->assertOk()->assertJsonPath('data.max_use', 80);
         $this->getJson('/api/gift-credits/lookup?number=CN260101-0099&bill_total=500&due=500')->assertUnprocessable()
-            ->assertJsonValidationErrors(['number' => 'This code was not found. Check the number and try again.']);
+            ->assertJsonValidationErrors(['number' => 'This code was not found. Type the whole number, with the letters and digits at the end.']);
     }
 
     public function test_another_stores_code_is_not_found(): void
@@ -224,7 +260,7 @@ class GiftCreditTest extends TestCase
         $rows = $this->getJson('/api/sales-reports/store/gift_credit_issues')->assertOk()->json('data');
 
         $this->assertCount(1, $rows, 'coupons have their own pages');
-        $this->assertEquals(['Credit note', $this->shortNo($note), 200, 60, 140, 'Active'], [$rows[0]['type'], $rows[0]['number'], $rows[0]['amount'], $rows[0]['used'], $rows[0]['balance'], $rows[0]['status']]);
+        $this->assertEquals(['Credit note', substr($this->shortNo($note), 0, -7), 200, 60, 140, 'Active'], [$rows[0]['type'], $rows[0]['number'], $rows[0]['amount'], $rows[0]['used'], $rows[0]['balance'], $rows[0]['status']]);
         $this->assertSame(now(config('app.business_timezone'))->addDays(90)->toDateString(), $rows[0]['expires_on']);
 
         $note->forceFill(['expires_on' => now()->subDay()->toDateString()])->save();

@@ -382,7 +382,10 @@ export const buildEscposReceiptBytes = (receiptData = {}, customization = {}, { 
     loyaltyRows(receiptData.loyalty).forEach(([label, value]) => writer.line(twoColLine(label, value, cpl)));
     for (const used of Array.isArray(receiptData.vouchers) ? receiptData.vouchers : []) {
       const label = used.kind === "COUPON" ? "Coupon" : used.kind === "GIFT_VOUCHER" ? "Gift Voucher" : "Credit Note";
-      writer.line(twoColLine(`${label} ${used.display_number || used.number || ""}`.slice(0, cpl - 10), Number(used.amount || 0).toFixed(2), cpl));
+      const code = String(used.display_number || used.number || "");
+      const fits = `${label} ${code}`.length <= cpl - 10; // On narrow paper the number gets a line of its own, so it is not cut.
+      writer.line(twoColLine(fits ? `${label} ${code}` : label, Number(used.amount || 0).toFixed(2), cpl));
+      if (!fits) writer.line(code.slice(0, cpl));
       if (used.kind !== "COUPON") writer.line(twoColLine("Balance Left On It", Number(used.balance_after || 0).toFixed(2), cpl));
     }
     for (const coupon of Array.isArray(receiptData.couponsIssued) ? receiptData.couponsIssued : []) {

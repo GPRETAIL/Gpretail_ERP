@@ -80,7 +80,7 @@ class StoreReports
             return [
                 'product_name' => $row->product_name, 'product_code' => $row->product_code, 'size' => $row->size_name ?? '-', 'design_no' => $row->design_no ?? '-',
                 'source' => str_replace('_', ' ', ucwords(strtolower($row->reference_type), '_')), 'received_at' => substr((string) $row->received_at, 0, 10),
-                'received_qty' => (float) $row->received_qty, 'remaining_qty' => (float) $row->remaining_qty, 'cost_price' => (float) $row->cost_price,
+                'received_qty' => (float) $row->received_qty, 'remaining_qty' => (float) $row->remaining_qty, 'cost_price' => round((float) $row->cost_price, 2),
                 'stock_value' => round((float) $row->remaining_qty * (float) $row->cost_price, 2), 'age_days' => $days, 'age_bucket' => $this->bucket($days),
             ];
         })->values();
@@ -202,7 +202,7 @@ class StoreReports
 
         return $credits->map(fn (GiftCredit $credit) => [
             'issued_on' => $credit->issued_on?->toDateString() ?? '-',
-            'number' => $service->displayNumber($credit),
+            'number' => $service->displayNumber($credit, withCode: false),
             'type' => self::GIFT_CREDIT_KIND_LABEL[$credit->kind] ?? $credit->kind,
             'customer_name' => $credit->customer?->name ?? ($credit->buyer_name ?: '-'),
             'mobile_no' => $credit->customer?->phone ?? ($credit->buyer_phone ?: '-'),
@@ -235,7 +235,7 @@ class StoreReports
 
             return [
                 'redeemed_on' => $use->redeemed_on?->toDateString() ?? '-',
-                'number' => $credit ? $service->displayNumber($credit) : '-',
+                'number' => $credit ? $service->displayNumber($credit, withCode: false) : '-',
                 'type' => self::GIFT_CREDIT_KIND_LABEL[$credit?->kind] ?? '-',
                 'bill_no' => $sale?->bill_no ?? '-',
                 'customer_name' => $customer?->name ?? '-',

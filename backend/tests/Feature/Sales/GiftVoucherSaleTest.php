@@ -48,7 +48,7 @@ class GiftVoucherSaleTest extends TestCase
     {
         $voucher = $this->sell(['payment_reference' => 'TXN-1']);
 
-        $this->assertMatchesRegularExpression('/^GV\d{6}-C?\d+$/', $voucher['display_number']);
+        $this->assertMatchesRegularExpression('/^GV\d{6}-C?\d+-[A-HJ-NP-Z2-9]{6}$/', $voucher['display_number']);
         $this->assertEquals(500, $voucher['balance']);
         $this->assertSame('ACTIVE', $voucher['state']);
         $this->assertSame(now(config('app.business_timezone'))->addDays(365)->toDateString(), $voucher['expires_on'], 'a year unless the store chose otherwise');

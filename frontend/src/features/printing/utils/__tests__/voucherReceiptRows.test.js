@@ -1,5 +1,7 @@
 import { expect, it } from "vitest";
 import { buildPosReturnReceiptHtml, buildPosSaleReceiptHtml, voucherRowsHtml } from "@/features/printing/utils/posReceiptHtml";
+import { buildEscposReceiptBytes } from "@/features/printing/utils/escposReceiptBuilder";
+import { DEFAULT_SALES_RECEIPT_CUSTOMIZATION } from "@/features/sales/customisation/utils/salesReceiptCustomisation";
 
 const USED = [
   { kind: "CREDIT_NOTE", display_number: "CN261125-0001", amount: 60, balance_after: 150 },
@@ -31,4 +33,12 @@ it("the return slip gives the new credit note's number, value and expiry", () =>
   expect(html).toContain("Value</span><span>210.00");
   expect(html).toContain("Valid Until</span><span>2027-02-23");
   expect(buildPosReturnReceiptHtml({ ...data, creditNote: null }, {})).not.toContain("Valid Until");
+});
+
+it.each(["2", "3"])("%s inch paper prints the whole number of a used voucher", (receiptWidthInches) => {
+  const vouchers = [{ ...USED[0], display_number: "CN261226-0001-K7M9QX" }];
+  const bytes = buildEscposReceiptBytes({ storeName: "Coffee 1", billNo: "261226-0001", items: [], total: 100, billAmount: 100, vouchers }, { ...DEFAULT_SALES_RECEIPT_CUSTOMIZATION, receiptWidthInches });
+  const text = String.fromCharCode(...bytes);
+  expect(text).toContain("CN261226-0001-K7M9QX");
+  expect(text).toMatch(/Credit Note.* 60\.00/);
 });

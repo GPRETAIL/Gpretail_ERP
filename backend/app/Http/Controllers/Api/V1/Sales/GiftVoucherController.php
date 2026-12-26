@@ -7,6 +7,7 @@ use App\Http\Requests\Sales\StoreGiftVoucherRequest;
 use App\Models\Customer;
 use App\Models\GiftCredit;
 use App\Services\Approvals\ApprovalService;
+use App\Services\Documents\DocumentNumberService;
 use App\Services\Pos\PosCounter;
 use App\Services\Sales\BusinessDate;
 use App\Services\Sales\CashRegisterService;
@@ -38,7 +39,9 @@ class GiftVoucherController extends Controller
             ->when($status === 'ACTIVE', fn ($q) => $q->where('status', 'ACTIVE')->where(fn ($w) => $w->whereNull('expires_on')->orWhere('expires_on', '>=', $today)))
             ->when($status === 'EXPIRED', fn ($q) => $q->where('status', 'ACTIVE')->whereNotNull('expires_on')->where('expires_on', '<', $today))
             ->when(in_array($status, ['USED', 'CANCELLED'], true), fn ($q) => $q->where('status', $status))
-            ->when($search !== '', fn ($q) => $q->where(fn ($w) => $w->where('number', 'like', '%'.$search.'%')->orWhere('buyer_name', 'like', '%'.$search.'%')
+            ->when($search !== '', fn ($q) => $q->where(fn ($w) => $w->where('number', 'like', '%'.$search.'%')
+                ->orWhere(fn ($n) => DocumentNumberService::whereNumber($n, 'number', $search, GiftCreditService::LETTER[GiftCredit::GIFT_VOUCHER])) // As printed on the slip.
+                ->orWhere('buyer_name', 'like', '%'.$search.'%')
                 ->orWhere('buyer_phone', 'like', '%'.$search.'%')->orWhereHas('customer', fn ($c) => $c->where('name', 'like', '%'.$search.'%')->orWhere('phone', 'like', '%'.$search.'%'))));
         // Summed over every match, not just the rows listed.
         $outstanding = round((float) (clone $query)->where('status', 'ACTIVE')->where(fn ($w) => $w->whereNull('expires_on')->orWhere('expires_on', '>=', BusinessDate::today()->toDateString()))->sum('balance'), 2);

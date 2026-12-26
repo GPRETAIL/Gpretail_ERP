@@ -29,6 +29,12 @@ use Illuminate\Support\Facades\DB;
  */
 class DocumentNumberService
 {
+    /** Letters and digits of a secret code. Without I, O, 0 and 1, which read alike on a printed slip. */
+    private const CODE_CHARACTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+    /** The secret code at the end of a number that is worth money ("-K7M9QX"). */
+    private const CODE = '[A-HJ-NP-Z2-9]{6}';
+
     /**
      * The request-aware entry point every controller call site should use. Detects
      * whether this request is a sync replay (SyncCycleService pushing a queued local
@@ -39,8 +45,12 @@ class DocumentNumberService
      * returns and include it in what gets queued for the *next* hop -- this is what
      * lets a plain generic capture-and-replay pipeline preserve document numbers
      * without every controller/middleware needing to know each other's field names.
+     *
+     * $withCode adds a random code after the sequence, for a number that is worth money to whoever knows it (gift
+     * vouchers, credit notes, coupons): the next number cannot be worked out from the last one. A replay keeps the
+     * number it was sent, with or without a code.
      */
-    public static function resolve(Request $request, int $storeId, string $prefix, ?\DateTimeInterface $date = null): string
+    public static function resolve(Request $request, int $storeId, string $prefix, ?\DateTimeInterface $date = null, bool $withCode = false): string
     {
         $isReplay = (bool) $request->attributes->get('authenticated_sync_replay');
         $current = app('request');
@@ -55,6 +65,9 @@ class DocumentNumberService
         }
 
         $number = self::next($storeId, $prefix, $isReplay, is_string($suppliedNumber) ? $suppliedNumber : null, $date);
+        if ($withCode && ! $isReplay) {
+            $number .= '-'.self::code();
+        }
 
         // A Form Request is its own object, not the one the middleware holds. Without the second stash the number
         // never reached the sync queue, and the replay of that write was refused on the other side.
@@ -130,6 +143,22 @@ class DocumentNumberService
         return "{$prefix}-{$storeCode}-{$period}-{$suffix}";
     }
 
+    private static function code(): string
+    {
+        $code = '';
+        for ($i = 0; $i < 6; $i++) {
+            $code .= self::CODE_CHARACTERS[random_int(0, strlen(self::CODE_CHARACTERS) - 1)];
+        }
+
+        return $code;
+    }
+
+    /** The number without its secret code, for books, reports and logs. A number that has none is returned as it is. */
+    public static function withoutCode(?string $number): string
+    {
+        return (string) preg_replace('/^(.+-\d{8}-(?:C?\d+|F\d+-\d+))-'.self::CODE.'$/', '$1', (string) $number);
+    }
+
     /**
      * The number as people read it: "DINV-STR-SMZOW9BT5O-20261116-C0001" shows as "D261116-C0001" (letter, YYMMDD,
      * sequence), like POS bills show "261116-0001". The stored number is unchanged; a number in another format is
@@ -139,7 +168,7 @@ class DocumentNumberService
     {
         $number = (string) $number;
 
-        return preg_match('/^[A-Z]+-.+-(\d{8})-(C?\d+|F\d+-\d+)$/', $number, $parts)
+        return preg_match('/^[A-Z]+-.+-(\d{8})-((?:C?\d+|F\d+-\d+)(?:-'.self::CODE.')?)$/', $number, $parts)
             ? $letter.substr($parts[1], 2).'-'.$parts[2] : $number;
     }
 
@@ -152,7 +181,7 @@ class DocumentNumberService
         $typed = trim($typed);
         $query->where(function ($q) use ($column, $typed, $letter) {
             $q->where($column, $typed);
-            if (preg_match('/^'.preg_quote($letter, '/').'(\d{6})-(C?\d+|F\d+-\d+)$/i', $typed, $parts)) {
+            if (preg_match('/^'.preg_quote($letter, '/').'(\d{6})-((?:C?\d+|F\d+-\d+)(?:-'.self::CODE.')?)$/i', $typed, $parts)) {
                 $q->orWhere($column, 'like', '%-20'.$parts[1].'-'.strtoupper($parts[2]));
             }
         });

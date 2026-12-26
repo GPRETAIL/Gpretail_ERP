@@ -25,6 +25,7 @@ use App\Models\PurchaseReturnItem;
 use App\Models\Settlement;
 use App\Models\StockOutward;
 use App\Models\SupplierPayment;
+use App\Services\Documents\DocumentNumberService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -469,10 +470,11 @@ class LedgerPoster
         }
         $store = (int) $voucher->store_id;
         $amount = (float) $voucher->original_amount;
+        $number = DocumentNumberService::withoutCode($voucher->number); // Whoever reads the books must not be able to spend it.
 
-        return ['store_id' => $store, 'no' => $voucher->number, 'reference' => $voucher->payment_reference,
+        return ['store_id' => $store, 'no' => $number, 'reference' => $voucher->payment_reference,
             'date' => $voucher->issued_on, 'created_by' => $voucher->created_by,
-            'narration' => 'Gift voucher '.$voucher->number.' sold ('.strtolower((string) $voucher->payment_mode).')',
+            'narration' => 'Gift voucher '.$number.' sold ('.strtolower((string) $voucher->payment_mode).')',
             'lines' => [[self::tender($store, (string) $voucher->payment_mode), $amount], [ChartOfAccounts::system($store, 'gift_voucher'), -$amount]]];
     }
 

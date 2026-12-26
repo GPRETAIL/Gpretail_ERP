@@ -307,6 +307,12 @@ class ChangeLogTest extends TestCase
         $gift('CRN-SHOP-20261226-8765', GiftCredit::CREDIT_NOTE)->delete();
         $this->assertSame('ends with 8765', $this->entry('gift_credits', 'deleted')->label);
 
+        // A number with a secret code is written without it.
+        $gift('GVC-SHOP-20261226-0005-K7M9QX', GiftCredit::GIFT_VOUCHER)->delete();
+        $this->assertSame('GVC-SHOP-20261226-0005', DB::table('audit_logs')->where('subject', 'gift_credits')->orderByDesc('id')->value('label'));
+        $this->assertStringNotContainsString('K7M9QX', DB::table('audit_logs')->get()->toJson());
+        DB::table('audit_logs')->where('label', 'GVC-SHOP-20261226-0005')->delete();
+
         // Cancelling a bill gives the voucher its money back, and the bill's copy names the voucher it was paid with.
         $gift('GVC-SHOP-20261226-9876', GiftCredit::GIFT_VOUCHER);
         $sale = $this->postJson('/api/pos-sales', ['checkoutKey' => (string) Str::uuid(), 'saleSaveAs' => 'paid_settled', 'cashAmount' => 0,

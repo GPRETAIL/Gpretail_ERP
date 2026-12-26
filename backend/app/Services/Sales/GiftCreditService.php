@@ -23,13 +23,15 @@ class GiftCreditService
     /** Number prefixes, so the same number is minted on the on-prem server and the cloud (DocumentNumberService). */
     public const PREFIX = [GiftCredit::GIFT_VOUCHER => 'GVC', GiftCredit::CREDIT_NOTE => 'CRN', GiftCredit::COUPON => 'CPN'];
 
-    /** The short form shown and typed at the till: CN261125-0001 for CRN-<store>-20261125-0001. */
+    /** The short form shown and typed at the till: CN261125-0001-K7M9QX for CRN-<store>-20261125-0001-K7M9QX. Numbers from before the secret code end at 0001. */
     public const LETTER = [GiftCredit::GIFT_VOUCHER => 'GV', GiftCredit::CREDIT_NOTE => 'CN', GiftCredit::COUPON => 'CP'];
 
     /** The payment mode written on the bill's payment row. */
     public const PAYMENT_MODE = [GiftCredit::GIFT_VOUCHER => 'GIFT_VOUCHER', GiftCredit::CREDIT_NOTE => 'CREDIT_NOTE', GiftCredit::COUPON => 'COUPON'];
 
     public const LABEL = [GiftCredit::GIFT_VOUCHER => 'gift voucher', GiftCredit::CREDIT_NOTE => 'credit note', GiftCredit::COUPON => 'coupon'];
+
+    private const NOT_FOUND = 'This code was not found. Type the whole number, with the letters and digits at the end.';
 
     /** How many credits one bill can use. */
     public const MAX_PER_BILL = 5;
@@ -42,7 +44,7 @@ class GiftCreditService
     public function issue(Request $request, int $storeId, string $kind, float $amount, array $attributes = []): GiftCredit
     {
         $date = $attributes['date'] ?? null;
-        $number = DocumentNumberService::resolve($request, $storeId, self::PREFIX[$kind], $date);
+        $number = DocumentNumberService::resolve($request, $storeId, self::PREFIX[$kind], $date, withCode: true);
         $issuedOn = CarbonImmutable::parse($date ?? now(config('app.business_timezone')))->toDateString();
         $expires = array_key_exists('expires_on', $attributes) ? $attributes['expires_on'] : $this->expiryDate($storeId, $kind, $issuedOn);
 
@@ -149,12 +151,13 @@ class GiftCreditService
             ->each(fn (GiftCredit $coupon) => $coupon->forceFill(['status' => 'CANCELLED', 'cancelled_at' => now(), 'cancel_reason' => 'The bill it came from was cancelled.'])->save());
     }
 
-    public function displayNumber(GiftCredit $credit): string
+    /** Reports leave the secret code out: they are read, printed and mailed by people who must not be able to spend it. */
+    public function displayNumber(GiftCredit $credit, bool $withCode = true): string
     {
-        return DocumentNumberService::short($credit->number, self::LETTER[$credit->kind] ?? 'GC');
+        return DocumentNumberService::short($withCode ? $credit->number : DocumentNumberService::withoutCode($credit->number), self::LETTER[$credit->kind] ?? 'GC');
     }
 
-    /** By the full number or the short form the till shows (CN261125-0001), in this store only. */
+    /** By the full number or the short form the till shows (CN261125-0001-K7M9QX), in this store only. */
     public function find(int $storeId, string $typed, bool $lock = false): ?GiftCredit
     {
         $typed = trim($typed);
@@ -201,7 +204,7 @@ class GiftCreditService
     {
         $credit = $this->find($storeId, $typed);
         if (! $credit) {
-            throw ValidationException::withMessages(['number' => 'This code was not found. Check the number and try again.']);
+            throw ValidationException::withMessages(['number' => self::NOT_FOUND]);
         }
         if ($message = $this->problem($credit, $billTotal)) {
             throw ValidationException::withMessages(['number' => $message]);
@@ -242,7 +245,7 @@ class GiftCreditService
         foreach ($requested as $index => $row) {
             $credit = $this->find($storeId, (string) ($row['number'] ?? ''), true);
             if (! $credit) {
-                throw ValidationException::withMessages(["vouchers.$index.number" => 'This code was not found. Check the number and try again.']);
+                throw ValidationException::withMessages(["vouchers.$index.number" => self::NOT_FOUND]);
             }
             if (isset($seen[$credit->id])) {
                 throw ValidationException::withMessages(["vouchers.$index.number" => 'The same code is on this bill twice.']);

@@ -85,7 +85,7 @@ export default function GiftCreditPanel({ billAmount, otherPaid = 0, value, onCh
       {due > 0 && (
         <Stack spacing={1}>
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { sm: "center" } }}>
-            <TextField size="small" label="Number" value={number} placeholder="For example CN261125-0001" sx={{ width: 240 }}
+            <TextField size="small" label="Number" value={number} placeholder="For example CN261125-0001-K7M9QX" sx={{ width: 270 }}
               onChange={(e) => { setNumber(e.target.value); setFound(null); setError(""); }}
               slotProps={{ htmlInput: { "aria-label": "Voucher, credit note or coupon number", maxLength: 80 } }}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void (found ? apply() : check()); } }} />

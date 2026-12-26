@@ -70,7 +70,7 @@ class GiftCouponTest extends TestCase
         $this->assertSame(now(config('app.business_timezone'))->addDays(30)->toDateString(), $coupon->expires_on->toDateString());
         $this->assertEquals(['number' => $coupon->number, 'display_number' => app(GiftCreditService::class)->displayNumber($coupon), 'amount' => 100, 'expires_on' => $coupon->expires_on->toDateString(), 'min_bill_amount' => 500],
             $bill['coupons_issued'][0]);
-        $this->assertMatchesRegularExpression('/^CP\d{6}-C?\d+$/', $bill['coupons_issued'][0]['display_number']);
+        $this->assertMatchesRegularExpression('/^CP\d{6}-C?\d+-[A-HJ-NP-Z2-9]{6}$/', $bill['coupons_issued'][0]['display_number']);
         $this->assertSame(0, DB::table('vouchers')->where('source_type', 'gift_voucher_sale')->count(), 'a coupon posts nothing until it is used');
     }
 

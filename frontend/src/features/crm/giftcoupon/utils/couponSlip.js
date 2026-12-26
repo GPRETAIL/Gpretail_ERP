@@ -51,7 +51,7 @@ ${store}
 <div style="font-size:13px;letter-spacing:2px;font-weight:700">COUPON</div>
 <div style="font-size:26px;font-weight:700;margin:6px 0">&#8377;${esc(money(coupon.amount))}</div>
 <div style="font-size:13px">Coupon no.</div>
-<div style="font-size:20px;font-weight:700;letter-spacing:1px">${esc(coupon.display_number)}</div>
+<div style="font-size:17px;font-weight:700;letter-spacing:1px;white-space:nowrap">${esc(coupon.display_number)}</div>
 ${buyer}
 </div>
 <div style="font-size:12px;font-weight:700">${valid}</div>

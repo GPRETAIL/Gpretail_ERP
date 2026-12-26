@@ -32,6 +32,7 @@ use App\Models\TransportEntry;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Services\Auth\LoginSessions;
+use App\Services\Documents\DocumentNumberService;
 use App\Services\Sales\GiftCreditService;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
@@ -49,7 +50,7 @@ use WeakMap;
  * Deletes, cancels and master changes are noticed by themselves (observe). An edit of a document is run through
  * edit(), and keep() is called where a document's lines are deleted before the document itself.
  * Passwords and PINs are never written, only that they changed. Bank account numbers, and the numbers a bill can be paid
- * with (gift voucher, credit note, coupon), are written with their last 4 characters only. No screen changes or removes an entry.
+ * with (gift voucher, credit note, coupon), are written with their last 4 characters only, or without their secret code. No screen changes or removes an entry.
  */
 class ChangeLog
 {
@@ -228,7 +229,7 @@ class ChangeLog
         [, $number, $amount] = self::DOCUMENTS[$document->getTable()];
         $record = ($copy['record'] ?? []) + $document->getRawOriginal();
         if ($document instanceof GiftCredit) {
-            $record[$number] = self::lastFour((string) $record[$number]);
+            $record[$number] = self::voucherNumber((string) $record[$number]);
             $copy = $copy ? [...$copy, 'record' => [...$copy['record'], $number => $record[$number]]] : null;
         }
         self::write($action, $document->getTable(), (int) $document->getKey(), (string) ($record[$number] ?? $record['purchase_no'] ?? ''), $changes, $copy,
@@ -255,7 +256,7 @@ class ChangeLog
             // A payment with a gift voucher, credit note or coupon has its number as the reference.
             foreach ($child === 'pos_payments' ? $lines[$title] : [] as $index => $payment) {
                 if (isset($payment['reference_no']) && in_array($payment['payment_mode'] ?? null, GiftCreditService::PAYMENT_MODE, true)) {
-                    $lines[$title][$index]['reference_no'] = self::lastFour((string) $payment['reference_no']);
+                    $lines[$title][$index]['reference_no'] = self::voucherNumber((string) $payment['reference_no']);
                 }
             }
         }
@@ -478,6 +479,14 @@ class ChangeLog
         }
 
         return self::lastFour($value);
+    }
+
+    /** A gift voucher, credit note or coupon number without its secret code. One from before the code shows its last 4 characters only. */
+    private static function voucherNumber(string $number): string
+    {
+        $open = DocumentNumberService::withoutCode($number);
+
+        return $open !== $number ? $open : self::lastFour($number);
     }
 
     private static function lastFour(string $value): string
