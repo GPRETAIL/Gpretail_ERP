@@ -1,9 +1,12 @@
 name: Build the Windows desktop app
 
-# Started by hand only: GitHub > Actions > this workflow > Run workflow. It builds a setup file to download and try.
+# Started by hand (GitHub > Actions > this workflow > Run workflow) or by a push to the branch desktop-build, which never
+# deploys. It builds a setup file to download and try.
 # It publishes nothing, needs no secret and never touches a server. The setup file is not signed yet.
 on:
   workflow_dispatch:
+  push:
+    branches: [desktop-build]
 
 permissions:
   contents: read

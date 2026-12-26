@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Vynerix for Windows counters"
 edition = "2021"
 rust-version = "1.92"
+# Takes the newest packages that this Rust version can build, not simply the newest ones.
+resolver = "3"
 publish = false
 
 [build-dependencies]
