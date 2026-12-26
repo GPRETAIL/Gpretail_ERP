@@ -7,11 +7,14 @@
     <link rel="stylesheet" href="start.css" />
     <script src="start.js" defer></script>
   </head>
-  <body>
+  <body class="starting">
     <main>
-      <header><img src="icon.png" alt="" width="44" height="44" /><h1>Vynerix</h1></header>
+      <header><img src="icon.svg" alt="" width="44" height="44" /><h1>Vynerix</h1></header>
 
-      <section id="opening" role="status"><p>Opening Vynerix...</p></section>
+      <section id="opening">
+        <div class="bar" aria-hidden="true"></div>
+        <p id="stage" role="status">Starting...</p>
+      </section>
 
       <section id="down" hidden>
         <h2>Vynerix cannot be reached</h2>

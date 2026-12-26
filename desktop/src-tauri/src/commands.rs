@@ -45,11 +45,19 @@ pub async fn connect(app: AppHandle, desktop: State<'_, Desktop>, address: Strin
 /// Opens the remembered address. `anyway` skips the check: a counter with offline billing can go on without the server.
 #[tauri::command]
 pub async fn open(app: AppHandle, desktop: State<'_, Desktop>, anyway: bool) -> Result<(), String> {
+    let opened = check_and_show(&app, &desktop, anyway).await;
+    if opened.is_err() {
+        let _ = shop::end_loading(&app);
+    }
+    opened
+}
+
+async fn check_and_show(app: &AppHandle, desktop: &Desktop, anyway: bool) -> Result<(), String> {
     let shop = desktop.shop().ok_or("Enter the address your shop uses for Vynerix.")?;
     if !anyway {
         server::check(&desktop.clients, &shop).await?;
     }
-    show(&app, &desktop, &shop)
+    show(app, desktop, &shop)
 }
 
 #[tauri::command]
@@ -71,9 +79,5 @@ pub async fn options(app: AppHandle, desktop: State<'_, Desktop>, start_with_win
 fn show(app: &AppHandle, desktop: &Desktop, shop: &Url) -> Result<(), String> {
     desktop.change(|settings| settings.address = Some(address::text(shop)))?;
     desktop.connector.trust(shop).map_err(|error| format!("The print settings could not be saved: {error}"))?;
-    shop::open(app, shop, desktop.settings().full_screen).map_err(|error| format!("The window did not open: {error}"))?;
-    if let Some(start) = app.get_webview_window(shop::START) {
-        let _ = start.close();
-    }
-    Ok(())
+    shop::open(app, shop, desktop.settings().full_screen).map_err(|error| format!("The window did not open: {error}"))
 }

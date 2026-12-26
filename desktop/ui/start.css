@@ -13,6 +13,24 @@ label { display: block; margin-bottom: 6px; }
 .check { display: flex; align-items: center; gap: 8px; }
 .check input { width: 18px; height: 18px; accent-color: #4f46e5; }
 input[type="text"] { width: 100%; font: inherit; padding: 9px 11px; margin-bottom: 8px; border: 1px solid #94a3b8; border-radius: 8px; }
+
+/* Nothing is drawn until the page knows what to show. The window has the right colour by then (shop.rs, open_start). */
+html:has(body.starting) { background: transparent; }
+.starting main { visibility: hidden; }
+
+/* The loading screen: a small window without a title bar (src-tauri/src/shop.rs, open_start). */
+body.loading { min-height: 100vh; background: linear-gradient(135deg, #1e1b4b, #3730a3); color: #fff; cursor: default; user-select: none; }
+.loading main { min-height: 100vh; max-width: none; padding: 0 40px; display: flex; flex-direction: column; justify-content: center; }
+.loading header { gap: 16px; margin-bottom: 36px; }
+.loading header img { width: 56px; height: 56px; border-radius: 13px; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.25), 0 8px 24px rgb(0 0 0 / 0.3); }
+.loading h1 { font-size: 30px; font-weight: 600; }
+.loading #stage { margin: 14px 0 0; font-size: 14px; color: #e0e7ff; overflow-wrap: anywhere; }
+.loading footer { position: fixed; right: 20px; bottom: 14px; color: #c7d2fe; }
+.bar { height: 3px; border-radius: 2px; overflow: hidden; background: rgb(255 255 255 / 0.2); }
+.bar::before { content: ""; display: block; width: 35%; height: 100%; border-radius: 2px; background: #fff; animation: slide 1.4s ease-in-out infinite; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) { .bar::before { width: 100%; animation: pulse 2s ease-in-out infinite; } @keyframes pulse { 50% { opacity: 0.4; } } }
+
 .note { color: #475569; font-size: 13px; }
 .warn { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 8px 10px; color: #78350f; }
 .error { color: #b91c1c; }

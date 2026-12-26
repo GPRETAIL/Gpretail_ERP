@@ -3,9 +3,8 @@
 Vynerix opens in three ways: in a browser, as an installed web app, and in the Windows desktop app. All three show the
 same screens and use the same server. Each shop picks what suits each PC.
 
-**State on 25 December 2026: written, not built.** The PC it was written on has no Rust, so the Windows program has never
-been compiled or run. The start page, the changes in the web app and the changes in the print connector were tested. Do
-not promise a shop a date before [the first build](#build-it) and [a pilot counter](#test-a-pilot-counter).
+**State on 26 December 2026: built, not yet used on a counter.** GitHub built version 0.1.0. It was installed on one PC, where
+signing in and staying signed in work. Do not promise a shop a date before [a pilot counter](#test-a-pilot-counter).
 
 ## Which one for which PC
 
@@ -53,11 +52,12 @@ uninstaller can offer to delete the app's data. **That deletes unsent bills too.
 | Step | State |
 |---|---|
 | Start page: asks for the address, checks it, says when the shop cannot be reached, tries again | Written. The page was tested in Edge with a stand-in for the Windows program |
-| Shop window, links, permissions, icon beside the clock, one copy at a time | Written, not compiled |
-| Print connector inside the app | Connector changes tested. The part that starts it is written, not compiled |
+| Shop window, links, permissions, icon beside the clock, one copy at a time | Built. Opening the shop was tried on one PC, the rest is not tried |
+| Loading screen while the shop opens (from 0.1.1) | The page was tested in Edge. Not tried in the app |
+| Print connector inside the app | Connector changes tested. The part that starts it is built, not tried |
 | Web app knows it runs in the desktop app | Done and tested |
-| Start with Windows, full screen | Written, not compiled |
-| First build, then a pilot on one counter | To do |
+| Start with Windows, full screen | Built, not tried |
+| A pilot on one counter | To do |
 | Updates by the app itself | Planned below, not built |
 | Full screen locked with a PIN | Planned below, not built |
 | Opening the cash drawer | Planned below, not built |

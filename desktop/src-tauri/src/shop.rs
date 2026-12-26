@@ -4,27 +4,57 @@ use crate::{
     address::{self, Place},
     Desktop,
 };
-use std::thread;
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    thread,
+    time::Duration,
+};
 use tauri::{
-    webview::{NewWindowResponse, PermissionKind, PermissionResponse, WebviewWindowBuilder},
-    AppHandle, Manager, WebviewUrl, WebviewWindow,
+    webview::{NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse, WebviewWindowBuilder},
+    window::Color,
+    AppHandle, LogicalSize, Manager, WebviewUrl, WebviewWindow,
 };
 use url::Url;
 
 pub const START: &str = "start";
 pub const SHOP: &str = "shop";
 
+/// How long the loading screen waits for the shop's page before the shop window shows anyway.
+const LONGEST_WAIT: Duration = Duration::from_secs(20);
+
 /// The app's own page. It is the only page that can call the app (capabilities/start-page.json).
 pub fn open_start(app: &AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(START) {
         return bring_forward(&window);
     }
+    // With an address the page starts as a small loading screen without a title bar (ui/start.css, body.loading).
+    let loading = app.state::<Desktop>().shop().is_some() && app.get_webview_window(SHOP).is_none();
+    let (width, height) = if loading { (480.0, 300.0) } else { (560.0, 680.0) };
     WebviewWindowBuilder::new(app, START, WebviewUrl::App("index.html".into()))
         .title("Vynerix")
-        .inner_size(560.0, 680.0)
+        .inner_size(width, height)
+        .decorations(!loading)
+        .resizable(!loading)
+        // Shown until the page has drawn, so the loading screen does not start with a white flash.
+        .background_color(if loading { Color(30, 27, 75, 255) } else { Color(248, 250, 252, 255) })
         .center()
         .build()?;
     Ok(())
+}
+
+/// Turns the loading screen into a normal window, for "cannot be reached" and the settings.
+pub fn end_loading(app: &AppHandle) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window(START) else { return Ok(()) };
+    if window.is_decorated()? {
+        return Ok(());
+    }
+    window.set_decorations(true)?;
+    window.set_resizable(true)?;
+    window.set_size(LogicalSize::new(560.0, 680.0))?;
+    window.center()
 }
 
 /// Opens the shop's website. A window that is already open keeps its page, unless the address changed.
@@ -33,15 +63,24 @@ pub fn open(app: &AppHandle, shop: &Url, full_screen: bool) -> tauri::Result<()>
         if window.url()?.origin() != shop.origin() {
             window.navigate(shop.clone())?;
         }
-        return bring_forward(&window);
+        bring_forward(&window)?;
+        return close_start(app);
     }
 
     let (links, popups) = (app.clone(), app.clone());
+    let shown = Arc::new(AtomicBool::new(false));
+    let loaded = shown.clone();
     WebviewWindowBuilder::new(app, SHOP, WebviewUrl::External(shop.clone()))
         .title("Vynerix")
         .inner_size(1280.0, 800.0)
-        .maximized(true)
-        .fullscreen(full_screen)
+        // Hidden until its first page has loaded, so nobody looks at an empty window. Maximizing here would show it.
+        .visible(false)
+        .center()
+        .on_page_load(move |window, page| {
+            if matches!(page.event(), PageLoadEvent::Finished) {
+                report(reveal(&window, full_screen, &loaded));
+            }
+        })
         .user_agent(&user_agent(&tauri::webview_version().unwrap_or_default(), env!("CARGO_PKG_VERSION")))
         // Ctrl + and Ctrl - as in a browser, and files dropped on a page reach the page (AI Purchase Invoice).
         .zoom_hotkeys_enabled(true)
@@ -52,7 +91,42 @@ pub fn open(app: &AppHandle, shop: &Url, full_screen: bool) -> tauri::Result<()>
         .on_permission_request(|_, kind| permission(kind))
         // No on_download: with one, Windows' own download list no longer shows.
         .build()?;
+
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(LONGEST_WAIT);
+        if let Some(window) = app.get_webview_window(SHOP) {
+            report(reveal(&window, full_screen, &shown));
+        }
+    });
     Ok(())
+}
+
+/// Shows the shop window and closes the loading screen, once.
+fn reveal(window: &WebviewWindow, full_screen: bool, shown: &AtomicBool) -> tauri::Result<()> {
+    if shown.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    window.maximize()?;
+    if full_screen {
+        window.set_fullscreen(true)?;
+    }
+    window.show()?;
+    window.set_focus()?;
+    close_start(window.app_handle())
+}
+
+fn close_start(app: &AppHandle) -> tauri::Result<()> {
+    match app.get_webview_window(START) {
+        Some(start) => start.close(),
+        None => Ok(()),
+    }
+}
+
+fn report(result: tauri::Result<()>) {
+    if let Err(error) = result {
+        eprintln!("Vynerix: {error}");
+    }
 }
 
 pub fn bring_forward(window: &WebviewWindow) -> tauri::Result<()> {

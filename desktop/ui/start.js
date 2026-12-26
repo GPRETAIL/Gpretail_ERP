@@ -2,6 +2,7 @@
 // this PC's options. Only this page can call the app (src-tauri/capabilities/start-page.json).
 const { invoke } = window.__TAURI__.core;
 const RETRY_MS = 15000;
+const SLOW_MS = 5000;
 
 // The keys are connector::State in src-tauri/src/connector.rs.
 const PRINTING = {
@@ -16,9 +17,21 @@ const byId = (id) => document.getElementById(id);
 const words = (error) => (typeof error === "string" ? error : error?.message || "Something went wrong. Try again.");
 let status = null;
 let timer = null;
+let slow = null;
 
 function show(view) {
   for (const id of ["opening", "down", "settings"]) byId(id).hidden = id !== view;
+  document.body.classList.remove("starting");
+  document.body.classList.toggle("loading", view === "opening");
+  if (view !== "opening") clearTimeout(slow);
+}
+
+/** The loading screen and what is happening now. */
+function loading(stage) {
+  show("opening");
+  byId("stage").textContent = stage;
+  clearTimeout(slow);
+  slow = setTimeout(() => { byId("stage").textContent = `${stage} This is taking longer than usual.`; }, SLOW_MS);
 }
 
 function showSettings() {
@@ -33,12 +46,13 @@ function showSettings() {
   else byId("address").focus();
 }
 
-/** Opens the shop's website; the app then closes this page. */
+/** Opens the shop's website. This page stays until the website has loaded; the app then closes it. */
 async function openShop(anyway) {
   clearTimeout(timer);
   byId("retry").disabled = true;
   try {
     await invoke("open", { anyway });
+    loading("Loading your shop...");
   } catch (error) {
     if (!byId("settings").hidden) return; // the person went to Settings while this was trying
     byId("down-reason").textContent = words(error);
@@ -58,6 +72,7 @@ async function connect(event) {
   button.textContent = "Checking...";
   try {
     await invoke("connect", { address: byId("address").value });
+    loading("Loading your shop...");
   } catch (error) {
     byId("address-error").textContent = words(error);
     byId("address").focus();
@@ -80,7 +95,7 @@ async function saveOptions(event) {
 
 async function readStatus() {
   status = await invoke("status");
-  byId("version").textContent = `Vynerix desktop app ${status.version}`;
+  byId("version").textContent = `Version ${status.version}`;
   byId("start-with-windows").checked = status.startWithWindows;
   byId("full-screen").checked = status.fullScreen;
 }
@@ -100,8 +115,12 @@ readStatus()
   .then(() => {
     // Opened from the icon beside the clock while the shop is open, or on the first start: show the settings.
     if (status.shopOpen || !status.address) showSettings();
-    else openShop(false);
+    else {
+      loading(`Connecting to ${status.address.replace(/^https?:\/\//, "")}...`);
+      openShop(false);
+    }
   })
   .catch((error) => {
-    byId("opening").textContent = words(error);
+    loading(words(error));
+    clearTimeout(slow);
   });
