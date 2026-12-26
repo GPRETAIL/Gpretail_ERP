@@ -1554,6 +1554,7 @@ const DirectPurchaseEntry = () => {
   const [taxChargeTypeDialog, setTaxChargeTypeDialog] = useState({ open: false, lineId: null, value: "" });
   const [invoiceMismatchConfirm, setInvoiceMismatchConfirm] = useState({ open: false, difference: 0 });
   const [editInsertIndex, setEditInsertIndex] = useState(null);
+  const productFieldRef = useRef(null);
   const [jumpSizeViewDialog, setJumpSizeViewDialog] = useState({ open: false, rows: [] });
 
   // Left panel form
@@ -2096,6 +2097,14 @@ const DirectPurchaseEntry = () => {
     setCurrentItem((prev) => ({ ...prev, size: val, jumpSizes: [] }));
   };
 
+  // Ready for the next item: the cursor goes back to Product with its list open. After a moment, because the Enter key
+  // that added the item also moves the cursor to the next box, and the size window has to close first.
+  const openProductList = () => setTimeout(() => {
+    const trigger = productFieldRef.current?.querySelector("[data-searchable-select-trigger='true']");
+    trigger?.focus();
+    trigger?.click();
+  }, 50);
+
   const commitItemRows = (rowsToAdd) => {
     const enteredCost = currentCostWithTax ? round2(currentItem.cost) : null;
     const normalizedRows = (Array.isArray(rowsToAdd) ? rowsToAdd : [rowsToAdd]).map((row) => ({ ...row, enteredCost }));
@@ -2112,6 +2121,7 @@ const DirectPurchaseEntry = () => {
 
     setCurrentItem(createDefaultItem(items.length + normalizedRows.length + 1));
     setEditInsertIndex(null);
+    openProductList();
   };
 
   const handleAddItem = () => {
@@ -3069,7 +3079,7 @@ const DirectPurchaseEntry = () => {
                   <Box sx={{ width: 48 }}>
                     <TextField type="text" value={currentItem.sNo} slotProps={{ input: { readOnly: true } }} size="small" fullWidth sx={[muiFieldSx, { "& .MuiInputBase-input": { textAlign: "center" } }]} />
                   </Box>
-                  <Box sx={{ width: 128 }}>
+                  <Box ref={productFieldRef} sx={{ width: 128 }}>
                     <AsyncSearchSelect name="productId" value={currentItem.productId} onChange={handleItemFieldChange} options={products} onAsyncSearch={handleAsyncProductSearch} placeholder="Product..." searchPlaceholder="Search product..." />
                   </Box>
                   <Box sx={{ width: 96 }}>
@@ -3288,9 +3298,11 @@ const DirectPurchaseEntry = () => {
               </Stack>
 
               {/* Item Rows */}
-              <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", scrollbarGutter: "stable" }}>
+              <Box sx={{ flex: 1, minHeight: 0, ...(filteredItems.length ? {} : { display: "flex" }), overflowY: "auto", scrollbarGutter: "stable" }}>
                 {filteredItems.length === 0 ? (
-                  <Box sx={{ display: "flex", height: "100%", alignItems: "center", justifyContent: "center", py: 8, textAlign: "center", color: "text.disabled", fontSize: 12.25 }}>No items added yet.</Box>
+                  <Box sx={{ m: "auto", px: 2, py: 4, textAlign: "center", color: "text.secondary", fontSize: "clamp(16px, 1.2vw, 28px)" }}>
+                    {items.length ? "No items match your search." : "No items added yet."}
+                  </Box>
                 ) : (
                   filteredItems.map((item) => (
                     <Stack key={item.id} direction="row" sx={{ fontSize: TYPE.small, borderBottom: 1, borderColor: "divider", "&:hover": { bgcolor: "action.hover" }, color: "text.primary" }}>
