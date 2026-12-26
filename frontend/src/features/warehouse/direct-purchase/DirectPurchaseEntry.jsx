@@ -43,6 +43,16 @@ const taxListRowSx = {
   overflowWrap: "anywhere",
 };
 
+const totalText = (value) => Number(value || 0).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
+/** One figure of the totals bar: small label above, value below. */
+const TotalFigure = ({ label, value, color = "error.main" }) => (
+  <Box sx={{ whiteSpace: "nowrap", lineHeight: 1.35 }}>
+    <Box component="span" sx={{ display: "block", fontSize: 11, fontWeight: 600, color: "text.secondary" }}>{label}</Box>{" "}
+    <Box component="span" sx={{ display: "block", fontSize: 13.5, fontWeight: 700, color, fontVariantNumeric: "tabular-nums" }}>{value}</Box>
+  </Box>
+);
+
 // The item line is one row under its headings on a wide window. Narrower (a tablet, a phone) the fields wrap and each
 // one carries its own heading.
 const itemHeadingSx = { fontSize: 12.25, fontWeight: 600, color: "error.dark" };
@@ -3386,40 +3396,39 @@ const DirectPurchaseEntry = () => {
             </Stack>
           </Stack>
 
-          {/* Bottom Totals Bar */}
-          <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", px: 3, py: 1.5, bgcolor: "background.paper", borderTop: 1, borderColor: "divider", fontSize: 12.25, fontWeight: 700 }}>
-            <Typography sx={{ color: "text.primary", fontSize: 14 }}>TOTAL</Typography>
-            <Stack direction="row" sx={{ alignItems: "center", whiteSpace: "nowrap", flexWrap: "wrap", columnGap: 3, rowGap: 0.5 }}>
-              <Box component="span" sx={{ color: "text.primary" }}>Qty <Box component="span" sx={{ color: "error.main", ml: 0.5 }}>{itemTotals.qty}</Box></Box>
-              <Box component="span" sx={{ color: "text.primary" }}>Gross <Box component="span" sx={{ color: "error.main", ml: 0.5 }}>{itemTotals.gross.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}</Box></Box>
-              <Box component="span" sx={{ color: "text.primary" }}>Discount <Box component="span" sx={{ color: "error.main", ml: 0.5 }}>{itemTotals.discount.toFixed(2)}</Box></Box>
-              <Box component="span" sx={{ color: "text.primary" }}>Tax <Box component="span" sx={{ color: "error.main", ml: 0.5 }}>{itemTotals.tax.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}</Box></Box>
-              <Box component="span" sx={{ color: "text.primary" }}>Net <Box component="span" sx={{ color: "primary.main", fontSize: 14, ml: 0.5 }}>{itemTotals.net.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}</Box></Box>
+          {/* Bottom Totals Bar: every figure sits under its own label, so the line stays even at any width */}
+          <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", columnGap: 2, rowGap: 1, px: { xs: 1.5, xl: 2 }, py: 1, bgcolor: "background.paper", borderTop: 1, borderColor: "divider" }}>
+            <Stack direction="row" sx={{ alignItems: "center", flexWrap: "wrap", columnGap: 2, rowGap: 0.75, minWidth: 0 }}>
+              <TotalFigure label="Qty" value={itemTotals.qty} />
+              <TotalFigure label="Gross" value={totalText(itemTotals.gross)} />
+              <TotalFigure label="Discount" value={totalText(itemTotals.discount)} />
+              <TotalFigure label="Tax" value={totalText(itemTotals.tax)} />
+              <TotalFigure label="Net" value={totalText(itemTotals.net)} color="primary.main" />
               {(() => {
                 // The supplier's bill against the items at cost with purchase tax (no margin), so the invoice can be checked before saving.
                 const atCost = round2(itemTotals.billValue);
                 const bill = round2(invoiceSummary.total);
                 const gap = round2(bill - atCost);
                 const matches = Math.abs(gap) <= 0.009;
-                const fmt = (value) => value.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
                 // Below the bill usually means a product line is still missing; above it means extra or wrong rows.
-                const status = matches ? "Matches" : gap > 0 ? `${fmt(gap)} still to add` : `Over by ${fmt(-gap)}`;
+                const status = matches ? "Matches" : gap > 0 ? `${totalText(gap)} still to add` : `Over by ${totalText(-gap)}`;
                 return (
-                  <Box component="span" data-testid="bill-check" sx={{ color: "text.primary", whiteSpace: "nowrap", borderLeft: 1, borderColor: "divider", pl: 1.5 }}>
-                    Bill <Box component="span" sx={{ color: "primary.main", fontSize: 14, ml: 0.5 }}>{fmt(bill)}</Box>
-                    <Box component="span" sx={{ ml: 1, color: matches ? "success.main" : gap > 0 ? "warning.main" : "error.main" }}>{status}</Box>
-                  </Box>
+                  <Stack direction="row" data-testid="bill-check" sx={{ alignItems: "center", flexWrap: "wrap", columnGap: 2, rowGap: 0.75, borderLeft: { xs: 0, sm: 1 }, borderColor: { sm: "divider" }, pl: { xs: 0, sm: 2 } }}>
+                    <TotalFigure label="Bill" value={totalText(bill)} color="primary.main" />
+                    <TotalFigure label="Items at cost + tax" value={totalText(atCost)} color="text.primary" />
+                    <TotalFigure label="Bill check" value={status} color={matches ? "success.main" : gap > 0 ? "warning.main" : "error.main"} />
+                  </Stack>
                 );
               })()}
             </Stack>
-            <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexShrink: 0, ml: "auto" }}>
               <TextField
                 select
                 name="invoiceWorkflowStatus"
                 value={form.invoiceWorkflowStatus}
                 onChange={handleFormChange}
                 size="small"
-                sx={[muiFieldSx, { minWidth: 220 }]}
+                sx={[muiFieldSx, { minWidth: 176 }]}
               >
                 {WORKFLOW_STATUS_OPTIONS.map((option) => (
                   <MenuItem key={option.value} value={option.value}>
