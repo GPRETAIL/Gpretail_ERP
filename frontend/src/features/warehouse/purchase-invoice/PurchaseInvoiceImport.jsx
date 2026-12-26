@@ -40,7 +40,7 @@ import PhoneUploadDialog from "./components/PhoneUploadDialog";
 import InfoHint from "@/shared/components/InfoHint";
 import BillPhotos from "@/shared/components/BillPhotos";
 import EngineSettingsDialog from "./components/EngineSettingsDialog";
-import { MAX_BILL_PHOTOS, compareWithBill, lineAmounts, repeatedNames, taxIdFor, withMargin } from "@/shared/utils/invoiceLines";
+import { MAX_BILL_PHOTOS, compareWithBill, lineAmounts, repeatedNames, taxIdFor, taxRateOptions, taxesFor, withMargin } from "@/shared/utils/invoiceLines";
 import { shrinkPhoto } from "@/shared/utils/shrinkPhoto";
 import { ENGINES } from "./utils/engines";
 import { SAMPLE_PHOTO, SAMPLE_READING } from "./utils/sampleInvoice";
@@ -689,7 +689,7 @@ export default function PurchaseInvoiceImport() {
   );
   const lineSx = (item) => (item.check ? { bgcolor: (t) => alpha(t.palette.warning.main, 0.08) } : {});
 
-  const NUMBER_LABELS = { quantity: "Qty", rate: "Rate", tax_percent: "Tax %", selling_price: "Selling price", mrp: "MRP" };
+  const NUMBER_LABELS = { quantity: "Qty", rate: "Rate", selling_price: "Selling price", mrp: "MRP" };
   const renderNumber = (item, index, field, label) => (
     <TextField
       type="number"
@@ -702,6 +702,32 @@ export default function PurchaseInvoiceImport() {
       sx={fieldSx}
     />
   );
+
+  // The purchase tax rates of Master > Tax. A rate read from the bill that is not there stays, marked, so it is never changed unseen.
+  const taxRates = taxRateOptions(taxes);
+  const salesTaxes = taxesFor(taxes, "sales");
+  const renderTax = (item, index, label) => {
+    const rate = Number(item.tax_percent || 0);
+    const known = taxRates.some((option) => option.rate === rate);
+    return (
+      <TextField
+        select
+        size="small"
+        fullWidth
+        label={label}
+        value={rate}
+        error={!known}
+        helperText={known ? undefined : "Not in Master > Tax"}
+        onChange={(e) => updateItem(index, "tax_percent", Number(e.target.value))}
+        slotProps={{ select: { renderValue: (value) => `${value}%`, SelectDisplayProps: { "aria-label": `Line ${index + 1} Tax %` } } }}
+        sx={fieldSx}
+      >
+        {(known ? taxRates : [...taxRates, { rate, name: "Not in Master > Tax" }]).map((option) => (
+          <MenuItem key={option.rate} value={option.rate}>{option.rate}%{option.name ? ` (${option.name})` : ""}</MenuItem>
+        ))}
+      </TextField>
+    );
+  };
 
   const renderProduct = (item, index) => {
     const priceChanges = !item.is_new_product && item.product_id && item.current_selling !== null
@@ -782,7 +808,7 @@ export default function PurchaseInvoiceImport() {
                   <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>
                 ))}
               </TextField>
-              {taxes.length > 0 && (
+              {salesTaxes.length > 0 && (
                 <TextField
                   select
                   label="GST when sold"
@@ -791,7 +817,7 @@ export default function PurchaseInvoiceImport() {
                   onChange={(e) => updateNewProductField(index, "tax_id", e.target.value)}
                   sx={fieldSx}
                 >
-                  {taxes.map((t) => (
+                  {salesTaxes.map((t) => (
                     <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>
                   ))}
                 </TextField>
@@ -1849,7 +1875,7 @@ export default function PurchaseInvoiceImport() {
                                 gridTemplateColumns: { xs: "repeat(3, minmax(0, 1fr))", sm: "repeat(6, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))" } }}>
                                 {renderNumber(item, index, "quantity", "Qty")}
                                 {renderNumber(item, index, "rate", "Rate ₹")}
-                                {renderNumber(item, index, "tax_percent", "Tax %")}
+                                {renderTax(item, index, "Tax %")}
                                 {renderNumber(item, index, "selling_price", "Selling ₹")}
                                 {renderNumber(item, index, "mrp", "MRP ₹")}
                                 <Box sx={{ alignSelf: "center" }}>
@@ -1871,7 +1897,7 @@ export default function PurchaseInvoiceImport() {
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 190 }}>Description (OCR)</TableCell>
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 92, width: 92 }}>Qty</TableCell>
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 112, width: 112 }}>Rate (₹)</TableCell>
-                              <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 84, width: 84 }}>Tax %</TableCell>
+                              <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 100, width: 100 }}>Tax %</TableCell>
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 112, width: 112 }}>Selling (₹)</TableCell>
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, minWidth: 112, width: 112 }}>MRP (₹)</TableCell>
                               <TableCell sx={{ fontSize: TYPE.small, fontWeight: 700, width: 96 }}>Total (₹)</TableCell>
@@ -1886,7 +1912,7 @@ export default function PurchaseInvoiceImport() {
                                 <TableCell>{renderDescription(item, index)}</TableCell>
                                 <TableCell sx={{ px: 0.75, "& input": { px: 1 } }}>{renderNumber(item, index, "quantity")}</TableCell>
                                 <TableCell sx={{ px: 0.75, "& input": { px: 1 } }}>{renderNumber(item, index, "rate")}</TableCell>
-                                <TableCell sx={{ px: 0.75, "& input": { px: 1 } }}>{renderNumber(item, index, "tax_percent")}</TableCell>
+                                <TableCell sx={{ px: 0.75, "& input": { px: 1 } }}>{renderTax(item, index)}</TableCell>
                                 <TableCell sx={{ px: 0.75, "& input": { px: 1 } }}>{renderNumber(item, index, "selling_price")}</TableCell>
                                 <TableCell sx={{ px: 0.75, "& input": { px: 1 } }}>{renderNumber(item, index, "mrp")}</TableCell>
                                 <TableCell sx={{ fontSize: 12, fontWeight: 600 }}>{money(item.amount)}</TableCell>

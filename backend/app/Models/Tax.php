@@ -72,6 +72,20 @@ class Tax extends Model
         return $band ? (float) ($band['taxPercentage'] ?? 0) : (float) $this->rate;
     }
 
+    /** This store's purchase tax with the GST rate on a supplier's bill (or a price band with it), if it has one. */
+    public static function purchaseIdFor(float $percent): ?int
+    {
+        if ($percent <= 0) {
+            return null;
+        }
+        $taxes = static::where('is_purchase_tax', true)->where('is_active', true)->orderBy('id')->get();
+        $match = $taxes->first(fn (self $tax) => (float) $tax->rate === $percent)
+            ?? $taxes->first(fn (self $tax) => strtoupper((string) $tax->type) === 'RGST'
+                && collect($tax->extra_fields['rangedtable'] ?? [])->contains(fn ($band) => is_array($band) && (float) ($band['taxPercentage'] ?? 0) === $percent));
+
+        return $match?->id;
+    }
+
     /** @return HasMany<TaxSlab, $this> */
     public function slabs(): HasMany
     {

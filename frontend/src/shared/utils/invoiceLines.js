@@ -15,9 +15,37 @@ export const lineAmounts = ({ quantity, rate, discount, tax_percent: percent }) 
   return { tax_amount: tax, amount: toPaise(net + tax) };
 };
 
-/** The store's tax with this GST rate; its first one when the bill shows no GST or a rate the store does not have. */
-export const taxIdFor = (percent, taxes) =>
-  (Number(percent) > 0 ? taxes.find((tax) => Number(tax.rate ?? tax.percentage ?? -1) === Number(percent)) : null)?.id || taxes[0]?.id || "";
+/** The taxes ticked for "purchase" or "sales" in Master > Tax and still in use; all of them when none is ticked. */
+export const taxesFor = (taxes, use) => {
+  const inUse = taxes.filter((tax) => !tax.is_disabled);
+  const ticked = inUse.filter((tax) => tax[`is_${use}_tax`]);
+  return ticked.length ? ticked : inUse;
+};
+
+/** The rates a tax can charge: its own, or one for each price band of a Ranged GST. */
+const ratesOf = (tax) => {
+  const own = Number(tax.rate ?? tax.percentage ?? 0);
+  const bands = String(tax.type || "").toUpperCase() === "RGST" ? tax.extra_fields?.rangedtable : null;
+  const banded = (Array.isArray(bands) ? bands : []).map((band) => Number(band?.taxPercentage || 0)).filter((rate) => rate > 0);
+  return banded.length ? banded : [own];
+};
+
+/** The GST rates a purchase can have, lowest first, with the names of the store's purchase taxes that have them. 0 is always there. */
+export const taxRateOptions = (taxes) => {
+  const names = new Map([[0, []]]);
+  taxesFor(taxes, "purchase").forEach((tax) => new Set(ratesOf(tax)).forEach((rate) => {
+    names.set(rate, [...(names.get(rate) || []), tax.name].filter(Boolean));
+  }));
+  return [...names].sort(([a], [b]) => a - b).map(([rate, of]) => ({ rate, name: of.join(", ") || (rate ? "" : "No GST") }));
+};
+
+/** The sales tax of a new product: the store's one with this GST rate; its first one when the bill shows no GST or a rate the store does not have. */
+export const taxIdFor = (percent, all) => {
+  const taxes = taxesFor(all, "sales");
+  const rate = Number(percent);
+  const own = rate > 0 && (taxes.find((tax) => Number(tax.rate ?? tax.percentage ?? -1) === rate) || taxes.find((tax) => ratesOf(tax).includes(rate)));
+  return own?.id || taxes[0]?.id || "";
+};
 
 /** What the lines come to beside the bill's own total. gap > 0: the bill shows more than the lines. */
 export const compareWithBill = (lines, invoice) => {

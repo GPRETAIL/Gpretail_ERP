@@ -441,7 +441,9 @@ class InvoiceAiController extends Controller
                             // Without a choice, this store's first category and tax (models are store-scoped).
                             'category_id' => ($newProd['category_id'] ?? null) ?: Category::orderBy('id')->value('id'),
                             'brand_id' => $newProd['brand_id'] ?? null,
-                            'tax_id' => ($newProd['tax_id'] ?? null) ?: Tax::orderBy('id')->value('id'),
+                            'tax_id' => ($newProd['tax_id'] ?? null) ?: Tax::orderByDesc('is_sales_tax')->orderBy('id')->value('id'),
+                            // The bill's own GST, which can be another tax than the one it is sold with.
+                            'purchase_tax_id' => Tax::purchaseIdFor((float) ($item['tax_percent'] ?? 0)),
                             'unit' => $newProd['unit'] ?? $item['unit'] ?? 'Pcs',
                             'hsn_code' => $newProd['hsn_code'] ?? $item['hsn'] ?? null,
                             'cost_price' => $pRate,
@@ -469,7 +471,7 @@ class InvoiceAiController extends Controller
                         'variant_id' => $variantId,
                         'quantity' => $qty,
                         'rate' => $rate,
-                        'tax_id' => $item['tax_id'] ?? $product->tax_id ?? null,
+                        'tax_id' => $item['tax_id'] ?? $product->purchase_tax_id ?? $product->tax_id ?? null,
                         'tax_amount' => $taxAmt,
                         'discount' => $disc,
                         'total' => $total,
@@ -504,7 +506,7 @@ class InvoiceAiController extends Controller
                         'item' => $invItem,
                         'discount' => $disc,
                         'tax_percent' => (float) ($item['tax_percent'] ?? 0),
-                        'tax_id' => ((int) ($item['tax_id'] ?? $product->tax_id)) ?: null,
+                        'tax_id' => ((int) ($item['tax_id'] ?? $product->purchase_tax_id ?? $product->tax_id)) ?: null,
                         'size' => ($item['size'] ?? null) ?: null,
                         'design_no' => ($item['design_no'] ?? null) ?: null,
                         'quantity' => $qty,

@@ -116,6 +116,20 @@ class InvoiceAiPurchaseFlowTest extends TestCase
         $this->assertSame($entries->pluck('id')->all(), Barcode::orderBy('id')->pluck('inventory_entry_id')->all());
     }
 
+    public function test_a_new_product_keeps_the_bills_purchase_tax_beside_its_sales_tax(): void
+    {
+        $sales = Tax::create(['name' => 'Sales GST', 'rate' => 5, 'store_id' => $this->store->id, 'is_sales_tax' => true, 'is_purchase_tax' => false]);
+        $purchase = Tax::create(['name' => 'Purchase GST', 'rate' => 5, 'store_id' => $this->store->id, 'is_sales_tax' => false, 'is_purchase_tax' => true]);
+        $line = ['is_new_product' => true, 'quantity' => 1, 'rate' => 100, 'selling_price' => 150, 'mrp' => 180];
+        $this->save(['items' => [
+            ['description' => 'Steel Bowl', 'tax_percent' => 5, 'tax_amount' => 5, 'new_product_data' => ['name' => 'Steel Bowl', 'tax_id' => $sales->id]] + $line,
+            ['description' => 'Steel Plate', 'new_product_data' => ['name' => 'Steel Plate', 'tax_id' => $sales->id]] + $line,
+        ]])->assertCreated();
+        $product = Product::where('name', 'Steel Bowl')->firstOrFail();
+        $this->assertSame([$sales->id, $purchase->id], [$product->tax_id, $product->purchase_tax_id]);
+        $this->assertNull(Product::where('name', 'Steel Plate')->firstOrFail()->purchase_tax_id);
+    }
+
     public function test_a_supplier_keeps_the_code_it_was_given(): void
     {
         $this->assertSame('SUP-7', Supplier::create(['name' => 'Given', 'code' => 'SUP-7', 'store_id' => $this->store->id])->code);

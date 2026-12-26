@@ -24,7 +24,7 @@ class ImportedInvoiceForm
     public static function fill(PurchaseInvoice $invoice, TransportEntry $transportEntry, Supplier $supplier, array $lines, array $header, array $transport): void
     {
         $company = StoreQuery::table('stores')->where('id', $invoice->store_id)->value('name');
-        $rates = Tax::pluck('rate', 'id')->map(floatval(...));
+        $rates = Tax::orderByDesc('is_purchase_tax')->orderBy('id')->pluck('rate', 'id')->map(floatval(...));
         $goods = array_sum(array_map(self::goods(...), $lines));
         $billTax = $goods > 0 ? round((float) $invoice->tax_amount / $goods * 100, 2) : 0.0;
         $perLine = array_sum(array_column($lines, 'tax_percent')) > 0;
