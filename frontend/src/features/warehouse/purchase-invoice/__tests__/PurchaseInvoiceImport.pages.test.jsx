@@ -90,6 +90,37 @@ it("keeps a rate the store does not have, and says so", async () => {
   expect(screen.getAllByText("Not in Master > Tax")).toHaveLength(1);
 });
 
+it("saves the cost before GST when the rates on the bill include it", async () => {
+  reading.invoice.supplier = { name: "Bowl House" };
+  reading.invoice.items = [{ description: "DESERTELO", quantity: 12, rate: 130, tax_percent: 0 }];
+  reading.invoice.totals = { subtotal: 1560, total_tax: 0, grand_total: 1560 };
+  await read();
+  fireEvent.click(screen.getByRole("tab", { name: /Line Items/ }));
+  fireEvent.mouseDown(screen.getByLabelText("Line 1 Purchase Tax"));
+  fireEvent.click(screen.getByRole("option", { name: "5% (GST 5%)" }));
+  expect(screen.getByText(/The lines come to ₹1,638, but the bill total is ₹1,560/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Includes GST" }));
+  expect(screen.queryByText(/but the bill total is/)).toBeNull();
+  expect(screen.getByLabelText("Line 1 Rate").value).toBe("130"); // As on the bill.
+  fireEvent.click(screen.getByRole("button", { name: /Approve & Create Purchase Entry Flow/ }));
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith("/v1/invoice-ai/process-flow", expect.anything()));
+  const saved = api.post.mock.calls.at(-1)[1];
+  expect(saved.items[0]).toMatchObject({ rate: 123.81, tax_amount: 74.29, amount: 1560, new_product_data: { cost_price: 123.81 } });
+  expect(saved.invoice).toMatchObject({ subtotal: 1485.71, tax_amount: 74.29, grand_total: 1560 });
+});
+
+it("keeps the printed rates when the server finds that they include GST", async () => {
+  reading.warnings = [{ code: "gst_included", message: "before GST" }];
+  reading.invoice.items = [{ description: "Steel Bowl", quantity: 10, rate: 100, rate_with_gst: 118, discount_with_gst: 0, tax_percent: 18 }];
+  reading.invoice.tax = { cgst: 90, sgst: 90 };
+  reading.invoice.totals = { subtotal: 1000, total_tax: 180, grand_total: 1180 };
+  await read();
+  expect(screen.queryByText("before GST")).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: /Line Items/ }));
+  expect(screen.getByLabelText("Line 1 Rate").value).toBe("118");
+  expect(screen.getByRole("button", { name: "Includes GST" })).toHaveAttribute("aria-pressed", "true");
+});
+
 it("lets a missed line be added and a wrong one removed, and says when one name has two rates", async () => {
   await read();
   fireEvent.click(screen.getByRole("tab", { name: /Line Items/ }));

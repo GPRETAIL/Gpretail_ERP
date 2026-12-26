@@ -1,5 +1,7 @@
 // The lines of a supplier's bill read by AI Purchase Invoice, on the web page and in the mobile app.
 
+import { splitIncludedTax } from "@/shared/utils/includedTax";
+
 /** The most photos of one bill read together (the same limit as InvoiceAiController). */
 export const MAX_BILL_PHOTOS = 6;
 
@@ -8,11 +10,33 @@ const toPaise = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 /** A price from the purchase rate plus a margin %, to the paisa. */
 export const withMargin = (rate, percent) => Math.round(Number(rate || 0) * (1 + Number(percent || 0) / 100) * 100) / 100;
 
-/** A line's GST (after its discount) and its total. */
-export const lineAmounts = ({ quantity, rate, discount, tax_percent: percent }) => {
-  const net = Number(quantity || 0) * Number(rate || 0) - Number(discount || 0);
-  const tax = toPaise((net * Number(percent || 0)) / 100);
-  return { tax_amount: tax, amount: toPaise(net + tax) };
+/** A line's GST (after its discount) and its total. gst_included: its rate and discount already have the GST in them. */
+export const lineAmounts = ({ quantity, rate, discount, tax_percent: percent, gst_included: included }) => {
+  const typed = Number(quantity || 0) * Number(rate || 0) - Number(discount || 0);
+  if (included) return { tax_amount: splitIncludedTax(typed, percent).tax, amount: toPaise(typed) };
+  const tax = toPaise((typed * Number(percent || 0)) / 100);
+  return { tax_amount: tax, amount: toPaise(typed + tax) };
+};
+
+/** A line's rate and discount without GST: what stock, margins and the books use. */
+export const beforeGst = ({ rate, discount, tax_percent: percent, gst_included: included }) => {
+  const net = (value) => (included ? splitIncludedTax(value, percent).net : Number(value || 0));
+  return { rate: net(rate), discount: net(discount) };
+};
+
+/**
+ * Whether the rates on a bill include GST: what makes its lines reach its total. When the bill cannot tell, the store's
+ * purchase tax says it (Purchase Cost Includes Tax in Master > Tax).
+ */
+export const ratesIncludeGst = (lines, invoice, taxes) => {
+  const as = (included) => lines.map((line) => ({ ...line, gst_included: included }));
+  if (lines.some((line) => Number(line.tax_percent || 0) > 0)) {
+    if (compareWithBill(as(false), invoice).matches) return false;
+    if (compareWithBill(as(true), invoice).matches) return true;
+  } else if (Number(invoice.tax_amount || 0) > 0) {
+    return false;
+  }
+  return Boolean(taxesFor(taxes, "purchase")[0]?.purchase_cost_includes_tax);
 };
 
 /** The taxes ticked for "purchase" or "sales" in Master > Tax and still in use; all of them when none is ticked. */
@@ -55,13 +79,14 @@ export const taxIdFor = (percent, all) => {
 
 /** What the lines come to beside the bill's own total. gap > 0: the bill shows more than the lines. */
 export const compareWithBill = (lines, invoice) => {
-  const net = lines.reduce((sum, line) => sum + Number(line.quantity || 0) * Number(line.rate || 0) - Number(line.discount || 0), 0);
-  const lineTax = lines.reduce((sum, line) => sum + lineAmounts(line).tax_amount, 0);
+  const amounts = lines.map(lineAmounts);
+  const lineTax = amounts.reduce((sum, line) => sum + line.tax_amount, 0);
+  const net = amounts.reduce((sum, line) => sum + line.amount, 0) - lineTax;
   const total = toPaise(net - Number(invoice.discount_amount || 0) + (lineTax || Number(invoice.tax_amount || 0))
     + Number(invoice.other_charges || 0) + Number(invoice.round_off || 0));
   const gap = toPaise(Number(invoice.grand_total || 0) - total);
   // GST is rounded on every line but once on the bill.
-  return { net: toPaise(net), total, gap, matches: Math.abs(gap) <= 1 + lines.length * 0.01 };
+  return { net: toPaise(net), tax: toPaise(lineTax), total, gap, matches: Math.abs(gap) <= 1 + lines.length * 0.01 };
 };
 
 /** Products on more than one line at different rates: each gets one selling price. Sizes of a product have their own. */

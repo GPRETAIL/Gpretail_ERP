@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { compareWithBill, lineAmounts, repeatedNames, taxIdFor, taxLabel, taxRateOptions } from "@/shared/utils/invoiceLines";
+import { beforeGst, compareWithBill, lineAmounts, ratesIncludeGst, repeatedNames, taxIdFor, taxLabel, taxRateOptions } from "@/shared/utils/invoiceLines";
 
 it("works out GST after the line's discount", () => {
   expect(lineAmounts({ quantity: 10, rate: 100, discount: 100, tax_percent: 5 })).toEqual({ tax_amount: 45, amount: 945 });
@@ -37,6 +37,24 @@ it("offers the purchase tax for the bill and gives a new product the sales tax",
 
 it("shows a tax's rate when its name does not", () => {
   expect([{ name: "GST", rate: 5 }, { name: "GST 5%", rate: "5.00" }, { name: "GST", type: "RGST", rate: 0 }].map(taxLabel)).toEqual(["GST (5%)", "GST 5%", "GST"]);
+});
+
+it("takes GST out of a rate that includes it", () => {
+  const line = { quantity: 12, rate: 130, discount: 0, tax_percent: 5, gst_included: true };
+  expect(lineAmounts(line)).toEqual({ tax_amount: 74.29, amount: 1560 });
+  expect(beforeGst(line)).toEqual({ rate: 123.81, discount: 0 });
+  expect(beforeGst({ ...line, gst_included: false })).toEqual({ rate: 130, discount: 0 });
+  expect(compareWithBill([line], { grand_total: 1560 })).toMatchObject({ net: 1485.71, tax: 74.29, gap: 0, matches: true });
+});
+
+it("tells from the bill whether its rates include GST, and asks the purchase tax when it cannot", () => {
+  const lines = [{ quantity: 12, rate: 130, tax_percent: 5 }];
+  const ticked = [{ id: 1, name: "GST", rate: 5, is_purchase_tax: true, purchase_cost_includes_tax: true }];
+  expect(ratesIncludeGst(lines, { grand_total: 1638 }, ticked)).toBe(false);
+  expect(ratesIncludeGst(lines, { grand_total: 1560 }, [])).toBe(true);
+  expect(ratesIncludeGst(lines, { grand_total: 9000 }, ticked)).toBe(true);
+  expect(ratesIncludeGst([{ quantity: 12, rate: 130, tax_percent: 0 }], { grand_total: 1560 }, ticked)).toBe(true);
+  expect(ratesIncludeGst([{ quantity: 12, rate: 130, tax_percent: 0 }], { grand_total: 1560 }, [])).toBe(false);
 });
 
 it("finds products on the bill at more than one rate", () => {

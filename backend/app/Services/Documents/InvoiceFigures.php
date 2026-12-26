@@ -247,6 +247,8 @@ class InvoiceFigures
             foreach ($items as &$item) {
                 $item['tax_percent'] ??= $percent;
                 $by = 1 + ($item['tax_percent'] ?? 0) / 100;
+                // As printed, for the page that can show both.
+                $item += ['rate_with_gst' => $item['rate'], 'discount_with_gst' => $item['discount']];
                 $item['rate'] = round($item['rate'] / $by, 2);
                 $item['discount'] = round($item['discount'] / $by, 2);
                 $item['amount'] = round($item['quantity'] * $item['rate'] - $item['discount'], 2);

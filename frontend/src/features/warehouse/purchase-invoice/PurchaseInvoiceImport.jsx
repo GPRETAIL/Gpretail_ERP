@@ -13,6 +13,8 @@ import {
   Button,
   IconButton,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   ListItemIcon,
   Menu,
   MenuItem,
@@ -40,7 +42,7 @@ import PhoneUploadDialog from "./components/PhoneUploadDialog";
 import InfoHint from "@/shared/components/InfoHint";
 import BillPhotos from "@/shared/components/BillPhotos";
 import EngineSettingsDialog from "./components/EngineSettingsDialog";
-import { MAX_BILL_PHOTOS, compareWithBill, lineAmounts, repeatedNames, taxIdFor, taxRateOptions, taxesFor, taxLabel, withMargin } from "@/shared/utils/invoiceLines";
+import { MAX_BILL_PHOTOS, beforeGst, compareWithBill, lineAmounts, ratesIncludeGst, repeatedNames, taxIdFor, taxRateOptions, taxesFor, taxLabel, withMargin } from "@/shared/utils/invoiceLines";
 import { shrinkPhoto } from "@/shared/utils/shrinkPhoto";
 import { ENGINES } from "./utils/engines";
 import { SAMPLE_PHOTO, SAMPLE_READING } from "./utils/sampleInvoice";
@@ -127,6 +129,7 @@ export default function PurchaseInvoiceImport() {
 
   // Products & Line Items
   const [items, setItems] = useState([]);
+  const [gstIncluded, setGstIncluded] = useState(false); // The rates on this bill already have GST in them.
   const [categories, setCategories] = useState([]);
   const [taxes, setTaxes] = useState([]);
   // Selling price and MRP for lines without printed prices: purchase rate + these %, remembered per store.
@@ -238,7 +241,7 @@ export default function PurchaseInvoiceImport() {
     const totals = bill.totals || {};
     const tax = bill.tax || {};
     const taxTotal = Number(totals.total_tax ?? (Number(tax.cgst || 0) + Number(tax.sgst || 0) + Number(tax.igst || 0)));
-    setInvoice({
+    const read = {
       invoice_no: head.number || "",
       supplier_invoice_no: head.number || "",
       invoice_date: head.date || today(),
@@ -253,7 +256,8 @@ export default function PurchaseInvoiceImport() {
       other_charges: Number(totals.other_charges || 0),
       grand_total: Number(totals.grand_total || Number(totals.subtotal || 0) + taxTotal + Number(tax.round_off || 0)),
       notes: "Auto-inwarded via Invoice AI Extraction",
-    });
+    };
+    setInvoice(read);
 
     const via = bill.transport || {};
     setTransport({
@@ -268,7 +272,12 @@ export default function PurchaseInvoiceImport() {
       freight_charges: via.freight_charges || 0,
     });
 
-    const lines = (Array.isArray(bill.items) ? bill.items : []).map((item, idx) => newLine(item, `line-${idx}`));
+    // The server takes GST out of rates that include it; here the rates stay as printed on the bill.
+    const rows = (Array.isArray(bill.items) ? bill.items : []).map((item) => (item.rate_with_gst == null ? item
+      : { ...item, rate: item.rate_with_gst, discount: item.discount_with_gst }));
+    const included = rows.some((item) => item.rate_with_gst != null) || ratesIncludeGst(rows, read, taxes);
+    setGstIncluded(included);
+    const lines = rows.map((item, idx) => newLine(item, `line-${idx}`, included));
     const matched = lines.filter((line) => line.product_id);
     setProductOptions(matched.map((line) => line.matched).filter((p, i, all) => all.findIndex((o) => o.id === p.id) === i).map(productOption));
     setItems(lines);
@@ -276,14 +285,15 @@ export default function PurchaseInvoiceImport() {
   };
 
   // A review line from a line of the bill, or an empty one. The server has already matched it to the store's product.
-  const newLine = (item, id) => {
+  const newLine = (item, id, included = gstIncluded) => {
     const product = item.product || null;
     const sizes = product?.sizes || [];
-    const line = { quantity: Number(item.quantity ?? 1), rate: Number(item.rate || 0), tax_percent: Number(item.tax_percent ?? 0), discount: Number(item.discount || 0) };
+    const line = { quantity: Number(item.quantity ?? 1), rate: Number(item.rate || 0), tax_percent: Number(item.tax_percent ?? 0), discount: Number(item.discount || 0), gst_included: included };
+    const cost = beforeGst(line).rate;
     // Prices printed on the invoice win; otherwise the store's margins.
     const printed = Number(item.selling_price || 0) > 0 || Number(item.mrp || 0) > 0;
-    const selling = Number(item.selling_price || 0) || withMargin(line.rate, margins.selling_percent);
-    const mrp = Number(item.mrp || 0) || withMargin(line.rate, margins.mrp_percent);
+    const selling = Number(item.selling_price || 0) || withMargin(cost, margins.selling_percent);
+    const mrp = Number(item.mrp || 0) || withMargin(cost, margins.mrp_percent);
     return {
       id,
       sr_no: item.sr_no ?? null,
@@ -360,6 +370,21 @@ export default function PurchaseInvoiceImport() {
     handleExtract(picked);
   };
 
+  // Selling price and MRP from the margins, on the purchase rate before GST.
+  const marginPrices = (line) => {
+    const cost = beforeGst(line).rate;
+    return { selling_price: withMargin(cost, margins.selling_percent), mrp: withMargin(cost, margins.mrp_percent) };
+  };
+
+  // Rates on this bill: before GST, or with GST in them. Prices typed by hand or printed on the bill stay.
+  const changeGstIncluded = (included) => {
+    setGstIncluded(included);
+    setItems((prev) => prev.map((it) => {
+      const line = { ...it, gst_included: included };
+      return { ...line, ...lineAmounts(line), ...(it.price_source === "margin" ? marginPrices(line) : {}) };
+    }));
+  };
+
   // Line items updater
   const updateItem = (index, field, value) => {
     setItems((prev) => {
@@ -369,9 +394,8 @@ export default function PurchaseInvoiceImport() {
       if (["rate", "quantity", "tax_percent", "discount"].includes(field)) {
         Object.assign(target, lineAmounts(target), { check: null });
         if (field === "tax_percent") target.new_product_data = { ...target.new_product_data, tax_id: taxIdFor(value, taxes) };
-        if (field === "rate" && target.price_source === "margin") {
-          target.selling_price = withMargin(target.rate, margins.selling_percent);
-          target.mrp = withMargin(target.rate, margins.mrp_percent);
+        if ((field === "rate" || (field === "tax_percent" && target.gst_included)) && target.price_source === "margin") {
+          Object.assign(target, marginPrices(target));
         }
       }
       if (field === "selling_price" || field === "mrp") {
@@ -391,8 +415,7 @@ export default function PurchaseInvoiceImport() {
   const applyMarginsToAll = () => {
     setItems((prev) => prev.map((it) => ({
       ...it,
-      selling_price: withMargin(it.rate, margins.selling_percent),
-      mrp: withMargin(it.rate, margins.mrp_percent),
+      ...marginPrices(it),
       price_source: "margin",
     })));
   };
@@ -403,7 +426,7 @@ export default function PurchaseInvoiceImport() {
     if (!(price > 0)) return;
     setItems((prev) => prev.map((it) => ({ ...it, selling_price: price, mrp: Math.max(Number(it.mrp || 0), price), price_source: "manual" })));
   };
-  const belowRate = items.filter((it) => Number(it.selling_price) > 0 && Number(it.selling_price) < Number(it.rate)).length;
+  const belowRate = items.filter((it) => Number(it.selling_price) > 0 && Number(it.selling_price) < beforeGst(it).rate).length;
 
   const searchProducts = _useCallback(async (query) => {
     try {
@@ -472,15 +495,7 @@ export default function PurchaseInvoiceImport() {
 
   // Recalculate invoice totals based on item rows
   const recalculateTotalsFromItems = () => {
-    let sub = 0;
-    let tax = 0;
-    items.forEach((it) => {
-      const q = Number(it.quantity || 0);
-      const r = Number(it.rate || 0);
-      const t = Number(it.tax_amount || 0);
-      sub += q * r - Number(it.discount || 0);
-      tax += t;
-    });
+    const { net: sub, tax } = compareWithBill(items, invoice);
     const round = Number(invoice.round_off || 0);
     setInvoice((prev) => ({
       ...prev,
@@ -489,6 +504,11 @@ export default function PurchaseInvoiceImport() {
       grand_total: Number((sub - Number(prev.discount_amount || 0) + tax + Number(prev.other_charges || 0) + round).toFixed(2)),
     }));
   };
+
+  // GST inside the rates that the bill does not print: its split comes from the lines, and the bill total stays.
+  const comparison = compareWithBill(items, invoice);
+  const gstFromLines = gstIncluded && comparison.tax > 0 && !(Number(invoice.cgst) || Number(invoice.sgst) || Number(invoice.igst));
+  const billHead = gstFromLines ? { subtotal: comparison.net, tax_amount: comparison.tax } : invoice;
 
   // Execute complete Purchase Inwarding Flow
   const handleExecutePurchaseFlow = async () => {
@@ -544,8 +564,8 @@ export default function PurchaseInvoiceImport() {
           supplier_invoice_no: invoice.supplier_invoice_no || invoice.invoice_no,
           invoice_date: invoice.invoice_date,
           due_date: invoice.due_date || undefined,
-          subtotal: Number(invoice.subtotal),
-          tax_amount: Number(invoice.tax_amount),
+          subtotal: Number(billHead.subtotal),
+          tax_amount: Number(billHead.tax_amount),
           cgst: Number(invoice.cgst),
           sgst: Number(invoice.sgst),
           igst: Number(invoice.igst),
@@ -581,18 +601,18 @@ export default function PurchaseInvoiceImport() {
                 tax_id: it.new_product_data?.tax_id || undefined,
                 unit: it.new_product_data?.unit || it.unit || "Pcs",
                 hsn_code: it.new_product_data?.hsn_code || it.hsn || undefined,
-                cost_price: Number(it.rate || 0),
-                selling_price: Number(it.selling_price || withMargin(it.rate, margins.selling_percent)),
-                mrp: Number(it.mrp || withMargin(it.rate, margins.mrp_percent)),
+                cost_price: beforeGst(it).rate,
+                selling_price: Number(it.selling_price || marginPrices(it).selling_price),
+                mrp: Number(it.mrp || marginPrices(it).mrp),
               }
             : undefined,
           quantity: Number(it.quantity),
-          rate: Number(it.rate),
+          rate: beforeGst(it).rate,
           unit: it.unit || "Pcs",
           hsn: it.hsn,
           tax_percent: Number(it.tax_percent || 0),
           tax_amount: Number(it.tax_amount || 0),
-          discount: Number(it.discount || 0),
+          discount: beforeGst(it).discount,
           amount: Number(it.amount),
           selling_price: Number(it.selling_price),
           mrp: Number(it.mrp),
@@ -663,6 +683,7 @@ export default function PurchaseInvoiceImport() {
       freight_charges: 0,
     });
     setItems([]);
+    setGstIncluded(false);
     setProductOptions([]);
   };
 
@@ -831,13 +852,12 @@ export default function PurchaseInvoiceImport() {
 
   const isImage = Boolean(file?.type?.startsWith("image/"));
   const hasExtracted = Boolean(rawExtraction);
-  const comparison = compareWithBill(items, invoice);
   const wrongLines = items.filter((it) => it.check).length;
   // Kept up to date while the lines are corrected: these two are counted here, not taken from the reading.
   const notices = hasExtracted ? [
     ...(wrongLines ? [`${wrongLines === 1 ? "1 line does" : `${wrongLines} lines do`} not add up. ${wrongLines === 1 ? "It is" : "They are"} marked under Line Items: check against the bill.`] : []),
     ...(items.length && !comparison.matches ? [`The lines come to ${money(comparison.total)}, but the bill total is ${money(invoice.grand_total)}. Check the lines before you save.`] : []),
-    ...(rawExtraction.warnings || []).filter((w) => !["rows", "total"].includes(w.code)).map((w) => w.message),
+    ...(rawExtraction.warnings || []).filter((w) => !["rows", "total", "gst_included"].includes(w.code)).map((w) => w.message),
     ...repeatedNames(items).map(({ name, rates }) => `${name} is on the bill at ${rates.map(money).join(" and ")}. It is one product, sold at the first line's price. If they are different, give one another description or product.`),
   ] : [];
 
@@ -1599,7 +1619,8 @@ export default function PurchaseInvoiceImport() {
                         label="Subtotal (₹)"
                         type="number"
                         size="small"
-                        value={invoice.subtotal}
+                        value={billHead.subtotal}
+                        disabled={gstFromLines}
                         onChange={(e) => setInvoice((prev) => ({ ...prev, subtotal: Number(e.target.value) }))}
                         fullWidth
                       />
@@ -1608,7 +1629,9 @@ export default function PurchaseInvoiceImport() {
                         label="Tax Amount (₹)"
                         type="number"
                         size="small"
-                        value={invoice.tax_amount}
+                        value={billHead.tax_amount}
+                        disabled={gstFromLines}
+                        helperText={gstFromLines ? "Taken out of the lines" : undefined}
                         onChange={(e) => setInvoice((prev) => ({ ...prev, tax_amount: Number(e.target.value) }))}
                         fullWidth
                       />
@@ -1808,6 +1831,18 @@ export default function PurchaseInvoiceImport() {
                       </Stack>
                     </Stack>
 
+                    <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { xs: "flex-start", sm: "center" } }}>
+                      <Typography id="bill-rates-label" sx={{ fontSize: TYPE.small, fontWeight: 700, flexShrink: 0 }}>Rates on this bill</Typography>
+                      <ToggleButtonGroup exclusive size="small" color="primary" aria-labelledby="bill-rates-label" value={gstIncluded}
+                        onChange={(_, value) => value !== null && changeGstIncluded(value)} sx={{ flexShrink: 0 }}>
+                        <ToggleButton value={false} sx={{ textTransform: "none", px: 1.5, py: 0.5, fontSize: TYPE.small }}>Before GST</ToggleButton>
+                        <ToggleButton value sx={{ textTransform: "none", px: 1.5, py: 0.5, fontSize: TYPE.small }}>Includes GST</ToggleButton>
+                      </ToggleButtonGroup>
+                      <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                        {gstIncluded ? "The purchase tax is already in each rate. Stock is saved at the cost before GST." : "The purchase tax is added on top of each rate."}
+                      </Typography>
+                    </Stack>
+
                     {/* Margin on the purchase rate for selling price and MRP; remembered for this store. */}
                     <Box sx={{ p: 1.5, border: "1px solid", borderColor: "divider", borderRadius: "8px", bgcolor: "action.hover" }}>
                       <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { xs: "stretch", sm: "center" } }}>
@@ -1834,7 +1869,7 @@ export default function PurchaseInvoiceImport() {
                           Apply to all lines
                         </Button>
                         <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                          On the purchase rate. Lines without printed prices use it; existing products take the new prices when you approve.
+                          On the purchase rate before GST. Lines without printed prices use it; existing products take the new prices when you approve.
                         </Typography>
                       </Stack>
                       <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { xs: "stretch", sm: "center" }, mt: 1.5 }}>

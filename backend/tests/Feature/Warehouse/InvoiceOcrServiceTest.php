@@ -188,6 +188,7 @@ class InvoiceOcrServiceTest extends TestCase
 
         $result = app(InvoiceOcrService::class)->extract($this->photo());
         $this->assertSame([100.0, 18.0], [$result['invoice']['items'][0]['rate'], $result['invoice']['items'][0]['tax_percent']]);
+        $this->assertSame(118.0, $result['invoice']['items'][0]['rate_with_gst']);
         $this->assertContains('gst_included', array_column($result['warnings'], 'code'));
         $this->assertSame(1180.0, $result['invoice']['totals']['grand_total']);
     }
